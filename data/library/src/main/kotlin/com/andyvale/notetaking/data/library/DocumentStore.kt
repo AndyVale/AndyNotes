@@ -1,0 +1,14 @@
+package com.andyvale.notetaking.data.library
+
+import com.andyvale.notetaking.core.document.NoteDocument
+
+internal data class StoreScan(
+    val documents: List<NoteDocument>,
+    val warnings: List<String>,
+)
+
+internal interface DocumentStore {
+    suspend fun scan(): StoreScan
+    suspend fun load(documentId: String): NoteDocument?
+    suspend fun write(document: NoteDocument)
+}

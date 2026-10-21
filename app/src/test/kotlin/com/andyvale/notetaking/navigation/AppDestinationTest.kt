@@ -14,4 +14,12 @@ class AppDestinationTest {
             Json.decodeFromString<AppDestination.Library>(encoded),
         )
     }
+
+    @Test
+    fun editorDestination_roundTripsIdentityThroughSerialization() {
+        val destination = AppDestination.Editor("document-id")
+        val encoded = Json.encodeToString<AppDestination>(destination)
+
+        assertEquals(destination, Json.decodeFromString<AppDestination>(encoded))
+    }
 }

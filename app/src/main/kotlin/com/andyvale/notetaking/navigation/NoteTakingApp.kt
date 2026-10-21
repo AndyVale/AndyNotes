@@ -2,11 +2,14 @@ package com.andyvale.notetaking.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.dropUnlessResumed
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import com.andyvale.notetaking.feature.editor.EditorRoute
+import com.andyvale.notetaking.feature.library.LibraryRoute
 import com.andyvale.notetaking.ui.AboutBuildScreen
-import com.andyvale.notetaking.ui.LibraryPlaceholderScreen
 
 @Composable
 fun NoteTakingApp() {
@@ -15,10 +18,17 @@ fun NoteTakingApp() {
     NavDisplay(
         backStack = backStack,
         onBack = { backStack.removeLastOrNull() },
+        entryDecorators = listOf(
+            rememberSaveableStateHolderNavEntryDecorator(),
+            rememberViewModelStoreNavEntryDecorator(),
+        ),
         entryProvider = { destination ->
             when (destination) {
                 AppDestination.Library -> NavEntry(destination) {
-                    LibraryPlaceholderScreen(
+                    LibraryRoute(
+                        onOpenDocument = { documentId ->
+                            backStack.add(AppDestination.Editor(documentId))
+                        },
                         onAbout = dropUnlessResumed {
                             backStack.add(AppDestination.AboutBuild)
                         },
@@ -27,6 +37,13 @@ fun NoteTakingApp() {
 
                 AppDestination.AboutBuild -> NavEntry(destination) {
                     AboutBuildScreen(onBack = { backStack.removeLastOrNull() })
+                }
+
+                is AppDestination.Editor -> NavEntry(destination) {
+                    EditorRoute(
+                        documentId = destination.documentId,
+                        onBack = { backStack.removeLastOrNull() },
+                    )
                 }
 
                 else -> error("Unknown destination: $destination")

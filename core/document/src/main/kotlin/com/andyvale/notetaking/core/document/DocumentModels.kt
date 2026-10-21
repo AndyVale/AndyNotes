@@ -1,0 +1,172 @@
+package com.andyvale.notetaking.core.document
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** Physical document dimensions are stored in points, where 72 points equal one inch. */
+object PaperSizes {
+    const val A4_WIDTH_POINTS: Float = 595.2756f
+    const val A4_HEIGHT_POINTS: Float = 841.8898f
+}
+
+@Serializable
+data class NoteDocument(
+    val id: String,
+    val title: String,
+    val revision: Long,
+    val createdAtEpochMillis: Long,
+    val updatedAtEpochMillis: Long,
+    val pages: List<NotePage>,
+)
+
+@Serializable
+data class NotePage(
+    val id: String,
+    val widthPoints: Float,
+    val heightPoints: Float,
+    val background: PageBackground,
+    val layers: List<NoteLayer>,
+)
+
+@Serializable
+sealed interface PageBackground {
+    @Serializable
+    @SerialName("blank")
+    data object Blank : PageBackground
+}
+
+@Serializable
+data class NoteLayer(
+    val id: String,
+    val elements: List<DocumentElement>,
+)
+
+@Serializable
+sealed interface DocumentElement {
+    val id: String
+
+    @Serializable
+    @SerialName("ink_stroke")
+    data class InkStroke(
+        override val id: String,
+        val brush: InkBrush,
+        val samples: List<StrokeSample>,
+        val captureOrder: Long,
+    ) : DocumentElement
+}
+
+@Serializable
+data class InkBrush(
+    val family: InkBrushFamily,
+    val colorArgb: Long,
+    val sizePoints: Float,
+    val epsilonPoints: Float,
+)
+
+@Serializable
+enum class InkBrushFamily {
+    PRESSURE_PEN,
+}
+
+@Serializable
+data class StrokeSample(
+    val xPoints: Float,
+    val yPoints: Float,
+    val elapsedTimeMillis: Long,
+    val pressure: Float? = null,
+    val tiltRadians: Float? = null,
+    val orientationRadians: Float? = null,
+)
+
+data class DocumentSummary(
+    val id: String,
+    val title: String,
+    val durableRevision: Long,
+    val updatedAtEpochMillis: Long,
+)
+
+fun NoteDocument.toSummary(): DocumentSummary = DocumentSummary(
+    id = id,
+    title = title,
+    durableRevision = revision,
+    updatedAtEpochMillis = updatedAtEpochMillis,
+)
+
+fun NoteDocument.requireValid(): NoteDocument = apply {
+    require(id.isNotBlank()) { "Document identity must not be blank." }
+    require(title.isNotBlank()) { "Document title must not be blank." }
+    require(revision >= 0) { "Document revision must not be negative." }
+    require(createdAtEpochMillis >= 0) { "Document creation time must not be negative." }
+    require(updatedAtEpochMillis >= createdAtEpochMillis) {
+        "Document update time must not precede its creation time."
+    }
+    require(pages.isNotEmpty()) { "A document must contain at least one page." }
+
+    val pageIds = HashSet<String>()
+    val layerIds = HashSet<String>()
+    val elementIds = HashSet<String>()
+    pages.forEach { page ->
+        require(page.id.isNotBlank()) { "Page identity must not be blank." }
+        require(pageIds.add(page.id)) { "Page identities must be unique." }
+        require(page.widthPoints.isFinite() && page.widthPoints > 0f)
+        require(page.heightPoints.isFinite() && page.heightPoints > 0f)
+        require(page.layers.isNotEmpty()) { "Every page must contain an editable layer." }
+        page.layers.forEach { layer ->
+            require(layer.id.isNotBlank()) { "Layer identity must not be blank." }
+            require(layerIds.add(layer.id)) { "Layer identities must be unique." }
+            layer.elements.forEach { element ->
+                require(elementIds.add(element.id)) { "Element identities must be unique." }
+                when (element) {
+                    is DocumentElement.InkStroke -> element.requireValid()
+                }
+            }
+        }
+    }
+}
+
+fun DocumentElement.InkStroke.requireValid(): DocumentElement.InkStroke = apply {
+    require(id.isNotBlank()) { "Stroke identity must not be blank." }
+    require(samples.isNotEmpty()) { "A stroke must contain at least one observed sample." }
+    require(captureOrder >= 0) { "Capture order must not be negative." }
+    require(brush.sizePoints.isFinite() && brush.sizePoints > 0f)
+    require(brush.epsilonPoints.isFinite() && brush.epsilonPoints >= 0f)
+    samples.forEach { sample ->
+        require(sample.xPoints.isFinite() && sample.yPoints.isFinite())
+        require(sample.elapsedTimeMillis >= 0)
+        require(sample.pressure == null || (sample.pressure.isFinite() && sample.pressure >= 0f))
+        require(sample.tiltRadians == null || sample.tiltRadians.isFinite())
+        require(sample.orientationRadians == null || sample.orientationRadians.isFinite())
+    }
+}
+
+object DocumentFactory {
+    const val DEFAULT_TITLE = "Untitled note"
+
+    fun blankA4(
+        documentId: String,
+        pageId: String,
+        layerId: String,
+        createdAtEpochMillis: Long,
+        title: String = DEFAULT_TITLE,
+    ): NoteDocument = NoteDocument(
+        id = documentId,
+        title = title,
+        revision = 0,
+        createdAtEpochMillis = createdAtEpochMillis,
+        updatedAtEpochMillis = createdAtEpochMillis,
+        pages = listOf(
+            NotePage(
+                id = pageId,
+                widthPoints = PaperSizes.A4_WIDTH_POINTS,
+                heightPoints = PaperSizes.A4_HEIGHT_POINTS,
+                background = PageBackground.Blank,
+                layers = listOf(
+                    NoteLayer(
+                        id = layerId,
+                        elements = emptyList(),
+                    ),
+                ),
+            ),
+        ),
+    ).requireValid()
+}

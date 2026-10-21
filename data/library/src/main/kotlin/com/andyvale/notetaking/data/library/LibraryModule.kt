@@ -1,0 +1,61 @@
+package com.andyvale.notetaking.data.library
+
+import android.content.Context
+import com.andyvale.notetaking.core.contracts.DocumentRepository
+import com.andyvale.notetaking.core.contracts.IdentityGenerator
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import java.io.File
+import javax.inject.Qualifier
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.serialization.json.Json
+
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+internal annotation class ApplicationScope
+
+@Module
+@InstallIn(SingletonComponent::class)
+internal abstract class LibraryBindingsModule {
+    @Binds
+    @Singleton
+    abstract fun bindDocumentRepository(
+        implementation: DefaultDocumentRepository,
+    ): DocumentRepository
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+internal object LibraryProvidersModule {
+    @Provides
+    @Singleton
+    @ApplicationScope
+    fun provideApplicationScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Provides
+    @Singleton
+    fun provideDocumentStore(
+        @ApplicationContext context: Context,
+    ): DocumentStore = FileDocumentStore(
+        rootDirectory = File(context.filesDir, "note-library-v1"),
+        ioDispatcher = Dispatchers.IO,
+        json = Json {
+            encodeDefaults = true
+            ignoreUnknownKeys = true
+        },
+    )
+
+    @Provides
+    fun provideCurrentTime(): CurrentTime = CurrentTime(System::currentTimeMillis)
+
+    @Provides
+    fun provideIdentityGenerator(): IdentityGenerator =
+        DefaultDocumentRepository.defaultIdentityGenerator()
+}

@@ -2,6 +2,7 @@ package com.andyvale.notetaking
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -27,19 +28,37 @@ class MainActivityTest {
     }
 
     @Test
-    fun appLaunchesWithFoundationScreen() {
+    fun appLaunchesWithPrivateLibrary() {
         composeRule
-            .onNodeWithText("Your library will appear here")
+            .onNodeWithText("Notes")
             .assertIsDisplayed()
     }
 
     @Test
     fun navigationStateSurvivesActivityRecreation() {
-        composeRule.onNodeWithText("About this build").performClick()
-        composeRule.onNodeWithText("Foundation build").assertIsDisplayed()
+        composeRule.onNodeWithText("About").performClick()
+        composeRule.onNodeWithText("About this build").assertIsDisplayed()
 
         composeRule.activityRule.scenario.recreate()
 
-        composeRule.onNodeWithText("Foundation build").assertIsDisplayed()
+        composeRule.onNodeWithText("About this build").assertIsDisplayed()
+    }
+
+    @Test
+    fun createBlankNote_closeAndReopen() {
+        composeRule.onNodeWithText("New note").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText("Pen").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Saved · revision 0").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Back").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText("Untitled note").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithText("Untitled note")[0].performClick()
+
+        composeRule.onNodeWithText("Pen").assertIsDisplayed()
+        composeRule.onNodeWithText("Saved · revision 0").assertIsDisplayed()
     }
 }

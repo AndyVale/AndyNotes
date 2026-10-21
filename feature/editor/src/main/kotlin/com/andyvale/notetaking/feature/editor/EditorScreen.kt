@@ -1,0 +1,210 @@
+package com.andyvale.notetaking.feature.editor
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.andyvale.notetaking.core.contracts.SaveStatus
+import com.andyvale.notetaking.core.document.DocumentFactory
+import com.andyvale.notetaking.engine.ink.CapturedStroke
+import com.andyvale.notetaking.engine.ink.InkEditorView
+import com.andyvale.notetaking.engine.ink.InkTool
+
+@Composable
+fun EditorRoute(
+    documentId: String,
+    onBack: () -> Unit,
+) {
+    val viewModel = hiltViewModel<EditorViewModel, EditorViewModel.Factory>(
+        creationCallback = { factory -> factory.create(documentId) },
+    )
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    EditorScreen(
+        state = state,
+        onBack = onBack,
+        onSelectTool = viewModel::selectTool,
+        onStrokeCompleted = viewModel::addStroke,
+        onStrokesErased = viewModel::eraseStrokes,
+        onRetrySave = viewModel::retrySave,
+    )
+}
+
+@Composable
+fun EditorScreen(
+    state: EditorUiState,
+    onBack: () -> Unit,
+    onSelectTool: (InkTool) -> Unit,
+    onStrokeCompleted: (CapturedStroke) -> Boolean,
+    onStrokesErased: (Set<String>) -> Boolean,
+    onRetrySave: () -> Unit,
+    modifier: Modifier = Modifier,
+    showInkSurface: Boolean = true,
+) {
+    Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            EditorToolbar(
+                title = state.document?.title ?: stringResource(R.string.editor_default_title),
+                selectedTool = state.selectedTool,
+                saveStatus = state.saveStatus,
+                durableRevision = state.durableRevision,
+                onBack = onBack,
+                onSelectTool = onSelectTool,
+            )
+            state.message?.let { message ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.errorContainer)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = message,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state.saveStatus == SaveStatus.FAILED) {
+                        OutlinedButton(onClick = onRetrySave) {
+                            Text(stringResource(R.string.editor_retry_save_action))
+                        }
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .background(Color(0xFFE8E8E8)),
+                contentAlignment = Alignment.Center,
+            ) {
+                val page = state.document?.pages?.firstOrNull()
+                when {
+                    state.isLoading -> CircularProgressIndicator()
+                    page == null -> Text(stringResource(R.string.editor_unavailable))
+                    showInkSurface -> AndroidView(
+                        factory = { context -> InkEditorView(context) },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("ink_surface"),
+                        update = { view ->
+                            view.tool = state.selectedTool
+                            view.onStrokeCompleted = onStrokeCompleted
+                            view.onStrokesErased = onStrokesErased
+                            view.setPage(page)
+                        },
+                    )
+                    else -> Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp)
+                            .background(Color.White),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorToolbar(
+    title: String,
+    selectedTool: InkTool,
+    saveStatus: SaveStatus,
+    durableRevision: Long,
+    onBack: () -> Unit,
+    onSelectTool: (InkTool) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(onClick = onBack) { Text(stringResource(R.string.editor_back_action)) }
+        Column {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = when (saveStatus) {
+                    SaveStatus.SAVED -> stringResource(
+                        R.string.editor_saved_status,
+                        durableRevision,
+                    )
+                    SaveStatus.SAVING -> stringResource(R.string.editor_saving_status)
+                    SaveStatus.FAILED -> stringResource(R.string.editor_failed_status)
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = when (saveStatus) {
+                    SaveStatus.FAILED -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.testTag("save_status"),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        FilterChip(
+            selected = selectedTool == InkTool.PEN,
+            onClick = { onSelectTool(InkTool.PEN) },
+            label = { Text(stringResource(R.string.editor_pen_tool)) },
+            modifier = Modifier.testTag("pen_tool"),
+        )
+        FilterChip(
+            selected = selectedTool == InkTool.STROKE_ERASER,
+            onClick = { onSelectTool(InkTool.STROKE_ERASER) },
+            label = { Text(stringResource(R.string.editor_stroke_eraser_tool)) },
+            modifier = Modifier.testTag("eraser_tool"),
+        )
+    }
+}
+
+@Preview(name = "Editor phone", widthDp = 400, heightDp = 500, showBackground = true)
+@Preview(name = "Editor tablet", widthDp = 900, heightDp = 1000, showBackground = true)
+@Composable
+private fun EditorScreenPreview() {
+    val document = DocumentFactory.blankA4(
+        documentId = "document",
+        pageId = "page",
+        layerId = "layer",
+        createdAtEpochMillis = 0,
+    )
+    MaterialTheme {
+        EditorScreen(
+            state = EditorUiState(isLoading = false, document = document),
+            onBack = {},
+            onSelectTool = {},
+            onStrokeCompleted = { false },
+            onStrokesErased = { false },
+            onRetrySave = {},
+            showInkSurface = false,
+        )
+    }
+}

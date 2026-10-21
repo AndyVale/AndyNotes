@@ -31,4 +31,12 @@ plugins {
 }
 
 rootProject.name = "NoteTaking"
-include(":app")
+include(
+    ":app",
+    ":core:contracts",
+    ":core:document",
+    ":data:library",
+    ":engine:ink",
+    ":feature:editor",
+    ":feature:library",
+)

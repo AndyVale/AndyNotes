@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_default_title">Note</string>
+    <string name="editor_unavailable">This note cannot be displayed.</string>
+    <string name="editor_retry_save_action">Retry save</string>
+    <string name="editor_back_action">Back</string>
+    <string name="editor_pen_tool">Pen</string>
+    <string name="editor_stroke_eraser_tool">Stroke eraser</string>
+    <string name="editor_saved_status">Saved · revision %1$d</string>
+    <string name="editor_saving_status">Saving…</string>
+    <string name="editor_failed_status">Not saved</string>
+</resources>

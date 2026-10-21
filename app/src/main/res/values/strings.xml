@@ -1,11 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NoteTaking</string>
-    <string name="library_title">NoteTaking</string>
-    <string name="library_empty_title">Your library will appear here</string>
-    <string name="library_empty_body">This foundation build does not create or edit notes yet.</string>
-    <string name="about_action">About this build</string>
-    <string name="about_title">Foundation build</string>
-    <string name="about_body">The Android project, navigation, dependency injection, and initial test infrastructure are ready for review.</string>
+    <string name="about_title">About this build</string>
+    <string name="about_body">This build creates private blank A4 notes, captures stylus pen input, removes whole strokes with the stroke eraser, and saves durable local revisions. Import, export, additional pages, and other tools are not implemented yet.</string>
     <string name="back_action">Back</string>
 </resources>

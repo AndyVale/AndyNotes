@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_title">Notes</string>
+    <string name="library_private_label">Private on this device</string>
+    <string name="library_about_action">About</string>
+    <string name="library_new_note_action">New note</string>
+    <string name="library_creating_label">Creating…</string>
+    <string name="library_retry_action">Retry</string>
+    <string name="library_empty_title">No notes yet</string>
+    <string name="library_empty_body">Create a blank A4 note to start writing.</string>
+    <string name="library_saved_revision">Saved revision %1$d</string>
+</resources>

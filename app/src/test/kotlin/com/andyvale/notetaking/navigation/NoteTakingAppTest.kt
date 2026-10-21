@@ -4,7 +4,7 @@ import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import com.andyvale.notetaking.ui.AboutBuildScreen
 import com.andyvale.notetaking.ui.theme.NoteTakingTheme
 import org.junit.Rule
 import org.junit.Test
@@ -14,35 +14,23 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [35])
-class NoteTakingAppTest {
+class AboutBuildScreenTest {
     @get:Rule
     val composeRule = createComposeRule()
 
     @Test
-    fun foundationScreen_disclosesThatEditingIsNotImplemented() {
+    fun aboutScreen_describesImplementedNoteBoundary() {
         composeRule.setContent {
             NoteTakingTheme {
-                NoteTakingApp()
+                AboutBuildScreen(onBack = {})
             }
         }
 
         composeRule
-            .onNodeWithText("This foundation build does not create or edit notes yet.")
+            .onNodeWithText(
+                "creates private blank A4 notes",
+                substring = true,
+            )
             .assertIsDisplayed()
-    }
-
-    @Test
-    fun aboutDestination_navigatesBackToLibrary() {
-        composeRule.setContent {
-            NoteTakingTheme {
-                NoteTakingApp()
-            }
-        }
-
-        composeRule.onNodeWithText("About this build").performClick()
-        composeRule.onNodeWithText("Foundation build").assertIsDisplayed()
-
-        composeRule.onNodeWithText("Back").performClick()
-        composeRule.onNodeWithText("Your library will appear here").assertIsDisplayed()
     }
 }
