@@ -3,9 +3,13 @@ package com.andyvale.notetaking.feature.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.andyvale.notetaking.core.contracts.CreateDocumentOutcome
+import com.andyvale.notetaking.core.contracts.DeleteFolderOutcome
 import com.andyvale.notetaking.core.contracts.DocumentRepository
+import com.andyvale.notetaking.core.contracts.FolderDeletionSummary
+import com.andyvale.notetaking.core.contracts.LibraryMutationOutcome
 import com.andyvale.notetaking.core.document.DocumentFactory
-import com.andyvale.notetaking.core.document.DocumentSummary
+import com.andyvale.notetaking.core.document.LibraryDocument
+import com.andyvale.notetaking.core.document.LibraryFolder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -15,12 +19,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class LibraryUiState(
     val isLoading: Boolean = true,
-    val isCreating: Boolean = false,
-    val documents: List<DocumentSummary> = emptyList(),
+    val isWorking: Boolean = false,
+    val currentFolderId: String? = null,
+    val folders: List<LibraryFolder> = emptyList(),
+    val documents: List<LibraryDocument> = emptyList(),
+    val pendingDeletion: FolderDeletionSummary? = null,
     val errorMessage: String? = null,
 )
 
@@ -41,35 +49,96 @@ class LibraryViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             repository.libraryState.collectLatest { library ->
-                mutableUiState.value = mutableUiState.value.copy(
-                    isLoading = library.isLoading,
-                    documents = library.documents,
-                    errorMessage = library.errorMessage,
-                )
+                mutableUiState.update { current ->
+                    val currentFolderId = current.currentFolderId
+                        ?.takeIf { folderId -> library.folders.any { it.id == folderId } }
+                    current.copy(
+                        isLoading = library.isLoading,
+                        currentFolderId = currentFolderId,
+                        folders = library.folders,
+                        documents = library.documents,
+                        errorMessage = library.errorMessage ?: current.errorMessage,
+                    )
+                }
             }
         }
     }
 
     fun createNote() {
-        if (mutableUiState.value.isCreating) return
-        mutableUiState.value = mutableUiState.value.copy(
-            isCreating = true,
-            errorMessage = null,
-        )
+        if (!beginOperation()) return
+        val folderId = mutableUiState.value.currentFolderId
         viewModelScope.launch {
-            when (val outcome = repository.createBlankDocument(DocumentFactory.DEFAULT_TITLE)) {
+            when (val outcome = repository.createBlankDocument(
+                title = DocumentFactory.DEFAULT_TITLE,
+                parentFolderId = folderId,
+            )) {
                 is CreateDocumentOutcome.Created -> {
-                    mutableUiState.value = mutableUiState.value.copy(isCreating = false)
+                    finishOperation()
                     mutableEvents.emit(LibraryEvent.OpenDocument(outcome.documentId))
                 }
-                is CreateDocumentOutcome.Failed -> {
-                    mutableUiState.value = mutableUiState.value.copy(
-                        isCreating = false,
-                        errorMessage = outcome.message,
-                    )
+                is CreateDocumentOutcome.Failed -> finishOperation(outcome.message)
+            }
+        }
+    }
+
+    fun createFolder(name: String) {
+        runMutation {
+            repository.createFolder(name, mutableUiState.value.currentFolderId)
+        }
+    }
+
+    fun renameDocument(documentId: String, title: String) {
+        runMutation { repository.renameDocument(documentId, title) }
+    }
+
+    fun moveDocument(documentId: String, targetFolderId: String?) {
+        runMutation { repository.moveDocument(documentId, targetFolderId) }
+    }
+
+    fun requestFolderDeletion(folderId: String) {
+        if (!beginOperation()) return
+        viewModelScope.launch {
+            when (val outcome = repository.deleteFolder(folderId, confirmNonEmpty = false)) {
+                is DeleteFolderOutcome.ConfirmationRequired -> mutableUiState.update {
+                    it.copy(isWorking = false, pendingDeletion = outcome.summary)
+                }
+                is DeleteFolderOutcome.Deleted -> finishOperation(outcome.cleanupWarning)
+                is DeleteFolderOutcome.Failed -> finishOperation(outcome.message)
+            }
+        }
+    }
+
+    fun confirmFolderDeletion() {
+        val deletion = mutableUiState.value.pendingDeletion ?: return
+        if (!beginOperation(clearPendingDeletion = false)) return
+        viewModelScope.launch {
+            when (val outcome = repository.deleteFolder(
+                deletion.folderId,
+                confirmNonEmpty = true,
+            )) {
+                is DeleteFolderOutcome.Deleted -> finishOperation(outcome.cleanupWarning)
+                is DeleteFolderOutcome.Failed -> finishOperation(outcome.message)
+                is DeleteFolderOutcome.ConfirmationRequired -> mutableUiState.update {
+                    it.copy(isWorking = false, pendingDeletion = outcome.summary)
                 }
             }
         }
+    }
+
+    fun dismissFolderDeletion() {
+        mutableUiState.update { it.copy(pendingDeletion = null) }
+    }
+
+    fun openFolder(folderId: String) {
+        if (mutableUiState.value.folders.any { it.id == folderId }) {
+            mutableUiState.update { it.copy(currentFolderId = folderId, errorMessage = null) }
+        }
+    }
+
+    fun navigateUp() {
+        val state = mutableUiState.value
+        val parentId = state.folders.firstOrNull { it.id == state.currentFolderId }?.parentId
+        mutableUiState.update { it.copy(currentFolderId = parentId, errorMessage = null) }
     }
 
     fun openDocument(documentId: String) {
@@ -77,6 +146,35 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun retryLoad() {
+        mutableUiState.update { it.copy(errorMessage = null) }
         viewModelScope.launch { repository.refresh() }
+    }
+
+    private fun runMutation(operation: suspend () -> LibraryMutationOutcome) {
+        if (!beginOperation()) return
+        viewModelScope.launch {
+            when (val outcome = operation()) {
+                LibraryMutationOutcome.Completed -> finishOperation()
+                is LibraryMutationOutcome.Failed -> finishOperation(outcome.message)
+            }
+        }
+    }
+
+    private fun beginOperation(clearPendingDeletion: Boolean = true): Boolean {
+        if (mutableUiState.value.isWorking) return false
+        mutableUiState.update {
+            it.copy(
+                isWorking = true,
+                pendingDeletion = if (clearPendingDeletion) null else it.pendingDeletion,
+                errorMessage = null,
+            )
+        }
+        return true
+    }
+
+    private fun finishOperation(message: String? = null) {
+        mutableUiState.update {
+            it.copy(isWorking = false, pendingDeletion = null, errorMessage = message)
+        }
     }
 }

@@ -103,6 +103,28 @@ internal class FileDocumentStore(
         }
     }
 
+    override suspend fun delete(documentId: String): Unit = withContext(ioDispatcher) {
+        require(SAFE_ID.matches(documentId)) { "Unsafe document identity." }
+        val documentDirectory = File(rootDirectory, documentId)
+        val trashDirectory = File(rootDirectory, TRASH_DIRECTORY).apply {
+            check(mkdirs() || isDirectory) { "Unable to create private deletion staging." }
+        }
+        if (documentDirectory.exists()) {
+            val stagedDeletion = File(trashDirectory, "$documentId-${UUID.randomUUID()}")
+            check(documentDirectory.renameTo(stagedDeletion)) {
+                "Unable to stage the note for deletion."
+            }
+            directorySync(rootDirectory)
+        }
+        trashDirectory.listFiles()
+            .orEmpty()
+            .filter { it.name.startsWith("$documentId-") }
+            .forEach { stagedDeletion ->
+                check(stagedDeletion.deleteRecursively()) { "Unable to finish deleting the note." }
+            }
+        directorySync(trashDirectory)
+    }
+
     private fun loadBlocking(documentId: String): NoteDocument? {
         val directory = revisionsDirectory(documentId)
         if (!directory.exists()) return null
@@ -216,6 +238,7 @@ internal class FileDocumentStore(
         const val RETAINED_CORRUPT_REVISIONS = 1
         const val REVISION_DIGITS = 20
         const val REVISIONS_DIRECTORY = "revisions"
+        const val TRASH_DIRECTORY = ".trash"
         const val SNAPSHOT_SUFFIX = ".json"
         const val CORRUPT_SUFFIX = ".corrupt"
         val SAFE_ID = Regex("[A-Za-z0-9_-]{1,64}")

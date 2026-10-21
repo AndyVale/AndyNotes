@@ -3,10 +3,35 @@
     <string name="library_title">Notes</string>
     <string name="library_private_label">Private on this device</string>
     <string name="library_about_action">About</string>
+    <string name="library_up_action">Up</string>
     <string name="library_new_note_action">New note</string>
-    <string name="library_creating_label">Creating…</string>
+    <string name="library_new_folder_action">New folder</string>
+    <string name="library_working_label">Working…</string>
     <string name="library_retry_action">Retry</string>
-    <string name="library_empty_title">No notes yet</string>
-    <string name="library_empty_body">Create a blank A4 note to start writing.</string>
+    <string name="library_empty_title">This folder is empty</string>
+    <string name="library_empty_body">Create a folder or blank A4 note to get started.</string>
     <string name="library_saved_revision">Saved revision %1$d</string>
+    <string name="library_folder_label">Folder</string>
+    <string name="library_open_action">Open</string>
+    <string name="library_delete_action">Delete</string>
+    <string name="library_rename_action">Rename</string>
+    <string name="library_move_action">Move</string>
+    <string name="library_cancel_action">Cancel</string>
+    <string name="library_create_action">Create</string>
+    <string name="library_name_label">Name</string>
+    <string name="library_create_folder_title">Create folder</string>
+    <string name="library_rename_note_title">Rename note</string>
+    <string name="library_move_note_title">Move “%1$s”</string>
+    <string name="library_root_destination">Notes (root)</string>
+    <string name="library_delete_non_empty_title">Delete non-empty folder?</string>
+    <string name="library_delete_non_empty_message">Delete “%1$s” and everything inside? It contains %2$s and %3$s. This cannot be undone.</string>
+    <plurals name="library_note_count">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d notes</item>
+    </plurals>
+    <plurals name="library_subfolder_count">
+        <item quantity="one">%1$d subfolder</item>
+        <item quantity="other">%1$d subfolders</item>
+    </plurals>
+    <string name="library_delete_everything_action">Delete everything</string>
 </resources>

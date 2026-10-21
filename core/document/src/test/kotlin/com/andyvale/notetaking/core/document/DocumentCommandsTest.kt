@@ -6,6 +6,28 @@ import org.junit.Test
 
 class DocumentCommandsTest {
     @Test
+    fun renameDocument_normalizesTitleAndAdvancesRevision() {
+        val renamed = blankDocument().applyCommand(
+            DocumentCommand.RenameDocument("rename", "  Physics lecture  "),
+            updatedAtEpochMillis = 20,
+        ) as CommandResult.Applied
+
+        assertEquals("Physics lecture", renamed.document.title)
+        assertEquals(1L, renamed.document.revision)
+        assertEquals(20L, renamed.document.updatedAtEpochMillis)
+    }
+
+    @Test
+    fun renameDocument_rejectsBlankTitle() {
+        val result = blankDocument().applyCommand(
+            DocumentCommand.RenameDocument("rename", "   "),
+            updatedAtEpochMillis = 20,
+        )
+
+        assertTrue(result is CommandResult.Rejected)
+    }
+
+    @Test
     fun addThenEraseStroke_preservesIdentityOrderingAndAdvancesRevisions() {
         val initial = blankDocument()
         val stroke = testStroke("stroke", captureOrder = 0)

@@ -11,4 +11,5 @@ internal interface DocumentStore {
     suspend fun scan(): StoreScan
     suspend fun load(documentId: String): NoteDocument?
     suspend fun write(document: NoteDocument)
+    suspend fun delete(documentId: String)
 }

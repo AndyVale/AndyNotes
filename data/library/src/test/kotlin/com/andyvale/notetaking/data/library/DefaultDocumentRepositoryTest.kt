@@ -2,7 +2,9 @@ package com.andyvale.notetaking.data.library
 
 import com.andyvale.notetaking.core.contracts.CommandSubmission
 import com.andyvale.notetaking.core.contracts.CreateDocumentOutcome
+import com.andyvale.notetaking.core.contracts.DeleteFolderOutcome
 import com.andyvale.notetaking.core.contracts.IdentityGenerator
+import com.andyvale.notetaking.core.contracts.LibraryMutationOutcome
 import com.andyvale.notetaking.core.contracts.OpenDocumentOutcome
 import com.andyvale.notetaking.core.contracts.SaveStatus
 import com.andyvale.notetaking.core.document.DocumentCommand
@@ -12,17 +14,20 @@ import com.andyvale.notetaking.core.document.InkBrush
 import com.andyvale.notetaking.core.document.InkBrushFamily
 import com.andyvale.notetaking.core.document.NoteDocument
 import com.andyvale.notetaking.core.document.StrokeSample
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -32,7 +37,7 @@ class DefaultDocumentRepositoryTest {
     fun acceptedEdit_isSavingUntilDurableWriteCompletes() = runTest {
         val initial = blankDocument()
         val store = FakeDocumentStore(initial)
-        val applicationScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val applicationScope = testApplicationScope()
         val repository = repository(store, applicationScope)
         advanceUntilIdle()
         val session = (repository.openDocument(initial.id) as OpenDocumentOutcome.Opened).session
@@ -55,7 +60,7 @@ class DefaultDocumentRepositoryTest {
     fun failedWrite_blocksMoreEditsUntilRetrySucceeds() = runTest {
         val initial = blankDocument()
         val store = FakeDocumentStore(initial, failWrites = true)
-        val applicationScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val applicationScope = testApplicationScope()
         val repository = repository(store, applicationScope)
         advanceUntilIdle()
         val session = (repository.openDocument(initial.id) as OpenDocumentOutcome.Opened).session
@@ -64,7 +69,7 @@ class DefaultDocumentRepositoryTest {
         advanceUntilIdle()
 
         assertEquals(SaveStatus.FAILED, session.state.value.saveStatus)
-        assertTrue(session.submit(addStrokeCommand("second")).let { it is CommandSubmission.Rejected })
+        assertTrue(session.submit(addStrokeCommand("second")) is CommandSubmission.Rejected)
 
         store.failWrites = false
         session.retrySave()
@@ -80,11 +85,11 @@ class DefaultDocumentRepositoryTest {
         val scanStarted = CompletableDeferred<Unit>()
         val releaseScan = CompletableDeferred<Unit>()
         val store = FakeDocumentStore(
-            document = null,
+            initialDocument = null,
             scanStarted = scanStarted,
             releaseScan = releaseScan,
         )
-        val applicationScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val applicationScope = testApplicationScope()
         val repository = repository(store, applicationScope)
         runCurrent()
         scanStarted.await()
@@ -95,18 +100,122 @@ class DefaultDocumentRepositoryTest {
         advanceUntilIdle()
 
         assertTrue(creation.await() is CreateDocumentOutcome.Created)
-        assertEquals(listOf("generated"), repository.libraryState.value.documents.map { it.id })
+        assertEquals(
+            listOf("generated-0"),
+            repository.libraryState.value.documents.map { it.summary.id },
+        )
         applicationScope.cancel()
     }
+
+    @Test
+    fun renameDocument_usesOrderedSaveAndPublishesDurableTitle() = runTest {
+        val store = FakeDocumentStore(blankDocument())
+        val applicationScope = testApplicationScope()
+        val repository = repository(store, applicationScope)
+        advanceUntilIdle()
+
+        val outcome = repository.renameDocument("document", "  Physics  ")
+        assertEquals(LibraryMutationOutcome.Completed, outcome)
+        advanceUntilIdle()
+
+        assertEquals("Physics", store.document?.title)
+        assertEquals("Physics", repository.libraryState.value.documents.single().summary.title)
+        assertEquals(1L, repository.libraryState.value.documents.single().summary.durableRevision)
+        applicationScope.cancel()
+    }
+
+    @Test
+    fun nestedFoldersAndMove_persistAcrossRepositoryRecreation() = runTest {
+        val store = FakeDocumentStore(null)
+        val indexStore = FakeLibraryIndexStore()
+        val firstScope = testApplicationScope()
+        val first = repository(store, firstScope, indexStore)
+        advanceUntilIdle()
+
+        assertEquals(LibraryMutationOutcome.Completed, first.createFolder("Courses", null))
+        val coursesId = first.libraryState.value.folders.single().id
+        assertEquals(LibraryMutationOutcome.Completed, first.createFolder("Physics", coursesId))
+        val physicsId = first.libraryState.value.folders.first { it.name == "Physics" }.id
+        val created = first.createBlankDocument("Lecture 1", coursesId) as CreateDocumentOutcome.Created
+        assertEquals(LibraryMutationOutcome.Completed, first.moveDocument(created.documentId, physicsId))
+        firstScope.cancel()
+
+        val secondScope = testApplicationScope()
+        val recreated = repository(store, secondScope, indexStore)
+        advanceUntilIdle()
+
+        assertEquals(coursesId, recreated.libraryState.value.folders.first { it.name == "Physics" }.parentId)
+        assertEquals(
+            physicsId,
+            recreated.libraryState.value.documents.single().folderId,
+        )
+        secondScope.cancel()
+    }
+
+    @Test
+    fun nonEmptyFolder_requiresConfirmationThenDeletesDescendants() = runTest {
+        val store = FakeDocumentStore(null)
+        val applicationScope = testApplicationScope()
+        val repository = repository(store, applicationScope)
+        advanceUntilIdle()
+        repository.createFolder("Courses", null)
+        val coursesId = repository.libraryState.value.folders.single().id
+        repository.createFolder("Physics", coursesId)
+        val physicsId = repository.libraryState.value.folders.first { it.name == "Physics" }.id
+        val documentId = (repository.createBlankDocument(
+            "Lecture 1",
+            physicsId,
+        ) as CreateDocumentOutcome.Created).documentId
+
+        val request = repository.deleteFolder(coursesId, confirmNonEmpty = false)
+
+        assertTrue(request is DeleteFolderOutcome.ConfirmationRequired)
+        request as DeleteFolderOutcome.ConfirmationRequired
+        assertEquals(1, request.summary.noteCount)
+        assertEquals(1, request.summary.subfolderCount)
+        assertTrue(documentId in store.documentIds)
+
+        val deletion = repository.deleteFolder(coursesId, confirmNonEmpty = true)
+
+        assertTrue(deletion is DeleteFolderOutcome.Deleted)
+        assertTrue(repository.libraryState.value.folders.isEmpty())
+        assertTrue(repository.libraryState.value.documents.isEmpty())
+        assertFalse(documentId in store.documentIds)
+        applicationScope.cancel()
+    }
+
+    @Test
+    fun failedMetadataWrite_preventsFolderDeletion() = runTest {
+        val store = FakeDocumentStore(null)
+        val indexStore = FakeLibraryIndexStore()
+        val applicationScope = testApplicationScope()
+        val repository = repository(store, applicationScope, indexStore)
+        advanceUntilIdle()
+        repository.createFolder("Keep", null)
+        val folderId = repository.libraryState.value.folders.single().id
+        indexStore.failWrites = true
+
+        val outcome = repository.deleteFolder(folderId, confirmNonEmpty = true)
+
+        assertTrue(outcome is DeleteFolderOutcome.Failed)
+        assertEquals(folderId, repository.libraryState.value.folders.single().id)
+        assertNull(store.deletedDocumentIds.singleOrNull())
+        applicationScope.cancel()
+    }
+
+    private fun TestScope.testApplicationScope(): CoroutineScope =
+        CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
 
     private fun repository(
         store: DocumentStore,
         scope: CoroutineScope,
+        indexStore: LibraryIndexStore = FakeLibraryIndexStore(),
     ) = DefaultDocumentRepository(
         store = store,
+        indexStore = indexStore,
         applicationScope = scope,
         currentTime = CurrentTime { 10 },
-        identityGenerator = IdentityGenerator { "generated" },
+        identityGenerator = SequenceIdentityGenerator(),
     )
 
     private fun blankDocument(): NoteDocument = DocumentFactory.blankA4(
@@ -134,24 +243,58 @@ class DefaultDocumentRepositoryTest {
     )
 }
 
+private class SequenceIdentityGenerator : IdentityGenerator {
+    private var next = 0
+    override fun nextIdentity(): String = "generated-${next++}"
+}
+
+private class FakeLibraryIndexStore(
+    var index: LibraryIndex = LibraryIndex(),
+    var failWrites: Boolean = false,
+) : LibraryIndexStore {
+    override suspend fun load(): LibraryIndex = index
+
+    override suspend fun write(index: LibraryIndex) {
+        if (failWrites) error("metadata unavailable")
+        this.index = index
+    }
+}
+
 private class FakeDocumentStore(
-    var document: NoteDocument?,
+    initialDocument: NoteDocument?,
     var failWrites: Boolean = false,
     private val scanStarted: CompletableDeferred<Unit>? = null,
     private val releaseScan: CompletableDeferred<Unit>? = null,
 ) : DocumentStore {
-    override suspend fun scan(): StoreScan {
-        val snapshot = document
-        scanStarted?.complete(Unit)
-        releaseScan?.await()
-        return StoreScan(listOfNotNull(snapshot), emptyList())
+    private val documents = mutableMapOf<String, NoteDocument>()
+    val deletedDocumentIds = mutableListOf<String>()
+
+    init {
+        if (initialDocument != null) documents[initialDocument.id] = initialDocument
     }
 
-    override suspend fun load(documentId: String): NoteDocument? =
-        document?.takeIf { it.id == documentId }
+    val document: NoteDocument?
+        get() = documents.values.singleOrNull()
+
+    val documentIds: Set<String>
+        get() = documents.keys
+
+    override suspend fun scan(): StoreScan {
+        val snapshot = documents.values.toList()
+        scanStarted?.complete(Unit)
+        releaseScan?.await()
+        return StoreScan(snapshot, emptyList())
+    }
+
+    override suspend fun load(documentId: String): NoteDocument? = documents[documentId]
 
     override suspend fun write(document: NoteDocument) {
         if (failWrites) error("disk full")
-        this.document = document
+        documents[document.id] = document
+    }
+
+    override suspend fun delete(documentId: String) {
+        deletedDocumentIds += documentId
+        documents.remove(documentId)
     }
 }

@@ -1,10 +1,13 @@
 package com.andyvale.notetaking
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -56,9 +59,27 @@ class MainActivityTest {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText("Untitled note").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onAllNodesWithText("Untitled note")[0].performClick()
+        composeRule.onAllNodesWithText("Open")[0].performClick()
 
         composeRule.onNodeWithText("Pen").assertIsDisplayed()
         composeRule.onNodeWithText("Saved · revision 0").assertIsDisplayed()
+    }
+
+    @Test
+    fun createFolder_openAndNavigateBack() {
+        val folderName = "Device folder ${System.nanoTime()}"
+        composeRule.onNodeWithText("New folder").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextInput(folderName)
+        composeRule.onNodeWithText("Create").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText(folderName).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithText(folderName).performClick()
+        composeRule.onNodeWithText("Up").assertIsDisplayed()
+
+        pressBack()
+
+        composeRule.onNodeWithText("Notes").assertIsDisplayed()
     }
 }

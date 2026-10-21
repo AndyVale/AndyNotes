@@ -94,7 +94,7 @@ fun NoteDocument.toSummary(): DocumentSummary = DocumentSummary(
 
 fun NoteDocument.requireValid(): NoteDocument = apply {
     require(id.isNotBlank()) { "Document identity must not be blank." }
-    require(title.isNotBlank()) { "Document title must not be blank." }
+    require(normalizeLibraryName(title) == title) { "Document title is invalid." }
     require(revision >= 0) { "Document revision must not be negative." }
     require(createdAtEpochMillis >= 0) { "Document creation time must not be negative." }
     require(updatedAtEpochMillis >= createdAtEpochMillis) {

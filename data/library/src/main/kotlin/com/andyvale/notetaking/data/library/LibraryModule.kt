@@ -53,6 +53,19 @@ internal object LibraryProvidersModule {
     )
 
     @Provides
+    @Singleton
+    fun provideLibraryIndexStore(
+        @ApplicationContext context: Context,
+    ): LibraryIndexStore = FileLibraryIndexStore(
+        rootDirectory = File(context.filesDir, "note-library-v1"),
+        ioDispatcher = Dispatchers.IO,
+        json = Json {
+            encodeDefaults = true
+            ignoreUnknownKeys = true
+        },
+    )
+
+    @Provides
     fun provideCurrentTime(): CurrentTime = CurrentTime(System::currentTimeMillis)
 
     @Provides

@@ -109,6 +109,41 @@ class FileDocumentStoreTest {
         assertTrue(failure is UnsupportedStorageVersionException)
     }
 
+    @Test
+    fun delete_removesThePrivateDocumentDirectory() = runTest {
+        val root = temporaryFolder.newFolder("delete")
+        val store = FileDocumentStore(
+            root,
+            StandardTestDispatcher(testScheduler),
+            directorySync = {},
+        )
+        val document = blankDocument()
+        store.write(document)
+
+        store.delete(document.id)
+
+        assertEquals(null, store.load(document.id))
+        assertTrue(!root.resolve(document.id).exists())
+        assertTrue(root.resolve(".trash").listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun delete_retriesCleanupOfPreviouslyStagedDocument() = runTest {
+        val root = temporaryFolder.newFolder("retry-delete")
+        val stagedDeletion = root.resolve(".trash/document-interrupted/revisions")
+        assertTrue(stagedDeletion.mkdirs())
+        stagedDeletion.resolve("revision.json").writeText("staged")
+        val store = FileDocumentStore(
+            root,
+            StandardTestDispatcher(testScheduler),
+            directorySync = {},
+        )
+
+        store.delete("document")
+
+        assertTrue(root.resolve(".trash").listFiles().orEmpty().isEmpty())
+    }
+
     private fun blankDocument(): NoteDocument = DocumentFactory.blankA4(
         documentId = "document",
         pageId = "page",

@@ -2,29 +2,39 @@ package com.andyvale.notetaking.data.library
 
 import com.andyvale.notetaking.core.contracts.CommandSubmission
 import com.andyvale.notetaking.core.contracts.CreateDocumentOutcome
+import com.andyvale.notetaking.core.contracts.DeleteFolderOutcome
 import com.andyvale.notetaking.core.contracts.DocumentRepository
 import com.andyvale.notetaking.core.contracts.DocumentSession
 import com.andyvale.notetaking.core.contracts.DocumentSessionState
+import com.andyvale.notetaking.core.contracts.FolderDeletionSummary
+import com.andyvale.notetaking.core.contracts.IdentityGenerator
+import com.andyvale.notetaking.core.contracts.LibraryMutationOutcome
 import com.andyvale.notetaking.core.contracts.LibraryState
 import com.andyvale.notetaking.core.contracts.OpenDocumentOutcome
 import com.andyvale.notetaking.core.contracts.SaveStatus
-import com.andyvale.notetaking.core.contracts.IdentityGenerator
 import com.andyvale.notetaking.core.document.CommandResult
 import com.andyvale.notetaking.core.document.DocumentCommand
 import com.andyvale.notetaking.core.document.DocumentFactory
 import com.andyvale.notetaking.core.document.DocumentSummary
+import com.andyvale.notetaking.core.document.LibraryDocument
+import com.andyvale.notetaking.core.document.LibraryFolder
 import com.andyvale.notetaking.core.document.NoteDocument
 import com.andyvale.notetaking.core.document.applyCommand
+import com.andyvale.notetaking.core.document.descendantIds
+import com.andyvale.notetaking.core.document.normalizeLibraryName
 import com.andyvale.notetaking.core.document.toSummary
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -36,12 +46,15 @@ internal fun interface CurrentTime {
 @Singleton
 internal class DefaultDocumentRepository @Inject constructor(
     private val store: DocumentStore,
+    private val indexStore: LibraryIndexStore,
     @ApplicationScope private val applicationScope: CoroutineScope,
     private val currentTime: CurrentTime,
     private val identityGenerator: IdentityGenerator,
 ) : DocumentRepository {
     private val repositoryMutex = Mutex()
     private val sessions = mutableMapOf<String, DefaultDocumentSession>()
+    private val summaries = mutableMapOf<String, DocumentSummary>()
+    private var index = LibraryIndex()
     private val mutableLibraryState = MutableStateFlow(LibraryState())
     override val libraryState: StateFlow<LibraryState> = mutableLibraryState.asStateFlow()
 
@@ -52,77 +65,352 @@ internal class DefaultDocumentRepository @Inject constructor(
     override suspend fun refresh() = repositoryMutex.withLock {
         mutableLibraryState.value = mutableLibraryState.value.copy(isLoading = true)
         try {
+            index = indexStore.load()
+            val cleanupFailures = cleanupDeletedDocuments()
             val scan = store.scan()
-            mutableLibraryState.value = LibraryState(
-                isLoading = false,
-                documents = scan.documents.map { it.toSummary() },
-                errorMessage = if (scan.warnings.isEmpty()) null else scan.warnings.first(),
-            )
+            val visibleDocuments = scan.documents.filterNot { it.id in index.deletedDocumentIds }
+            val storedDocumentIds = scan.documents.mapTo(mutableSetOf()) { it.id }
+            val placedDocumentIds = index.placements.mapTo(mutableSetOf()) { it.documentId }
+            val missingPlacements = visibleDocuments
+                .asSequence()
+                .map { it.id }
+                .filterNot { it in placedDocumentIds }
+                .map { DocumentPlacement(documentId = it, folderId = null) }
+                .toList()
+            val stalePlacementIds = if (scan.warnings.isEmpty()) {
+                index.placements
+                    .asSequence()
+                    .map { it.documentId }
+                    .filterNot { it in storedDocumentIds || it in index.deletedDocumentIds }
+                    .toSet()
+            } else {
+                emptySet()
+            }
+            if (missingPlacements.isNotEmpty() || stalePlacementIds.isNotEmpty()) {
+                persistIndex { current ->
+                    current.copy(
+                        placements = current.placements
+                            .filterNot { it.documentId in stalePlacementIds } + missingPlacements,
+                    )
+                }
+            }
+            summaries.clear()
+            visibleDocuments.associateTo(summaries) { it.id to it.toSummary() }
+            val warnings = scan.warnings + cleanupFailures
+            publishLibrary(errorMessage = warnings.firstOrNull())
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
-            mutableLibraryState.value = LibraryState(
+            mutableLibraryState.value = mutableLibraryState.value.copy(
                 isLoading = false,
-                documents = mutableLibraryState.value.documents,
-                errorMessage = "The private note library could not be read.",
+                errorMessage = "The private note library could not be read safely.",
             )
         }
     }
 
-    override suspend fun createBlankDocument(title: String): CreateDocumentOutcome =
-        repositoryMutex.withLock {
-            val safeTitle = title.trim().ifBlank { DocumentFactory.DEFAULT_TITLE }
-            val document = DocumentFactory.blankA4(
-                documentId = identityGenerator.nextIdentity(),
-                pageId = identityGenerator.nextIdentity(),
-                layerId = identityGenerator.nextIdentity(),
-                createdAtEpochMillis = currentTime.nowEpochMillis(),
-                title = safeTitle,
-            )
-            try {
-                store.write(document)
-                updateSummary(document.toSummary())
-                CreateDocumentOutcome.Created(document.id)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                CreateDocumentOutcome.Failed("The note could not be created in private storage.")
-            }
+    override suspend fun createBlankDocument(
+        title: String,
+        parentFolderId: String?,
+    ): CreateDocumentOutcome = repositoryMutex.withLock {
+        val safeTitle = normalizeLibraryName(title) ?: DocumentFactory.DEFAULT_TITLE
+        if (parentFolderId != null && index.folders.none { it.id == parentFolderId }) {
+            return@withLock CreateDocumentOutcome.Failed("The destination folder no longer exists.")
         }
+        val document = DocumentFactory.blankA4(
+            documentId = identityGenerator.nextIdentity(),
+            pageId = identityGenerator.nextIdentity(),
+            layerId = identityGenerator.nextIdentity(),
+            createdAtEpochMillis = currentTime.nowEpochMillis(),
+            title = safeTitle,
+        )
+        try {
+            persistIndex { current ->
+                current.copy(
+                    placements = current.placements + DocumentPlacement(
+                        documentId = document.id,
+                        folderId = parentFolderId,
+                    ),
+                )
+            }
+            store.write(document)
+            summaries[document.id] = document.toSummary()
+            publishLibrary()
+            CreateDocumentOutcome.Created(document.id)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            rollbackPlacement(document.id)
+            CreateDocumentOutcome.Failed("The note could not be created in private storage.")
+        }
+    }
 
     override suspend fun openDocument(documentId: String): OpenDocumentOutcome =
-        repositoryMutex.withLock {
-            sessions[documentId]?.let { return@withLock OpenDocumentOutcome.Opened(it) }
-            val document = try {
-                store.load(documentId)
+        repositoryMutex.withLock { openDocumentLocked(documentId) }
+
+    override suspend fun createFolder(
+        name: String,
+        parentFolderId: String?,
+    ): LibraryMutationOutcome = repositoryMutex.withLock {
+        val safeName = normalizeLibraryName(name)
+            ?: return@withLock LibraryMutationOutcome.Failed(
+                "Folder names must contain 1 to 200 visible characters.",
+            )
+        if (parentFolderId != null && index.folders.none { it.id == parentFolderId }) {
+            return@withLock LibraryMutationOutcome.Failed("The parent folder no longer exists.")
+        }
+        val folder = LibraryFolder(
+            id = identityGenerator.nextIdentity(),
+            name = safeName,
+            parentId = parentFolderId,
+            createdAtEpochMillis = currentTime.nowEpochMillis(),
+        )
+        try {
+            persistIndex { current -> current.copy(folders = current.folders + folder) }
+            publishLibrary()
+            LibraryMutationOutcome.Completed
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            LibraryMutationOutcome.Failed("The folder could not be saved.")
+        }
+    }
+
+    override suspend fun renameDocument(
+        documentId: String,
+        title: String,
+    ): LibraryMutationOutcome = repositoryMutex.withLock {
+        val safeTitle = normalizeLibraryName(title)
+            ?: return@withLock LibraryMutationOutcome.Failed(
+                "Note titles must contain 1 to 200 visible characters.",
+            )
+        val summary = summaries[documentId]
+            ?: return@withLock LibraryMutationOutcome.Failed("The note no longer exists.")
+        if (summary.title == safeTitle) return@withLock LibraryMutationOutcome.Completed
+        when (val opened = openDocumentLocked(documentId)) {
+            is OpenDocumentOutcome.Failed -> LibraryMutationOutcome.Failed(opened.message)
+            is OpenDocumentOutcome.Opened -> {
+                when (val submitted = opened.session.submit(
+                    DocumentCommand.RenameDocument(
+                        commandId = identityGenerator.nextIdentity(),
+                        title = safeTitle,
+                    ),
+                )) {
+                    is CommandSubmission.Accepted -> {
+                        val durable = opened.session.state.first { state ->
+                            state.durableRevision >= submitted.visibleRevision ||
+                                state.saveStatus == SaveStatus.FAILED
+                        }
+                        if (durable.durableRevision >= submitted.visibleRevision) {
+                            summaries[documentId] = durable.document.toSummary()
+                            publishLibrary()
+                            LibraryMutationOutcome.Completed
+                        } else {
+                            LibraryMutationOutcome.Failed(
+                                durable.saveErrorMessage ?: "The new title could not be saved.",
+                            )
+                        }
+                    }
+                    is CommandSubmission.Rejected -> LibraryMutationOutcome.Failed(submitted.message)
+                }
+            }
+        }
+    }
+
+    override suspend fun moveDocument(
+        documentId: String,
+        targetFolderId: String?,
+    ): LibraryMutationOutcome = repositoryMutex.withLock {
+        if (documentId !in summaries) {
+            return@withLock LibraryMutationOutcome.Failed("The note no longer exists.")
+        }
+        if (targetFolderId != null && index.folders.none { it.id == targetFolderId }) {
+            return@withLock LibraryMutationOutcome.Failed("The destination folder no longer exists.")
+        }
+        val placement = index.placements.firstOrNull { it.documentId == documentId }
+            ?: return@withLock LibraryMutationOutcome.Failed("The note placement is unavailable.")
+        if (placement.folderId == targetFolderId) return@withLock LibraryMutationOutcome.Completed
+        try {
+            persistIndex { current ->
+                current.copy(
+                    placements = current.placements.map { candidate ->
+                        if (candidate.documentId == documentId) {
+                            candidate.copy(folderId = targetFolderId)
+                        } else {
+                            candidate
+                        }
+                    },
+                )
+            }
+            publishLibrary()
+            LibraryMutationOutcome.Completed
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            LibraryMutationOutcome.Failed("The note could not be moved.")
+        }
+    }
+
+    override suspend fun deleteFolder(
+        folderId: String,
+        confirmNonEmpty: Boolean,
+    ): DeleteFolderOutcome = repositoryMutex.withLock {
+        val folder = index.folders.firstOrNull { it.id == folderId }
+            ?: return@withLock DeleteFolderOutcome.Failed("The folder no longer exists.")
+        val folderIds = index.folders.descendantIds(folderId)
+        val documentIds = index.placements
+            .asSequence()
+            .filter { it.folderId in folderIds }
+            .mapTo(mutableSetOf()) { it.documentId }
+        val deletionSummary = FolderDeletionSummary(
+            folderId = folder.id,
+            folderName = folder.name,
+            noteCount = documentIds.size,
+            subfolderCount = folderIds.size - 1,
+        )
+        if (!confirmNonEmpty && (deletionSummary.noteCount > 0 || deletionSummary.subfolderCount > 0)) {
+            return@withLock DeleteFolderOutcome.ConfirmationRequired(deletionSummary)
+        }
+
+        try {
+            persistIndex { current ->
+                current.copy(
+                    folders = current.folders.filterNot { it.id in folderIds },
+                    placements = current.placements.filterNot { it.documentId in documentIds },
+                    deletedDocumentIds = current.deletedDocumentIds + documentIds,
+                )
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            return@withLock DeleteFolderOutcome.Failed(
+                "Nothing was deleted because the library change could not be saved.",
+            )
+        }
+
+        documentIds.mapNotNull { sessions.remove(it) }.forEach { session ->
+            session.closeForDeletion()
+        }
+        documentIds.forEach(summaries::remove)
+        publishLibrary()
+
+        val failedCleanup = mutableSetOf<String>()
+        documentIds.forEach { documentId ->
+            try {
+                store.delete(documentId)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
-                return@withLock OpenDocumentOutcome.Failed(
-                    "The saved note could not be opened safely.",
-                )
-            } ?: return@withLock OpenDocumentOutcome.Failed("The note no longer exists.")
-
-            val session = DefaultDocumentSession(
-                initialDocument = document,
-                store = store,
-                applicationScope = applicationScope,
-                currentTime = currentTime,
-                onDurable = { summary ->
-                    repositoryMutex.withLock { updateSummary(summary) }
-                },
-            )
-            sessions[documentId] = session
-            OpenDocumentOutcome.Opened(session)
+                failedCleanup += documentId
+            }
         }
+        val cleanedIds = documentIds - failedCleanup
+        if (cleanedIds.isNotEmpty()) {
+            try {
+                persistIndex { current ->
+                    current.copy(deletedDocumentIds = current.deletedDocumentIds - cleanedIds)
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                // Durable tombstones keep deleted notes hidden until cleanup can be retried.
+            }
+        }
+        val warning = if (failedCleanup.isEmpty()) {
+            null
+        } else {
+            "The folder is deleted, but some private storage cleanup will be retried later."
+        }
+        publishLibrary(errorMessage = warning)
+        DeleteFolderOutcome.Deleted(cleanupWarning = warning)
+    }
 
-    private fun updateSummary(summary: DocumentSummary) {
-        val current = mutableLibraryState.value.documents
+    private suspend fun openDocumentLocked(documentId: String): OpenDocumentOutcome {
+        if (documentId in index.deletedDocumentIds || documentId !in summaries) {
+            return OpenDocumentOutcome.Failed("The note no longer exists.")
+        }
+        sessions[documentId]?.let { return OpenDocumentOutcome.Opened(it) }
+        val document = try {
+            store.load(documentId)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            return OpenDocumentOutcome.Failed("The saved note could not be opened safely.")
+        } ?: return OpenDocumentOutcome.Failed("The note no longer exists.")
+
+        val session = DefaultDocumentSession(
+            initialDocument = document,
+            store = store,
+            applicationScope = applicationScope,
+            currentTime = currentTime,
+            onDurable = { durableDocument ->
+                applicationScope.launch {
+                    repositoryMutex.withLock {
+                        if (durableDocument.id !in index.deletedDocumentIds) {
+                            summaries[durableDocument.id] = durableDocument.toSummary()
+                            publishLibrary()
+                        }
+                    }
+                }
+            },
+        )
+        sessions[documentId] = session
+        return OpenDocumentOutcome.Opened(session)
+    }
+
+    private suspend fun persistIndex(mutation: (LibraryIndex) -> LibraryIndex) {
+        val updated = mutation(index).copy(revision = index.revision + 1).requireValid()
+        indexStore.write(updated)
+        index = updated
+    }
+
+    private suspend fun rollbackPlacement(documentId: String) {
+        try {
+            persistIndex { current ->
+                current.copy(placements = current.placements.filterNot { it.documentId == documentId })
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            // The invisible dangling placement is removed during a later clean library scan.
+        }
+    }
+
+    private suspend fun cleanupDeletedDocuments(): List<String> {
+        if (index.deletedDocumentIds.isEmpty()) return emptyList()
+        val cleaned = mutableSetOf<String>()
+        val warnings = mutableListOf<String>()
+        index.deletedDocumentIds.forEach { documentId ->
+            try {
+                store.delete(documentId)
+                cleaned += documentId
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                warnings += "A previously deleted note still needs private storage cleanup."
+            }
+        }
+        if (cleaned.isNotEmpty()) {
+            persistIndex { current ->
+                current.copy(deletedDocumentIds = current.deletedDocumentIds - cleaned)
+            }
+        }
+        return warnings
+    }
+
+    private fun publishLibrary(errorMessage: String? = null) {
+        val documents = summaries.values
+            .asSequence()
+            .filterNot { it.id in index.deletedDocumentIds }
+            .map { summary ->
+                LibraryDocument(summary = summary, folderId = index.folderIdFor(summary.id))
+            }
+            .sortedByDescending { it.summary.updatedAtEpochMillis }
+            .toList()
         mutableLibraryState.value = LibraryState(
             isLoading = false,
-            documents = (current.filterNot { it.id == summary.id } + summary)
-                .sortedByDescending { it.updatedAtEpochMillis },
-            errorMessage = mutableLibraryState.value.errorMessage,
+            folders = index.folders.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }),
+            documents = documents,
+            errorMessage = errorMessage,
         )
     }
 
@@ -138,10 +426,11 @@ private class DefaultDocumentSession(
     private val store: DocumentStore,
     applicationScope: CoroutineScope,
     private val currentTime: CurrentTime,
-    private val onDurable: suspend (DocumentSummary) -> Unit,
+    private val onDurable: (NoteDocument) -> Unit,
 ) : DocumentSession {
     private val lock = Any()
     private val saves = Channel<NoteDocument>(Channel.CONFLATED)
+    private var deleted = false
     private val mutableState = MutableStateFlow(
         DocumentSessionState(
             document = initialDocument,
@@ -150,19 +439,15 @@ private class DefaultDocumentSession(
         ),
     )
     override val state: StateFlow<DocumentSessionState> = mutableState.asStateFlow()
-
-    init {
-        applicationScope.launch {
-            for (snapshot in saves) persist(snapshot)
-        }
+    private val saveJob: Job = applicationScope.launch {
+        for (snapshot in saves) persist(snapshot)
     }
 
     override fun submit(command: DocumentCommand): CommandSubmission = synchronized(lock) {
+        if (deleted) return CommandSubmission.Rejected("The note was deleted.")
         val current = mutableState.value
         if (current.saveStatus == SaveStatus.FAILED) {
-            return CommandSubmission.Rejected(
-                "Saving has failed. Retry before making more changes.",
-            )
+            return CommandSubmission.Rejected("Saving has failed. Retry before making more changes.")
         }
         if (current.document.revision - current.durableRevision >= MAX_PENDING_REVISIONS) {
             return CommandSubmission.Rejected(
@@ -192,6 +477,7 @@ private class DefaultDocumentSession(
 
     override fun retrySave() {
         synchronized(lock) {
+            if (deleted) return@synchronized
             val current = mutableState.value
             if (current.document.revision == current.durableRevision) return@synchronized
             mutableState.value = current.copy(
@@ -205,6 +491,11 @@ private class DefaultDocumentSession(
                 )
             }
         }
+    }
+
+    suspend fun closeForDeletion() {
+        synchronized(lock) { deleted = true }
+        saveJob.cancelAndJoin()
     }
 
     private suspend fun persist(snapshot: NoteDocument) {
@@ -222,6 +513,7 @@ private class DefaultDocumentSession(
             return
         }
         synchronized(lock) {
+            if (deleted) return
             val current = mutableState.value
             val durableRevision = maxOf(current.durableRevision, snapshot.revision)
             mutableState.value = current.copy(
@@ -234,7 +526,7 @@ private class DefaultDocumentSession(
                 saveErrorMessage = null,
             )
         }
-        onDurable(snapshot.toSummary())
+        onDurable(snapshot)
     }
 
     private companion object {
