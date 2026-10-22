@@ -7,6 +7,9 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.andyvale.notetaking.core.document.DocumentElement
 import com.andyvale.notetaking.core.document.DocumentFactory
+import com.andyvale.notetaking.core.document.InkBrush
+import com.andyvale.notetaking.core.document.InkBrushFamily
+import com.andyvale.notetaking.core.document.StrokeSample
 import com.andyvale.notetaking.core.document.intersectsEraser
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -20,6 +23,59 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class InkEditorViewDeviceTest {
     @Test
+    fun pressureCurveMakesHighPressureStrokeWider() {
+        val lowPressure = testStroke(pressure = 0.15f).toSdkStroke()
+        val highPressure = testStroke(pressure = 0.95f).toSdkStroke()
+
+        val lowHeight = requireNotNull(lowPressure.shape.computeBoundingBox()).height
+        val highHeight = requireNotNull(highPressure.shape.computeBoundingBox()).height
+
+        assertTrue(
+            "Expected high pressure ($highHeight) to be visibly wider than low pressure ($lowHeight).",
+            highHeight > lowHeight * 1.5f,
+        )
+    }
+
+    @Test
+    fun eraserSizeControlsHitTarget_withoutUsingStylusPressure() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            awaitInkSurfaceLayout(scenario)
+            scenario.onActivity { activity ->
+                val view = activity.inkView
+                val blankPage = blankPage()
+                view.setPage(blankPage)
+                val viewCenterX = view.width / 2f
+                val viewCenterY = view.height / 2f
+                val documentCenter = view.documentPointForTesting(viewCenterX, viewCenterY)
+                val nearbyStroke = testStrokeAt(
+                    xPoints = documentCenter.first + 10f,
+                    yPoints = documentCenter.second,
+                )
+                val inkedPage = blankPage.copy(
+                    layers = listOf(
+                        blankPage.layers.single().copy(elements = listOf(nearbyStroke)),
+                    ),
+                )
+                view.setPage(inkedPage)
+                view.tool = InkTool.STROKE_ERASER
+                var erasedIds = emptySet<String>()
+                view.onStrokesErased = { ids ->
+                    erasedIds = ids
+                    true
+                }
+
+                view.eraserSize = EraserSize.SMALL
+                dispatchStylusTap(view, viewCenterX, viewCenterY, pressure = 1f)
+                assertTrue("High pressure must not enlarge the eraser.", erasedIds.isEmpty())
+
+                view.eraserSize = EraserSize.LARGE
+                dispatchStylusTap(view, viewCenterX, viewCenterY, pressure = 1f)
+                assertEquals(setOf(nearbyStroke.id), erasedIds)
+            }
+        }
+    }
+
+    @Test
     fun fingerIsIgnored_stylusCommits_andStylusEraserRemovesWholeStroke() {
         ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
             awaitInkSurfaceLayout(scenario)
@@ -28,6 +84,7 @@ class InkEditorViewDeviceTest {
             scenario.onActivity { activity ->
                 val page = blankPage()
                 activity.inkView.setPage(page)
+                activity.inkView.penSize = PenSize.LARGE
                 activity.inkView.onStrokeCompleted = { stroke ->
                     captured.set(stroke)
                     penLatch.countDown()
@@ -74,6 +131,8 @@ class InkEditorViewDeviceTest {
             assertTrue("Stylus stroke was not completed.", penLatch.await(5, TimeUnit.SECONDS))
             assertNotNull(captured.get())
             assertTrue(captured.get().samples.isNotEmpty())
+            assertEquals(PenSize.LARGE.points, captured.get().brush.sizePoints, 0f)
+            assertTrue(captured.get().samples.any { it.pressure == 0.7f })
             val capturedDomainStroke = DocumentElement.InkStroke(
                 id = "stroke",
                 brush = captured.get().brush,
@@ -220,6 +279,67 @@ class InkEditorViewDeviceTest {
         createdAtEpochMillis = 0,
     ).pages.single()
 
+    private fun testStroke(pressure: Float) = DocumentElement.InkStroke(
+        id = "stroke-$pressure",
+        brush = InkBrush(
+            family = InkBrushFamily.PRESSURE_PEN,
+            colorArgb = 0xFF000000,
+            sizePoints = PenSize.MEDIUM.points,
+            epsilonPoints = 0.1f,
+        ),
+        samples = listOf(
+            StrokeSample(10f, 100f, 0, pressure = pressure),
+            StrokeSample(60f, 100f, 50, pressure = pressure),
+            StrokeSample(110f, 100f, 100, pressure = pressure),
+        ),
+        captureOrder = 0,
+    )
+
+    private fun testStrokeAt(xPoints: Float, yPoints: Float) = DocumentElement.InkStroke(
+        id = "nearby-stroke",
+        brush = InkBrush(
+            family = InkBrushFamily.PRESSURE_PEN,
+            colorArgb = 0xFF000000,
+            sizePoints = PenSize.SMALL.points,
+            epsilonPoints = 0.1f,
+        ),
+        samples = listOf(StrokeSample(xPoints, yPoints, 0, pressure = 0.5f)),
+        captureOrder = 0,
+    )
+
+    private fun dispatchStylusTap(
+        view: InkEditorView,
+        x: Float,
+        y: Float,
+        pressure: Float,
+    ) {
+        val downTime = SystemClock.uptimeMillis()
+        val down = event(
+            action = MotionEvent.ACTION_DOWN,
+            stylus = true,
+            x = x,
+            y = y,
+            downTime = downTime,
+            pressure = pressure,
+        )
+        val up = event(
+            action = MotionEvent.ACTION_UP,
+            stylus = true,
+            x = x,
+            y = y,
+            downTime = downTime,
+            elapsedTimeMillis = 10,
+            pressure = pressure,
+        )
+        try {
+            assertTrue(view.dispatchTouchEvent(down))
+            assertTrue(view.dispatchTouchEvent(up))
+        } finally {
+            down.recycle()
+            up.recycle()
+        }
+    }
+
     private fun event(
         action: Int,
         stylus: Boolean,
@@ -227,6 +347,7 @@ class InkEditorViewDeviceTest {
         y: Float = 500f,
         downTime: Long = SystemClock.uptimeMillis(),
         elapsedTimeMillis: Long = 0,
+        pressure: Float = 0.7f,
     ): MotionEvent {
         val pointerProperties = arrayOf(
             MotionEvent.PointerProperties().apply {
@@ -242,7 +363,7 @@ class InkEditorViewDeviceTest {
             MotionEvent.PointerCoords().apply {
                 this.x = x
                 this.y = y
-                pressure = 0.7f
+                this.pressure = pressure
                 size = 0.1f
             },
         )

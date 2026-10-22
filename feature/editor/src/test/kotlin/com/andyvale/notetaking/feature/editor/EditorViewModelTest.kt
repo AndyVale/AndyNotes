@@ -22,6 +22,9 @@ import com.andyvale.notetaking.core.document.NoteDocument
 import com.andyvale.notetaking.core.document.PageBackground
 import com.andyvale.notetaking.core.document.StrokeSample
 import com.andyvale.notetaking.core.document.applyCommand
+import com.andyvale.notetaking.engine.ink.EraserSize
+import com.andyvale.notetaking.engine.ink.InkTool
+import com.andyvale.notetaking.engine.ink.PenSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -126,6 +129,26 @@ class EditorViewModelTest {
 
             viewModel.requestPageDeletion()
             assertEquals("A note must keep at least one page.", viewModel.uiState.value.message)
+        }
+
+    @Test
+    fun selectingSize_activatesItsToolAndRetainsIndependentSelections() =
+        runTest(dispatcher.scheduler) {
+            val viewModel = EditorViewModel(
+                "document",
+                FakeRepository(FakeDocumentSession(blankDocument())),
+                SequenceIds(),
+            )
+            runCurrent()
+
+            viewModel.selectPenSize(PenSize.LARGE)
+            assertEquals(InkTool.PEN, viewModel.uiState.value.selectedTool)
+            assertEquals(PenSize.LARGE, viewModel.uiState.value.penSize)
+
+            viewModel.selectEraserSize(EraserSize.SMALL)
+            assertEquals(InkTool.STROKE_ERASER, viewModel.uiState.value.selectedTool)
+            assertEquals(EraserSize.SMALL, viewModel.uiState.value.eraserSize)
+            assertEquals(PenSize.LARGE, viewModel.uiState.value.penSize)
         }
 
     private fun EditorViewModel.currentPageForTest() = uiState.value.document!!.pages

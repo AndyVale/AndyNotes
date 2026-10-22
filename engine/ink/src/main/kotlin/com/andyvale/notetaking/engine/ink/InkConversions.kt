@@ -2,7 +2,6 @@ package com.andyvale.notetaking.engine.ink
 
 import androidx.ink.brush.Brush
 import androidx.ink.brush.InputToolType
-import androidx.ink.brush.StockBrushes
 import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.Stroke
 import androidx.ink.strokes.StrokeInput
@@ -52,11 +51,10 @@ internal fun Stroke.toCapturedStroke(): CapturedStroke {
     )
 }
 
-internal fun InkBrush.toSdkBrush(): Brush = Brush.createWithColorIntArgb(
-    family = when (family) {
-        InkBrushFamily.PRESSURE_PEN -> StockBrushes.pressurePen()
-    },
-    colorIntArgb = colorArgb.toInt(),
-    size = sizePoints,
-    epsilon = epsilonPoints,
-)
+internal fun InkBrush.toSdkBrush(): Brush = when (family) {
+    InkBrushFamily.PRESSURE_PEN -> PressurePenBrush.create(
+        sizePoints = sizePoints,
+        colorArgb = colorArgb.toInt(),
+        epsilonPoints = epsilonPoints,
+    )
+}

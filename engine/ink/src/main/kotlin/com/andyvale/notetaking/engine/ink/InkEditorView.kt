@@ -16,7 +16,6 @@ import androidx.ink.authoring.InProgressStrokeId
 import androidx.ink.authoring.InProgressStrokesFinishedListener
 import androidx.ink.authoring.InProgressStrokesView
 import androidx.ink.brush.Brush
-import androidx.ink.brush.StockBrushes
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.rendering.android.view.ViewStrokeRenderer
 import androidx.ink.strokes.Stroke
@@ -32,6 +31,13 @@ import com.andyvale.notetaking.core.document.intersectsEraser
  */
 class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesFinishedListener {
     var tool: InkTool = InkTool.PEN
+    var penSize: PenSize = PenSize.MEDIUM
+        set(value) {
+            if (field == value) return
+            field = value
+            penBrush = createPenBrush(value)
+        }
+    var eraserSize: EraserSize = EraserSize.MEDIUM
     var onStrokeCompleted: (CapturedStroke) -> Boolean = { false }
     var onStrokesErased: (Set<String>) -> Boolean = { false }
 
@@ -97,12 +103,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         },
     )
 
-    private val penBrush: Brush = Brush.createWithColorIntArgb(
-        family = StockBrushes.pressurePen(),
-        colorIntArgb = Color.BLACK,
-        size = PEN_SIZE_POINTS,
-        epsilon = PEN_EPSILON_POINTS,
-    )
+    private var penBrush: Brush = createPenBrush(penSize)
 
     internal val viewportScaleForTesting: Float
         get() = viewportScale
@@ -328,7 +329,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
                     fromYPoints = fromY,
                     toXPoints = toX,
                     toYPoints = toY,
-                    eraserRadiusPoints = ERASER_RADIUS_POINTS,
+                    eraserRadiusPoints = eraserSize.radiusPoints,
                 )
             ) {
                 eraserStrokeIds += stroke.id
@@ -416,15 +417,19 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         viewportPanY = 0f
     }
 
+    private fun createPenBrush(size: PenSize): Brush = PressurePenBrush.create(
+        sizePoints = size.points,
+        colorArgb = Color.BLACK,
+        epsilonPoints = PEN_EPSILON_POINTS,
+    )
+
     private enum class ActiveMode {
         PEN,
         ERASER,
     }
 
     private companion object {
-        const val PEN_SIZE_POINTS = 2.4f
         const val PEN_EPSILON_POINTS = 0.1f
-        const val ERASER_RADIUS_POINTS = 10f
         const val PAGE_MARGIN_DP = 12f
         const val MIN_VIEWPORT_SCALE = 1f
         const val MAX_VIEWPORT_SCALE = 5f

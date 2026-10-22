@@ -10,7 +10,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.andyvale.notetaking.core.contracts.SaveStatus
 import com.andyvale.notetaking.core.document.DocumentFactory
+import com.andyvale.notetaking.engine.ink.EraserSize
 import com.andyvale.notetaking.engine.ink.InkTool
+import com.andyvale.notetaking.engine.ink.PenSize
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -27,6 +29,8 @@ class EditorScreenTest {
     @Test
     fun toolbar_reportsDurabilityAndChangesSelectedTool() {
         var selectedTool = InkTool.PEN
+        var selectedPenSize = PenSize.MEDIUM
+        var selectedEraserSize = EraserSize.MEDIUM
         var addPageCount = 0
         var undoCount = 0
         composeRule.setContent {
@@ -47,6 +51,8 @@ class EditorScreenTest {
                     ),
                     onBack = {},
                     onSelectTool = { selectedTool = it },
+                    onSelectPenSize = { selectedPenSize = it },
+                    onSelectEraserSize = { selectedEraserSize = it },
                     onStrokeCompleted = { false },
                     onStrokesErased = { false },
                     onPreviousPage = {},
@@ -65,13 +71,18 @@ class EditorScreenTest {
 
         composeRule.onNodeWithText("Saved · revision 4").assertIsDisplayed()
         composeRule.onNodeWithText("Pen").assertIsSelected()
+        composeRule.onNodeWithTag("pen_size_medium").assertIsSelected()
+        composeRule.onNodeWithTag("pen_size_large").performClick()
         composeRule.onNodeWithText("Stroke eraser").performClick()
+        composeRule.onNodeWithTag("eraser_size_small").performClick()
         composeRule.onNodeWithText("Page 1 of 1").assertIsDisplayed()
         composeRule.onNodeWithText("Blank").assertIsSelected()
         composeRule.onNodeWithTag("add_page").performClick()
         composeRule.onNodeWithTag("undo").performClick()
 
         assertEquals(InkTool.STROKE_ERASER, selectedTool)
+        assertEquals(PenSize.LARGE, selectedPenSize)
+        assertEquals(EraserSize.SMALL, selectedEraserSize)
         assertEquals(1, addPageCount)
         assertEquals(1, undoCount)
     }

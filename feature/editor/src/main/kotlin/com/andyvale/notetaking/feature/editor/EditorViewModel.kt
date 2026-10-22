@@ -16,7 +16,9 @@ import com.andyvale.notetaking.core.document.NotePage
 import com.andyvale.notetaking.core.document.PageBackground
 import com.andyvale.notetaking.core.document.hasEditableContent
 import com.andyvale.notetaking.engine.ink.CapturedStroke
+import com.andyvale.notetaking.engine.ink.EraserSize
 import com.andyvale.notetaking.engine.ink.InkTool
+import com.andyvale.notetaking.engine.ink.PenSize
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -34,6 +36,8 @@ data class EditorUiState(
     val durableRevision: Long = 0,
     val saveStatus: SaveStatus = SaveStatus.SAVED,
     val selectedTool: InkTool = InkTool.PEN,
+    val penSize: PenSize = PenSize.MEDIUM,
+    val eraserSize: EraserSize = EraserSize.MEDIUM,
     val currentPageId: String? = null,
     val canUndo: Boolean = false,
     val pendingPageDeletion: PageDeletionConfirmation? = null,
@@ -87,6 +91,18 @@ class EditorViewModel @AssistedInject constructor(
 
     fun selectTool(tool: InkTool) {
         mutableUiState.update { it.copy(selectedTool = tool, message = null) }
+    }
+
+    fun selectPenSize(size: PenSize) {
+        mutableUiState.update {
+            it.copy(selectedTool = InkTool.PEN, penSize = size, message = null)
+        }
+    }
+
+    fun selectEraserSize(size: EraserSize) {
+        mutableUiState.update {
+            it.copy(selectedTool = InkTool.STROKE_ERASER, eraserSize = size, message = null)
+        }
     }
 
     fun addStroke(capturedStroke: CapturedStroke): Boolean {

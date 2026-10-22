@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,8 +35,10 @@ import com.andyvale.notetaking.core.contracts.SaveStatus
 import com.andyvale.notetaking.core.document.DocumentFactory
 import com.andyvale.notetaking.core.document.PageBackground
 import com.andyvale.notetaking.engine.ink.CapturedStroke
+import com.andyvale.notetaking.engine.ink.EraserSize
 import com.andyvale.notetaking.engine.ink.InkEditorView
 import com.andyvale.notetaking.engine.ink.InkTool
+import com.andyvale.notetaking.engine.ink.PenSize
 
 @Composable
 fun EditorRoute(
@@ -52,6 +53,8 @@ fun EditorRoute(
         state = state,
         onBack = onBack,
         onSelectTool = viewModel::selectTool,
+        onSelectPenSize = viewModel::selectPenSize,
+        onSelectEraserSize = viewModel::selectEraserSize,
         onStrokeCompleted = viewModel::addStroke,
         onStrokesErased = viewModel::eraseStrokes,
         onPreviousPage = viewModel::showPreviousPage,
@@ -71,6 +74,8 @@ fun EditorScreen(
     state: EditorUiState,
     onBack: () -> Unit,
     onSelectTool: (InkTool) -> Unit,
+    onSelectPenSize: (PenSize) -> Unit,
+    onSelectEraserSize: (EraserSize) -> Unit,
     onStrokeCompleted: (CapturedStroke) -> Boolean,
     onStrokesErased: (Set<String>) -> Boolean,
     onPreviousPage: () -> Unit,
@@ -94,10 +99,14 @@ fun EditorScreen(
             EditorToolbar(
                 title = state.document?.title ?: stringResource(R.string.editor_default_title),
                 selectedTool = state.selectedTool,
+                penSize = state.penSize,
+                eraserSize = state.eraserSize,
                 saveStatus = state.saveStatus,
                 durableRevision = state.durableRevision,
                 onBack = onBack,
                 onSelectTool = onSelectTool,
+                onSelectPenSize = onSelectPenSize,
+                onSelectEraserSize = onSelectEraserSize,
             )
             state.message?.let { message ->
                 Row(
@@ -156,6 +165,8 @@ fun EditorScreen(
                             .testTag("ink_surface"),
                         update = { view ->
                             view.tool = state.selectedTool
+                            view.penSize = state.penSize
+                            view.eraserSize = state.eraserSize
                             view.onStrokeCompleted = onStrokeCompleted
                             view.onStrokesErased = onStrokesErased
                             view.setPage(page)
@@ -280,52 +291,112 @@ private fun PageControls(
 private fun EditorToolbar(
     title: String,
     selectedTool: InkTool,
+    penSize: PenSize,
+    eraserSize: EraserSize,
     saveStatus: SaveStatus,
     durableRevision: Long,
     onBack: () -> Unit,
     onSelectTool: (InkTool) -> Unit,
+    onSelectPenSize: (PenSize) -> Unit,
+    onSelectEraserSize: (EraserSize) -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextButton(onClick = onBack) { Text(stringResource(R.string.editor_back_action)) }
-        Column {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = when (saveStatus) {
-                    SaveStatus.SAVED -> stringResource(
-                        R.string.editor_saved_status,
-                        durableRevision,
-                    )
-                    SaveStatus.SAVING -> stringResource(R.string.editor_saving_status)
-                    SaveStatus.FAILED -> stringResource(R.string.editor_failed_status)
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = when (saveStatus) {
-                    SaveStatus.FAILED -> MaterialTheme.colorScheme.error
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.testTag("save_status"),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onBack) { Text(stringResource(R.string.editor_back_action)) }
+            Column {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = when (saveStatus) {
+                        SaveStatus.SAVED -> stringResource(
+                            R.string.editor_saved_status,
+                            durableRevision,
+                        )
+                        SaveStatus.SAVING -> stringResource(R.string.editor_saving_status)
+                        SaveStatus.FAILED -> stringResource(R.string.editor_failed_status)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = when (saveStatus) {
+                        SaveStatus.FAILED -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.testTag("save_status"),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            ToolSizeSelector(
+                toolName = stringResource(R.string.editor_pen_tool),
+                toolSelected = selectedTool == InkTool.PEN,
+                selectedSize = penSize,
+                sizes = PenSize.entries,
+                onSelectTool = { onSelectTool(InkTool.PEN) },
+                onSelectSize = onSelectPenSize,
+                toolTag = "pen_tool",
+                sizeTagPrefix = "pen_size",
+            )
+            ToolSizeSelector(
+                toolName = stringResource(R.string.editor_stroke_eraser_tool),
+                toolSelected = selectedTool == InkTool.STROKE_ERASER,
+                selectedSize = eraserSize,
+                sizes = EraserSize.entries,
+                onSelectTool = { onSelectTool(InkTool.STROKE_ERASER) },
+                onSelectSize = onSelectEraserSize,
+                toolTag = "eraser_tool",
+                sizeTagPrefix = "eraser_size",
             )
         }
-        Spacer(Modifier.weight(1f))
-        FilterChip(
-            selected = selectedTool == InkTool.PEN,
-            onClick = { onSelectTool(InkTool.PEN) },
-            label = { Text(stringResource(R.string.editor_pen_tool)) },
-            modifier = Modifier.testTag("pen_tool"),
-        )
-        FilterChip(
-            selected = selectedTool == InkTool.STROKE_ERASER,
-            onClick = { onSelectTool(InkTool.STROKE_ERASER) },
-            label = { Text(stringResource(R.string.editor_stroke_eraser_tool)) },
-            modifier = Modifier.testTag("eraser_tool"),
-        )
     }
+}
+
+@Composable
+private fun <T : Enum<T>> ToolSizeSelector(
+    toolName: String,
+    toolSelected: Boolean,
+    selectedSize: T,
+    sizes: List<T>,
+    onSelectTool: () -> Unit,
+    onSelectSize: (T) -> Unit,
+    toolTag: String,
+    sizeTagPrefix: String,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        FilterChip(
+            selected = toolSelected,
+            onClick = onSelectTool,
+            label = { Text(toolName) },
+            modifier = Modifier.testTag(toolTag),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            sizes.forEach { size ->
+                FilterChip(
+                    selected = selectedSize == size,
+                    onClick = { onSelectSize(size) },
+                    label = { Text(size.displayLabel()) },
+                    modifier = Modifier.testTag("${sizeTagPrefix}_${size.name.lowercase()}"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Enum<*>.displayLabel(): String = when (name) {
+    "SMALL" -> stringResource(R.string.editor_size_small)
+    "MEDIUM" -> stringResource(R.string.editor_size_medium)
+    "LARGE" -> stringResource(R.string.editor_size_large)
+    else -> name
 }
 
 @Preview(name = "Editor phone", widthDp = 400, heightDp = 500, showBackground = true)
@@ -343,6 +414,8 @@ private fun EditorScreenPreview() {
             state = EditorUiState(isLoading = false, document = document),
             onBack = {},
             onSelectTool = {},
+            onSelectPenSize = {},
+            onSelectEraserSize = {},
             onStrokeCompleted = { false },
             onStrokesErased = { false },
             onPreviousPage = {},
