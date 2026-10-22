@@ -1,11 +1,13 @@
 package com.andyvale.notetaking
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.espresso.Espresso.pressBack
@@ -106,5 +108,38 @@ class MainActivityTest {
             composeRule.onAllNodesWithTag("delete_note").fetchSemanticsNodes().size ==
                 initialNoteCount
         }
+    }
+
+    @Test
+    fun addPage_changePaper_deleteUndoAndReopen() {
+        composeRule.onNodeWithText("New note").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText("Page 1 of 1").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag("add_page").performClick()
+        composeRule.onNodeWithText("Page 2 of 2").assertIsDisplayed()
+        composeRule.onNodeWithText("Squares").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText("Saved · revision 2").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag("delete_page").performClick()
+        composeRule.onNodeWithText("Page 1 of 1").assertIsDisplayed()
+        composeRule.onNodeWithTag("undo").performClick()
+        composeRule.onNodeWithText("Page 2 of 2").assertIsDisplayed()
+        composeRule.onNodeWithText("Squares").assertIsSelected()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText("Saved · revision 4").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithText("Back").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText("Open").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithText("Open")[0].performClick()
+        composeRule.onNodeWithText("Page 1 of 2").assertIsDisplayed()
+        composeRule.onNodeWithText("Next").performClick()
+        composeRule.onNodeWithText("Squares").assertIsSelected()
     }
 }

@@ -5,10 +5,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import androidx.core.graphics.withSave
 import androidx.ink.authoring.InProgressStrokeId
@@ -22,6 +23,7 @@ import androidx.ink.strokes.Stroke
 import androidx.input.motionprediction.MotionEventPredictor
 import com.andyvale.notetaking.core.document.DocumentElement
 import com.andyvale.notetaking.core.document.NotePage
+import com.andyvale.notetaking.core.document.PageBackground
 import com.andyvale.notetaking.core.document.intersectsEraser
 
 /**
@@ -32,6 +34,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     var tool: InkTool = InkTool.PEN
     var onStrokeCompleted: (CapturedStroke) -> Boolean = { false }
     var onStrokesErased: (Set<String>) -> Boolean = { false }
+    var onUndoRequested: () -> Unit = {}
 
     private val committedView = CommittedInkView(context)
     private val inProgressView = InProgressStrokesView(context)
@@ -46,6 +49,47 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private var previousEraserX = 0f
     private var previousEraserY = 0f
     private var page: NotePage? = null
+    private var viewportScale = 1f
+    private var viewportPanX = 0f
+    private var viewportPanY = 0f
+    private var baseScale = 1f
+    private var baseLeft = 0f
+    private var baseTop = 0f
+    private var lastScaleFocusX = 0f
+    private var lastScaleFocusY = 0f
+    private val twoFingerDoubleTapDetector = TwoFingerDoubleTapDetector(
+        viewConfiguration = ViewConfiguration.get(context),
+        onDetected = { onUndoRequested() },
+    )
+    private val scaleGestureDetector = ScaleGestureDetector(
+        context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                if (activeMode != null) return false
+                lastScaleFocusX = detector.focusX
+                lastScaleFocusY = detector.focusY
+                return true
+            }
+
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                val currentPage = page ?: return false
+                mappedPoint[0] = lastScaleFocusX
+                mappedPoint[1] = lastScaleFocusY
+                viewToDocument.mapPoints(mappedPoint)
+                viewportScale = (viewportScale * detector.scaleFactor)
+                    .coerceIn(MIN_VIEWPORT_SCALE, MAX_VIEWPORT_SCALE)
+                viewportPanX = detector.focusX - baseLeft -
+                    mappedPoint[0] * baseScale * viewportScale
+                viewportPanY = detector.focusY - baseTop -
+                    mappedPoint[1] * baseScale * viewportScale
+                constrainViewport(currentPage, width, height)
+                updateTransforms(width, height)
+                lastScaleFocusX = detector.focusX
+                lastScaleFocusY = detector.focusY
+                return true
+            }
+        },
+    )
 
     private val penBrush: Brush = Brush.createWithColorIntArgb(
         family = StockBrushes.pressurePen(),
@@ -53,6 +97,9 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         size = PEN_SIZE_POINTS,
         epsilon = PEN_EPSILON_POINTS,
     )
+
+    internal val viewportScaleForTesting: Float
+        get() = viewportScale
 
     init {
         clipChildren = false
@@ -70,21 +117,43 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
 
     fun setPage(page: NotePage) {
+        if (this.page?.id != page.id) resetViewport()
         this.page = page
+        contentDescription = context.getString(
+            when (page.background) {
+                PageBackground.Blank -> R.string.ink_surface_blank_description
+                is PageBackground.Ruled -> R.string.ink_surface_ruled_description
+                is PageBackground.SquareGrid -> R.string.ink_surface_grid_description
+            },
+        )
+        committedView.setPage(page)
         updateTransforms(width, height)
-        committedView.setPage(page, documentToView)
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         updateTransforms(width, height)
-        page?.let { committedView.setPage(it, documentToView) }
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        motionPredictor.record(event)
+        val actionToolType = event.getToolType(event.actionIndex)
+        if (activeMode == null &&
+            (event.actionMasked == MotionEvent.ACTION_DOWN ||
+                event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) &&
+            (actionToolType == MotionEvent.TOOL_TYPE_STYLUS ||
+                actionToolType == MotionEvent.TOOL_TYPE_ERASER)
+        ) {
+            twoFingerDoubleTapDetector.cancel()
+            motionPredictor.record(event)
+            return startInteraction(event)
+        }
+        if (activeMode == null && event.containsOnlyFingerPointers()) {
+            twoFingerDoubleTapDetector.onTouchEvent(event)
+            scaleGestureDetector.onTouchEvent(event)
+            return true
+        }
+        if (activeMode != null) motionPredictor.record(event)
         return when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> startInteraction(event)
             MotionEvent.ACTION_MOVE -> updateInteraction(event)
             MotionEvent.ACTION_UP -> finishInteraction(event)
             MotionEvent.ACTION_POINTER_UP -> handlePointerUp(event)
@@ -255,14 +324,63 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         val currentPage = page ?: return
         if (width <= 0 || height <= 0) return
         val margin = PAGE_MARGIN_DP * resources.displayMetrics.density
-        val destination = RectF(margin, margin, width - margin, height - margin)
-        documentToView.setRectToRect(
-            RectF(0f, 0f, currentPage.widthPoints, currentPage.heightPoints),
-            destination,
-            Matrix.ScaleToFit.CENTER,
+        val availableWidth = (width - margin * 2f).coerceAtLeast(1f)
+        val availableHeight = (height - margin * 2f).coerceAtLeast(1f)
+        baseScale = minOf(
+            availableWidth / currentPage.widthPoints,
+            availableHeight / currentPage.heightPoints,
+        )
+        val fittedWidth = currentPage.widthPoints * baseScale
+        val fittedHeight = currentPage.heightPoints * baseScale
+        baseLeft = (width - fittedWidth) / 2f
+        baseTop = (height - fittedHeight) / 2f
+        constrainViewport(currentPage, width, height)
+        val scale = baseScale * viewportScale
+        documentToView.setValues(
+            floatArrayOf(
+                scale,
+                0f,
+                baseLeft + viewportPanX,
+                0f,
+                scale,
+                baseTop + viewportPanY,
+                0f,
+                0f,
+                1f,
+            ),
         )
         check(documentToView.invert(viewToDocument)) { "Page transform must be invertible." }
         inProgressView.motionEventToViewTransform = Matrix()
+        committedView.setTransform(currentPage, documentToView)
+    }
+
+    private fun constrainViewport(page: NotePage, width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val margin = PAGE_MARGIN_DP * resources.displayMetrics.density
+        val scaledWidth = page.widthPoints * baseScale * viewportScale
+        val scaledHeight = page.heightPoints * baseScale * viewportScale
+        viewportPanX = if (scaledWidth <= width - margin * 2f) {
+            0f
+        } else {
+            viewportPanX.coerceIn(
+                width - margin - scaledWidth - baseLeft,
+                margin - baseLeft,
+            )
+        }
+        viewportPanY = if (scaledHeight <= height - margin * 2f) {
+            0f
+        } else {
+            viewportPanY.coerceIn(
+                height - margin - scaledHeight - baseTop,
+                margin - baseTop,
+            )
+        }
+    }
+
+    private fun resetViewport() {
+        viewportScale = 1f
+        viewportPanX = 0f
+        viewportPanY = 0f
     }
 
     private enum class ActiveMode {
@@ -275,7 +393,99 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         const val PEN_EPSILON_POINTS = 0.1f
         const val ERASER_RADIUS_POINTS = 10f
         const val PAGE_MARGIN_DP = 12f
+        const val MIN_VIEWPORT_SCALE = 1f
+        const val MAX_VIEWPORT_SCALE = 5f
     }
+}
+
+private fun MotionEvent.containsOnlyFingerPointers(): Boolean =
+    (0 until pointerCount).all { getToolType(it) == MotionEvent.TOOL_TYPE_FINGER }
+
+private class TwoFingerDoubleTapDetector(
+    viewConfiguration: ViewConfiguration,
+    private val onDetected: () -> Unit,
+) {
+    private val doubleTapTimeoutMillis = ViewConfiguration.getDoubleTapTimeout().toLong()
+    private val touchSlopSquared = viewConfiguration.scaledTouchSlop.toFloat().let { it * it }
+    private val doubleTapSlopSquared = viewConfiguration.scaledDoubleTapSlop.toFloat().let { it * it }
+    private val pointerStarts = mutableMapOf<Int, Point>()
+    private var gestureStartTime = 0L
+    private var twoFingerCandidate = false
+    private var previousTapTime = Long.MIN_VALUE
+    private var previousTapX = 0f
+    private var previousTapY = 0f
+
+    fun onTouchEvent(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                pointerStarts.clear()
+                gestureStartTime = event.eventTime
+                twoFingerCandidate = false
+                recordPointer(event, event.actionIndex)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                recordPointer(event, event.actionIndex)
+                twoFingerCandidate = event.pointerCount == 2 &&
+                    event.eventTime - gestureStartTime <= doubleTapTimeoutMillis
+                if (event.pointerCount > 2) twoFingerCandidate = false
+            }
+            MotionEvent.ACTION_MOVE -> if (twoFingerCandidate && movedBeyondSlop(event)) {
+                twoFingerCandidate = false
+            }
+            MotionEvent.ACTION_UP -> {
+                if (twoFingerCandidate &&
+                    event.eventTime - gestureStartTime <= doubleTapTimeoutMillis
+                ) {
+                    completeTap(event.eventTime)
+                }
+                pointerStarts.clear()
+                twoFingerCandidate = false
+            }
+            MotionEvent.ACTION_CANCEL -> cancel()
+        }
+    }
+
+    fun cancel() {
+        pointerStarts.clear()
+        twoFingerCandidate = false
+        previousTapTime = Long.MIN_VALUE
+    }
+
+    private fun recordPointer(event: MotionEvent, pointerIndex: Int) {
+        pointerStarts[event.getPointerId(pointerIndex)] = Point(
+            event.getX(pointerIndex),
+            event.getY(pointerIndex),
+        )
+    }
+
+    private fun movedBeyondSlop(event: MotionEvent): Boolean =
+        (0 until event.pointerCount).any { pointerIndex ->
+            val start = pointerStarts[event.getPointerId(pointerIndex)] ?: return@any true
+            val dx = event.getX(pointerIndex) - start.x
+            val dy = event.getY(pointerIndex) - start.y
+            dx * dx + dy * dy > touchSlopSquared
+        }
+
+    private fun completeTap(eventTime: Long) {
+        val points = pointerStarts.values
+        if (points.size != 2) return
+        val centerX = points.sumOf { it.x.toDouble() }.toFloat() / 2f
+        val centerY = points.sumOf { it.y.toDouble() }.toFloat() / 2f
+        val dx = centerX - previousTapX
+        val dy = centerY - previousTapY
+        if (eventTime - previousTapTime <= doubleTapTimeoutMillis &&
+            dx * dx + dy * dy <= doubleTapSlopSquared
+        ) {
+            previousTapTime = Long.MIN_VALUE
+            onDetected()
+        } else {
+            previousTapTime = eventTime
+            previousTapX = centerX
+            previousTapY = centerY
+        }
+    }
+
+    private data class Point(val x: Float, val y: Float)
 }
 
 private class CommittedInkView(context: Context) : View(context) {
@@ -287,12 +497,17 @@ private class CommittedInkView(context: Context) : View(context) {
         style = Paint.Style.STROKE
         strokeWidth = resources.displayMetrics.density
     }
+    private val paperLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = PAPER_LINE_WIDTH_POINTS
+    }
     private val pageRect = RectF()
     private val documentToView = Matrix()
     private val cache = mutableMapOf<String, CachedStroke>()
     private var renderedStrokes: List<CachedStroke> = emptyList()
     private var pendingStrokes: List<Stroke> = emptyList()
     private var hiddenStrokeIds: Set<String> = emptySet()
+    private var page: NotePage? = null
 
     val domainStrokes: List<DocumentElement.InkStroke>
         get() = renderedStrokes.map { it.domain }
@@ -302,12 +517,8 @@ private class CommittedInkView(context: Context) : View(context) {
         setLayerType(LAYER_TYPE_HARDWARE, null)
     }
 
-    fun setPage(page: NotePage, transform: Matrix) {
-        documentToView.set(transform)
-        val corners = floatArrayOf(0f, 0f, page.widthPoints, page.heightPoints)
-        documentToView.mapPoints(corners)
-        pageRect.set(corners[0], corners[1], corners[2], corners[3])
-
+    fun setPage(page: NotePage) {
+        this.page = page
         val domainStrokes = page.layers.flatMap { layer ->
             layer.elements.filterIsInstance<DocumentElement.InkStroke>()
         }
@@ -320,6 +531,14 @@ private class CommittedInkView(context: Context) : View(context) {
         cache.keys.retainAll(liveIds)
         pendingStrokes = emptyList()
         hiddenStrokeIds = emptySet()
+        invalidate()
+    }
+
+    fun setTransform(page: NotePage, transform: Matrix) {
+        documentToView.set(transform)
+        val corners = floatArrayOf(0f, 0f, page.widthPoints, page.heightPoints)
+        documentToView.mapPoints(corners)
+        pageRect.set(corners[0], corners[1], corners[2], corners[3])
         invalidate()
     }
 
@@ -336,6 +555,13 @@ private class CommittedInkView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         canvas.drawRect(pageRect, pagePaint)
+        page?.let { currentPage ->
+            canvas.withSave {
+                clipRect(pageRect)
+                concat(documentToView)
+                drawPaperBackground(this, currentPage)
+            }
+        }
         canvas.drawRect(pageRect, pageBorderPaint)
         canvas.withSave {
             clipRect(pageRect)
@@ -353,4 +579,35 @@ private class CommittedInkView(context: Context) : View(context) {
         val domain: DocumentElement.InkStroke,
         val sdk: Stroke,
     )
+
+    private fun drawPaperBackground(canvas: Canvas, page: NotePage) {
+        when (val background = page.background) {
+            PageBackground.Blank -> Unit
+            is PageBackground.Ruled -> {
+                paperLinePaint.color = background.lineColorArgb.toInt()
+                drawHorizontalLines(canvas, page, background.spacingPoints)
+            }
+            is PageBackground.SquareGrid -> {
+                paperLinePaint.color = background.lineColorArgb.toInt()
+                drawHorizontalLines(canvas, page, background.spacingPoints)
+                var x = background.spacingPoints
+                while (x < page.widthPoints) {
+                    canvas.drawLine(x, 0f, x, page.heightPoints, paperLinePaint)
+                    x += background.spacingPoints
+                }
+            }
+        }
+    }
+
+    private fun drawHorizontalLines(canvas: Canvas, page: NotePage, spacingPoints: Float) {
+        var y = spacingPoints
+        while (y < page.heightPoints) {
+            canvas.drawLine(0f, y, page.widthPoints, y, paperLinePaint)
+            y += spacingPoints
+        }
+    }
+
+    private companion object {
+        const val PAPER_LINE_WIDTH_POINTS = 0.65f
+    }
 }

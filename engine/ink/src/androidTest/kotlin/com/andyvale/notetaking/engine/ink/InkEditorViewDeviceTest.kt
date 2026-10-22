@@ -10,9 +10,9 @@ import com.andyvale.notetaking.core.document.DocumentFactory
 import com.andyvale.notetaking.core.document.intersectsEraser
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,8 +35,8 @@ class InkEditorViewDeviceTest {
                     true
                 }
 
-                assertFalse(activity.inkView.dispatchTouchEvent(event(MotionEvent.ACTION_DOWN, false)))
-                assertFalse(activity.inkView.dispatchTouchEvent(event(MotionEvent.ACTION_UP, false)))
+                assertTrue(activity.inkView.dispatchTouchEvent(event(MotionEvent.ACTION_DOWN, false)))
+                assertTrue(activity.inkView.dispatchTouchEvent(event(MotionEvent.ACTION_UP, false)))
 
                 val downTime = SystemClock.uptimeMillis()
                 val centerX = activity.inkView.width / 2f
@@ -132,6 +132,34 @@ class InkEditorViewDeviceTest {
         }
     }
 
+    @Test
+    fun twoFingerPinchZooms_andTwoFingerDoubleTapRequestsUndo() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            awaitInkSurfaceLayout(scenario)
+            val undoCount = AtomicInteger(0)
+            scenario.onActivity { activity ->
+                activity.inkView.setPage(blankPage())
+                activity.inkView.onUndoRequested = { undoCount.incrementAndGet() }
+                val start = SystemClock.uptimeMillis()
+
+                dispatchTwoFingerGesture(
+                    activity.inkView,
+                    start,
+                    firstStartX = 420f,
+                    secondStartX = 660f,
+                    firstEndX = 300f,
+                    secondEndX = 780f,
+                )
+
+                assertTrue(activity.inkView.viewportScaleForTesting > 1f)
+
+                dispatchTwoFingerTap(activity.inkView, start + 1_000)
+                dispatchTwoFingerTap(activity.inkView, start + 1_120)
+                assertEquals(1, undoCount.get())
+            }
+        }
+    }
+
     private fun awaitInkSurfaceLayout(scenario: ActivityScenario<InkTestActivity>) {
         val layoutLatch = CountDownLatch(1)
         scenario.onActivity { activity ->
@@ -211,4 +239,116 @@ class InkEditorViewDeviceTest {
             0,
         )
     }
+
+    private fun dispatchTwoFingerGesture(
+        view: InkEditorView,
+        downTime: Long,
+        firstStartX: Float,
+        secondStartX: Float,
+        firstEndX: Float,
+        secondEndX: Float,
+    ) {
+        view.dispatchTouchEvent(multiEvent(downTime, 0, MotionEvent.ACTION_DOWN, firstStartX))
+        view.dispatchTouchEvent(
+            multiEvent(
+                downTime,
+                10,
+                pointerAction(MotionEvent.ACTION_POINTER_DOWN, 1),
+                firstStartX,
+                secondStartX,
+            ),
+        )
+        view.dispatchTouchEvent(
+            multiEvent(
+                downTime,
+                20,
+                MotionEvent.ACTION_MOVE,
+                (firstStartX + firstEndX) / 2f,
+                (secondStartX + secondEndX) / 2f,
+            ),
+        )
+        view.dispatchTouchEvent(
+            multiEvent(
+                downTime,
+                40,
+                MotionEvent.ACTION_MOVE,
+                firstEndX,
+                secondEndX,
+            ),
+        )
+        view.dispatchTouchEvent(
+            multiEvent(
+                downTime,
+                50,
+                pointerAction(MotionEvent.ACTION_POINTER_UP, 1),
+                firstEndX,
+                secondEndX,
+            ),
+        )
+        view.dispatchTouchEvent(multiEvent(downTime, 60, MotionEvent.ACTION_UP, firstEndX))
+    }
+
+    private fun dispatchTwoFingerTap(view: InkEditorView, downTime: Long) {
+        view.dispatchTouchEvent(multiEvent(downTime, 0, MotionEvent.ACTION_DOWN, 420f))
+        view.dispatchTouchEvent(
+            multiEvent(
+                downTime,
+                10,
+                pointerAction(MotionEvent.ACTION_POINTER_DOWN, 1),
+                420f,
+                660f,
+            ),
+        )
+        view.dispatchTouchEvent(
+            multiEvent(
+                downTime,
+                30,
+                pointerAction(MotionEvent.ACTION_POINTER_UP, 1),
+                420f,
+                660f,
+            ),
+        )
+        view.dispatchTouchEvent(multiEvent(downTime, 40, MotionEvent.ACTION_UP, 420f))
+    }
+
+    private fun multiEvent(
+        downTime: Long,
+        elapsedTimeMillis: Long,
+        action: Int,
+        vararg xCoordinates: Float,
+    ): MotionEvent {
+        val properties = Array(xCoordinates.size) { index ->
+            MotionEvent.PointerProperties().apply {
+                id = index
+                toolType = MotionEvent.TOOL_TYPE_FINGER
+            }
+        }
+        val coordinates = Array(xCoordinates.size) { index ->
+            MotionEvent.PointerCoords().apply {
+                x = xCoordinates[index]
+                y = 700f
+                pressure = 0.7f
+                size = 0.1f
+            }
+        }
+        return MotionEvent.obtain(
+            downTime,
+            downTime + elapsedTimeMillis,
+            action,
+            xCoordinates.size,
+            properties,
+            coordinates,
+            0,
+            0,
+            1f,
+            1f,
+            0,
+            0,
+            InputDevice.SOURCE_TOUCHSCREEN,
+            0,
+        )
+    }
+
+    private fun pointerAction(action: Int, index: Int): Int =
+        action or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
 }

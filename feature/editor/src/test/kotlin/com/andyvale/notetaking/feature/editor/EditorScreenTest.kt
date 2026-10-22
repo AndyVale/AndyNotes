@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.andyvale.notetaking.core.contracts.SaveStatus
@@ -26,6 +27,8 @@ class EditorScreenTest {
     @Test
     fun toolbar_reportsDurabilityAndChangesSelectedTool() {
         var selectedTool = InkTool.PEN
+        var addPageCount = 0
+        var undoCount = 0
         composeRule.setContent {
             MaterialTheme {
                 EditorScreen(
@@ -40,11 +43,20 @@ class EditorScreenTest {
                         durableRevision = 4,
                         saveStatus = SaveStatus.SAVED,
                         selectedTool = selectedTool,
+                        canUndo = true,
                     ),
                     onBack = {},
                     onSelectTool = { selectedTool = it },
                     onStrokeCompleted = { false },
                     onStrokesErased = { false },
+                    onPreviousPage = {},
+                    onNextPage = {},
+                    onAddPage = { addPageCount += 1 },
+                    onDeletePage = {},
+                    onConfirmPageDeletion = {},
+                    onDismissPageDeletion = {},
+                    onChangeBackground = {},
+                    onUndo = { undoCount += 1 },
                     onRetrySave = {},
                     showInkSurface = false,
                 )
@@ -54,7 +66,13 @@ class EditorScreenTest {
         composeRule.onNodeWithText("Saved · revision 4").assertIsDisplayed()
         composeRule.onNodeWithText("Pen").assertIsSelected()
         composeRule.onNodeWithText("Stroke eraser").performClick()
+        composeRule.onNodeWithText("Page 1 of 1").assertIsDisplayed()
+        composeRule.onNodeWithText("Blank").assertIsSelected()
+        composeRule.onNodeWithTag("add_page").performClick()
+        composeRule.onNodeWithTag("undo").performClick()
 
         assertEquals(InkTool.STROKE_ERASER, selectedTool)
+        assertEquals(1, addPageCount)
+        assertEquals(1, undoCount)
     }
 }
