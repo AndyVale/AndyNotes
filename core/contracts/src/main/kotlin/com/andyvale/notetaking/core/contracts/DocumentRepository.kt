@@ -57,6 +57,7 @@ data class DocumentSessionState(
     val durableRevision: Long,
     val saveStatus: SaveStatus,
     val saveErrorMessage: String? = null,
+    val canUndo: Boolean = false,
 )
 
 sealed interface CommandSubmission {
@@ -69,6 +70,9 @@ interface DocumentSession {
 
     /** Queues one completed edit. Individual pointer samples never cross this boundary. */
     fun submit(command: DocumentCommand): CommandSubmission
+
+    /** Restores the document content before the most recent accepted edit as a new revision. */
+    fun undo(): CommandSubmission
 
     fun retrySave()
 }

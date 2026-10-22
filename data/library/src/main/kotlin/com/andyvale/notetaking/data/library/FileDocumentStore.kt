@@ -157,7 +157,7 @@ internal class FileDocumentStore(
         if (schemaVersion == null) {
             throw StorageCorruptionException("Saved note schema is missing.")
         }
-        if (schemaVersion != CURRENT_SCHEMA_VERSION) {
+        if (schemaVersion !in SUPPORTED_SCHEMA_VERSIONS) {
             throw UnsupportedStorageVersionException(
                 "This note was written by an unsupported storage version.",
             )
@@ -232,7 +232,8 @@ internal class FileDocumentStore(
     )
 
     private companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
+        val SUPPORTED_SCHEMA_VERSIONS = 1..CURRENT_SCHEMA_VERSION
         const val MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024
         const val RETAINED_REVISIONS = 3
         const val RETAINED_CORRUPT_REVISIONS = 1

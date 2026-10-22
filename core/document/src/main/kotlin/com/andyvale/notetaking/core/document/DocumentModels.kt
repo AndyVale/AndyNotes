@@ -33,6 +33,25 @@ sealed interface PageBackground {
     @Serializable
     @SerialName("blank")
     data object Blank : PageBackground
+
+    @Serializable
+    @SerialName("ruled")
+    data class Ruled(
+        val spacingPoints: Float = DEFAULT_SPACING_POINTS,
+        val lineColorArgb: Long = DEFAULT_LINE_COLOR_ARGB,
+    ) : PageBackground
+
+    @Serializable
+    @SerialName("square_grid")
+    data class SquareGrid(
+        val spacingPoints: Float = DEFAULT_SPACING_POINTS,
+        val lineColorArgb: Long = DEFAULT_LINE_COLOR_ARGB,
+    ) : PageBackground
+
+    companion object {
+        const val DEFAULT_SPACING_POINTS: Float = 24f
+        const val DEFAULT_LINE_COLOR_ARGB: Long = 0xFFD7DEE8
+    }
 }
 
 @Serializable
@@ -110,6 +129,7 @@ fun NoteDocument.requireValid(): NoteDocument = apply {
         require(pageIds.add(page.id)) { "Page identities must be unique." }
         require(page.widthPoints.isFinite() && page.widthPoints > 0f)
         require(page.heightPoints.isFinite() && page.heightPoints > 0f)
+        page.background.requireValid()
         require(page.layers.isNotEmpty()) { "Every page must contain an editable layer." }
         page.layers.forEach { layer ->
             require(layer.id.isNotBlank()) { "Layer identity must not be blank." }
@@ -123,6 +143,20 @@ fun NoteDocument.requireValid(): NoteDocument = apply {
         }
     }
 }
+
+fun PageBackground.requireValid(): PageBackground = apply {
+    when (this) {
+        PageBackground.Blank -> Unit
+        is PageBackground.Ruled -> require(spacingPoints.isFinite() && spacingPoints > 0f) {
+            "Ruled-paper spacing must be positive."
+        }
+        is PageBackground.SquareGrid -> require(spacingPoints.isFinite() && spacingPoints > 0f) {
+            "Grid spacing must be positive."
+        }
+    }
+}
+
+fun NotePage.hasEditableContent(): Boolean = layers.any { it.elements.isNotEmpty() }
 
 fun DocumentElement.InkStroke.requireValid(): DocumentElement.InkStroke = apply {
     require(id.isNotBlank()) { "Stroke identity must not be blank." }

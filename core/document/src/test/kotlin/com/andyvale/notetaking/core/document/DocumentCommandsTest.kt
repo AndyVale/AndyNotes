@@ -66,6 +66,63 @@ class DocumentCommandsTest {
         assertEquals(1, once.revision)
     }
 
+    @Test
+    fun pageCommands_insertAfterCurrent_changeBackground_andKeepOnePage() {
+        val initial = blankDocument()
+        val secondPage = NotePage(
+            id = "page-2",
+            widthPoints = initial.pages.single().widthPoints,
+            heightPoints = initial.pages.single().heightPoints,
+            background = PageBackground.Blank,
+            layers = listOf(NoteLayer("layer-2", emptyList())),
+        )
+        val added = initial.applyCommand(
+            DocumentCommand.AddPage("add-page", "page", secondPage),
+            updatedAtEpochMillis = 20,
+        ) as CommandResult.Applied
+
+        assertEquals(listOf("page", "page-2"), added.document.pages.map { it.id })
+
+        val changed = added.document.applyCommand(
+            DocumentCommand.ChangePageBackground(
+                "change-paper",
+                "page-2",
+                PageBackground.SquareGrid(),
+            ),
+            updatedAtEpochMillis = 30,
+        ) as CommandResult.Applied
+        assertTrue(changed.document.pages[1].background is PageBackground.SquareGrid)
+
+        val deleted = changed.document.applyCommand(
+            DocumentCommand.DeletePage("delete-page", "page"),
+            updatedAtEpochMillis = 40,
+        ) as CommandResult.Applied
+        assertEquals(listOf("page-2"), deleted.document.pages.map { it.id })
+        assertTrue(
+            deleted.document.applyCommand(
+                DocumentCommand.DeletePage("delete-last", "page-2"),
+                updatedAtEpochMillis = 50,
+            ) is CommandResult.Rejected,
+        )
+    }
+
+    @Test
+    fun addPage_rejectsInvalidPaperSpacing() {
+        val initial = blankDocument()
+        val invalidPage = initial.pages.single().copy(
+            id = "page-2",
+            background = PageBackground.Ruled(spacingPoints = 0f),
+            layers = listOf(NoteLayer("layer-2", emptyList())),
+        )
+
+        val result = initial.applyCommand(
+            DocumentCommand.AddPage("add-page", "page", invalidPage),
+            updatedAtEpochMillis = 20,
+        )
+
+        assertTrue(result is CommandResult.Rejected)
+    }
+
     private fun blankDocument(): NoteDocument = DocumentFactory.blankA4(
         documentId = "document",
         pageId = "page",

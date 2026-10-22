@@ -82,6 +82,62 @@ class DefaultDocumentRepositoryTest {
     }
 
     @Test
+    fun undo_restoresLastEditAsNewDurableRevision() = runTest {
+        val initial = blankDocument()
+        val store = FakeDocumentStore(initial)
+        val applicationScope = testApplicationScope()
+        val repository = repository(store, applicationScope)
+        advanceUntilIdle()
+        val session = (repository.openDocument(initial.id) as OpenDocumentOutcome.Opened).session
+
+        session.submit(addStrokeCommand())
+        advanceUntilIdle()
+        assertTrue(session.state.value.canUndo)
+
+        val undo = session.undo()
+        advanceUntilIdle()
+
+        assertTrue(undo is CommandSubmission.Accepted)
+        assertTrue(session.state.value.document.pages.single().layers.single().elements.isEmpty())
+        assertEquals(2L, session.state.value.document.revision)
+        assertEquals(2L, session.state.value.durableRevision)
+        assertFalse(session.state.value.canUndo)
+        applicationScope.cancel()
+    }
+
+    @Test
+    fun undo_restoresStrokesRemovedByEraser() = runTest {
+        val initial = blankDocument()
+        val store = FakeDocumentStore(initial)
+        val applicationScope = testApplicationScope()
+        val repository = repository(store, applicationScope)
+        advanceUntilIdle()
+        val session = (repository.openDocument(initial.id) as OpenDocumentOutcome.Opened).session
+        session.submit(addStrokeCommand())
+        advanceUntilIdle()
+        session.submit(
+            DocumentCommand.EraseStrokes(
+                commandId = "erase",
+                pageId = "page",
+                layerId = "layer",
+                strokeIds = setOf("stroke"),
+            ),
+        )
+        advanceUntilIdle()
+        assertTrue(session.state.value.document.pages.single().layers.single().elements.isEmpty())
+
+        session.undo()
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("stroke"),
+            session.state.value.document.pages.single().layers.single().elements.map { it.id },
+        )
+        assertEquals(3L, session.state.value.durableRevision)
+        applicationScope.cancel()
+    }
+
+    @Test
     fun createDuringInitialRefresh_isNotLostWhenStaleScanCompletes() = runTest {
         val scanStarted = CompletableDeferred<Unit>()
         val releaseScan = CompletableDeferred<Unit>()

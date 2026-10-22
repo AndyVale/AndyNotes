@@ -477,6 +477,7 @@ private class DefaultDocumentSession(
 ) : DocumentSession {
     private val lock = Any()
     private val saves = Channel<NoteDocument>(Channel.CONFLATED)
+    private val undoHistory = ArrayDeque<NoteDocument>()
     private var deleted = false
     private val mutableState = MutableStateFlow(
         DocumentSessionState(
@@ -504,22 +505,51 @@ private class DefaultDocumentSession(
         when (val result = current.document.applyCommand(command, currentTime.nowEpochMillis())) {
             is CommandResult.Rejected -> CommandSubmission.Rejected(result.reason)
             is CommandResult.Applied -> {
-                mutableState.value = current.copy(
-                    document = result.document,
-                    saveStatus = SaveStatus.SAVING,
-                    saveErrorMessage = null,
-                )
                 if (saves.trySend(result.document).isFailure) {
-                    mutableState.value = mutableState.value.copy(
-                        saveStatus = SaveStatus.FAILED,
-                        saveErrorMessage = "The save worker is unavailable.",
-                    )
                     CommandSubmission.Rejected("The edit could not be queued for saving.")
                 } else {
+                    if (undoHistory.size == MAX_UNDO_HISTORY) undoHistory.removeFirst()
+                    undoHistory.addLast(current.document)
+                    mutableState.value = current.copy(
+                        document = result.document,
+                        saveStatus = SaveStatus.SAVING,
+                        saveErrorMessage = null,
+                        canUndo = true,
+                    )
                     CommandSubmission.Accepted(result.document.revision)
                 }
             }
         }
+    }
+
+    override fun undo(): CommandSubmission = synchronized(lock) {
+        if (deleted) return CommandSubmission.Rejected("The note was deleted.")
+        val current = mutableState.value
+        if (current.saveStatus == SaveStatus.FAILED) {
+            return CommandSubmission.Rejected("Saving has failed. Retry before undoing.")
+        }
+        if (current.document.revision - current.durableRevision >= MAX_PENDING_REVISIONS) {
+            return CommandSubmission.Rejected(
+                "Saving is falling behind. Wait for the note to finish saving.",
+            )
+        }
+        val previous = undoHistory.lastOrNull()
+            ?: return CommandSubmission.Rejected("There is nothing to undo.")
+        val restored = previous.copy(
+            revision = current.document.revision + 1,
+            updatedAtEpochMillis = currentTime.nowEpochMillis(),
+        )
+        if (saves.trySend(restored).isFailure) {
+            return CommandSubmission.Rejected("The undo could not be queued for saving.")
+        }
+        undoHistory.removeLast()
+        mutableState.value = current.copy(
+            document = restored,
+            saveStatus = SaveStatus.SAVING,
+            saveErrorMessage = null,
+            canUndo = undoHistory.isNotEmpty(),
+        )
+        CommandSubmission.Accepted(restored.revision)
     }
 
     override fun retrySave() {
@@ -578,5 +608,6 @@ private class DefaultDocumentSession(
 
     private companion object {
         const val MAX_PENDING_REVISIONS = 32L
+        const val MAX_UNDO_HISTORY = 100
     }
 }

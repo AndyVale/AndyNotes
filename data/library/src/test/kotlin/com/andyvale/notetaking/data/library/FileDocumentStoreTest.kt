@@ -7,6 +7,9 @@ import com.andyvale.notetaking.core.document.DocumentFactory
 import com.andyvale.notetaking.core.document.InkBrush
 import com.andyvale.notetaking.core.document.InkBrushFamily
 import com.andyvale.notetaking.core.document.NoteDocument
+import com.andyvale.notetaking.core.document.NoteLayer
+import com.andyvale.notetaking.core.document.NotePage
+import com.andyvale.notetaking.core.document.PageBackground
 import com.andyvale.notetaking.core.document.StrokeSample
 import com.andyvale.notetaking.core.document.applyCommand
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -102,11 +105,58 @@ class FileDocumentStoreTest {
         val document = addStroke(blankDocument(), "stroke", 0)
         store.write(document)
         root.resolve("document/revisions/00000000000000000002.json")
-            .writeText("""{"schemaVersion":2,"document":{}}""")
+            .writeText("""{"schemaVersion":3,"document":{}}""")
 
         val failure = runCatching { store.load(document.id) }.exceptionOrNull()
 
         assertTrue(failure is UnsupportedStorageVersionException)
+    }
+
+    @Test
+    fun writeAndLoad_retainsMultiplePagesAndPaperBackgrounds() = runTest {
+        val root = temporaryFolder.newFolder("paper-backgrounds")
+        val store = FileDocumentStore(
+            root,
+            StandardTestDispatcher(testScheduler),
+            directorySync = {},
+        )
+        val initial = blankDocument()
+        val document = initial.copy(
+            revision = 1,
+            pages = listOf(
+                initial.pages.single().copy(background = PageBackground.Ruled()),
+                NotePage(
+                    id = "page-2",
+                    widthPoints = initial.pages.single().widthPoints,
+                    heightPoints = initial.pages.single().heightPoints,
+                    background = PageBackground.SquareGrid(),
+                    layers = listOf(NoteLayer("layer-2", emptyList())),
+                ),
+            ),
+        )
+
+        store.write(document)
+
+        assertEquals(document, store.load(document.id))
+        val encoded = root.resolve("document/revisions/00000000000000000001.json").readText()
+        assertTrue(encoded.contains("\"schemaVersion\":2"))
+    }
+
+    @Test
+    fun load_acceptsLegacyVersionOneBlankDocument() = runTest {
+        val root = temporaryFolder.newFolder("legacy-v1")
+        val revisions = root.resolve("document/revisions")
+        assertTrue(revisions.mkdirs())
+        revisions.resolve("00000000000000000000.json").writeText(
+            """{"schemaVersion":1,"document":{"id":"document","title":"Untitled note","revision":0,"createdAtEpochMillis":1,"updatedAtEpochMillis":1,"pages":[{"id":"page","widthPoints":595.2756,"heightPoints":841.8898,"background":{"type":"blank"},"layers":[{"id":"layer","elements":[]}]}]}}""",
+        )
+        val store = FileDocumentStore(
+            root,
+            StandardTestDispatcher(testScheduler),
+            directorySync = {},
+        )
+
+        assertEquals(blankDocument(), store.load("document"))
     }
 
     @Test

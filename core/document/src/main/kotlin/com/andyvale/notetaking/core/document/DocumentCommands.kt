@@ -21,6 +21,23 @@ sealed interface DocumentCommand {
         val layerId: String,
         val strokeIds: Set<String>,
     ) : DocumentCommand
+
+    data class AddPage(
+        override val commandId: String,
+        val afterPageId: String,
+        val page: NotePage,
+    ) : DocumentCommand
+
+    data class DeletePage(
+        override val commandId: String,
+        val pageId: String,
+    ) : DocumentCommand
+
+    data class ChangePageBackground(
+        override val commandId: String,
+        val pageId: String,
+        val background: PageBackground,
+    ) : DocumentCommand
 }
 
 sealed interface CommandResult {
@@ -54,14 +71,52 @@ fun NoteDocument.applyCommand(
         )
     }
 
+    if (command is DocumentCommand.AddPage) {
+        val pageIndex = pages.indexOfFirst { it.id == command.afterPageId }
+        if (pageIndex < 0) return CommandResult.Rejected("The current page no longer exists.")
+        val updatedPages = pages.toMutableList().apply { add(pageIndex + 1, command.page) }
+        return updatedDocument(updatedAtEpochMillis, updatedPages)
+    }
+
+    if (command is DocumentCommand.DeletePage) {
+        if (pages.size == 1) {
+            return CommandResult.Rejected("A note must keep at least one page.")
+        }
+        if (pages.none { it.id == command.pageId }) {
+            return CommandResult.Rejected("The page no longer exists.")
+        }
+        return updatedDocument(
+            updatedAtEpochMillis,
+            pages.filterNot { it.id == command.pageId },
+        )
+    }
+
+    if (command is DocumentCommand.ChangePageBackground) {
+        val pageIndex = pages.indexOfFirst { it.id == command.pageId }
+        if (pageIndex < 0) return CommandResult.Rejected("The page no longer exists.")
+        if (pages[pageIndex].background == command.background) {
+            return CommandResult.Rejected("The page already uses that background.")
+        }
+        val updatedPages = pages.toMutableList().apply {
+            this[pageIndex] = this[pageIndex].copy(background = command.background)
+        }
+        return updatedDocument(updatedAtEpochMillis, updatedPages)
+    }
+
     val pageId = when (command) {
         is DocumentCommand.AddStroke -> command.pageId
         is DocumentCommand.EraseStrokes -> command.pageId
+        is DocumentCommand.AddPage,
+        is DocumentCommand.DeletePage,
+        is DocumentCommand.ChangePageBackground,
         is DocumentCommand.RenameDocument -> error("Handled above.")
     }
     val layerId = when (command) {
         is DocumentCommand.AddStroke -> command.layerId
         is DocumentCommand.EraseStrokes -> command.layerId
+        is DocumentCommand.AddPage,
+        is DocumentCommand.DeletePage,
+        is DocumentCommand.ChangePageBackground,
         is DocumentCommand.RenameDocument -> error("Handled above.")
     }
     val pageIndex = pages.indexOfFirst { it.id == pageId }
@@ -73,6 +128,9 @@ fun NoteDocument.applyCommand(
 
     val updatedElements = when (command) {
         is DocumentCommand.RenameDocument -> error("Handled above.")
+        is DocumentCommand.AddPage,
+        is DocumentCommand.DeletePage,
+        is DocumentCommand.ChangePageBackground -> error("Handled above.")
         is DocumentCommand.AddStroke -> {
             runCatching { command.stroke.requireValid() }
                 .getOrElse { return CommandResult.Rejected(it.message ?: "Invalid stroke.") }
@@ -112,4 +170,19 @@ fun NoteDocument.applyCommand(
             pages = updatedPages,
         ),
     )
+}
+
+private fun NoteDocument.updatedDocument(
+    updatedAtEpochMillis: Long,
+    updatedPages: List<NotePage>,
+): CommandResult = try {
+    CommandResult.Applied(
+        copy(
+            revision = revision + 1,
+            updatedAtEpochMillis = updatedAtEpochMillis,
+            pages = updatedPages,
+        ).requireValid(),
+    )
+} catch (failure: IllegalArgumentException) {
+    CommandResult.Rejected(failure.message ?: "The page change is invalid.")
 }
