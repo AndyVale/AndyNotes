@@ -3,7 +3,6 @@ package com.andyvale.notetaking.engine.ink
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
-import android.view.ViewConfiguration
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.andyvale.notetaking.core.document.DocumentElement
@@ -11,7 +10,6 @@ import com.andyvale.notetaking.core.document.DocumentFactory
 import com.andyvale.notetaking.core.document.intersectsEraser
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -160,139 +158,6 @@ class InkEditorViewDeviceTest {
     }
 
     @Test
-    fun realisticThreeFingerTapRequestsUndoExactlyOnceOnFirstRelease() {
-        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
-            awaitInkSurfaceLayout(scenario)
-            val undoCount = AtomicInteger(0)
-            scenario.onActivity { activity ->
-                activity.inkView.setPage(blankPage())
-                activity.inkView.onUndoRequested = { undoCount.incrementAndGet() }
-                val configuration = ViewConfiguration.get(activity)
-                val scaleBefore = activity.inkView.viewportScaleForTesting
-                val panBefore = activity.inkView.viewportPanForTesting
-                val drift = minOf(
-                    configuration.scaledTouchSlop * 2f,
-                    configuration.scaledDoubleTapSlop - 1f,
-                )
-                assertTrue(drift > configuration.scaledTouchSlop)
-                val start = SystemClock.uptimeMillis()
-
-                activity.inkView.dispatchFingerEvent(
-                    start,
-                    0,
-                    MotionEvent.ACTION_DOWN,
-                    pointer(4, 420f, 700f),
-                )
-                activity.inkView.dispatchFingerEvent(
-                    start,
-                    18,
-                    pointerAction(MotionEvent.ACTION_POINTER_DOWN, 1),
-                    pointer(4, 423f, 698f),
-                    pointer(9, 540f, 700f),
-                )
-                activity.inkView.dispatchFingerEvent(
-                    start,
-                    37,
-                    pointerAction(MotionEvent.ACTION_POINTER_DOWN, 2),
-                    pointer(4, 426f, 701f),
-                    pointer(9, 542f, 697f),
-                    pointer(15, 660f, 700f),
-                )
-                activity.inkView.dispatchFingerEvent(
-                    start,
-                    78,
-                    MotionEvent.ACTION_MOVE,
-                    pointer(4, 420f + drift, 700f - (drift / 3f)),
-                    pointer(9, 540f + (drift / 2f), 700f + (drift / 4f)),
-                    pointer(15, 660f - (drift / 3f), 700f + (drift / 2f)),
-                )
-                activity.inkView.dispatchFingerEvent(
-                    start,
-                    105,
-                    pointerAction(MotionEvent.ACTION_POINTER_UP, 2),
-                    pointer(4, 420f + drift, 700f - (drift / 3f)),
-                    pointer(9, 540f + (drift / 2f), 700f + (drift / 4f)),
-                    pointer(15, 660f - (drift / 3f), 700f + (drift / 2f)),
-                )
-                assertEquals(1, undoCount.get())
-                assertEquals(scaleBefore, activity.inkView.viewportScaleForTesting, 0f)
-                assertEquals(panBefore, activity.inkView.viewportPanForTesting)
-
-                activity.inkView.dispatchFingerEvent(
-                    start,
-                    125,
-                    pointerAction(MotionEvent.ACTION_POINTER_UP, 1),
-                    pointer(4, 420f + drift, 700f - (drift / 3f)),
-                    pointer(9, 540f + (drift / 2f), 700f + (drift / 4f)),
-                )
-                activity.inkView.dispatchFingerEvent(
-                    start,
-                    145,
-                    MotionEvent.ACTION_UP,
-                    pointer(4, 420f + drift, 700f - (drift / 3f)),
-                )
-                assertEquals(1, undoCount.get())
-            }
-        }
-    }
-
-    @Test
-    fun threeFingerUndoRejectsFourFingersExcessiveMovementAndActivePinch() {
-        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
-            awaitInkSurfaceLayout(scenario)
-            val undoCount = AtomicInteger(0)
-            scenario.onActivity { activity ->
-                activity.inkView.setPage(blankPage())
-                activity.inkView.onUndoRequested = { undoCount.incrementAndGet() }
-                val start = SystemClock.uptimeMillis()
-
-                dispatchFourFingerTap(activity.inkView, start)
-                assertEquals(0, undoCount.get())
-
-                dispatchThreeFingerMove(
-                    view = activity.inkView,
-                    downTime = start + 500,
-                    distance = ViewConfiguration.get(activity).scaledDoubleTapSlop + 20f,
-                )
-                assertEquals(0, undoCount.get())
-
-                dispatchPinchWithThirdFinger(activity.inkView, start + 1_000)
-                assertEquals(0, undoCount.get())
-                assertTrue(activity.inkView.viewportScaleForTesting > 1f)
-
-                beginThreeFingerGesture(activity.inkView, start + 1_500)
-                activity.inkView.dispatchFingerEvent(
-                    start + 1_500,
-                    30,
-                    MotionEvent.ACTION_CANCEL,
-                    pointer(0, 420f, 700f),
-                    pointer(1, 540f, 700f),
-                    pointer(2, 660f, 700f),
-                )
-                assertEquals(0, undoCount.get())
-
-                beginThreeFingerGesture(activity.inkView, start + 2_000)
-                activity.inkView.dispatchTouchEvent(
-                    event(
-                        action = MotionEvent.ACTION_DOWN,
-                        stylus = true,
-                        downTime = start + 2_030,
-                    ),
-                )
-                activity.inkView.dispatchTouchEvent(
-                    event(
-                        action = MotionEvent.ACTION_UP,
-                        stylus = true,
-                        downTime = start + 2_030,
-                        elapsedTimeMillis = 10,
-                    ),
-                )
-                assertEquals(0, undoCount.get())
-            }
-        }
-    }
-
-    @Test
     fun pinchFocusRemainsStableAtTclPortraitAndLandscapeSizes() {
         ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
             awaitInkSurfaceLayout(scenario)
@@ -416,7 +281,7 @@ class InkEditorViewDeviceTest {
         view.dispatchFingerEvent(
             downTime,
             10,
-            pointerAction(MotionEvent.ACTION_POINTER_DOWN, 1),
+            pointerAction(MotionEvent.ACTION_POINTER_DOWN),
             pointer(0, focusX - startHalfSpan, focusY),
             pointer(1, focusX + startHalfSpan, focusY),
         )
@@ -438,7 +303,7 @@ class InkEditorViewDeviceTest {
         view.dispatchFingerEvent(
             downTime,
             60,
-            pointerAction(MotionEvent.ACTION_POINTER_UP, 1),
+            pointerAction(MotionEvent.ACTION_POINTER_UP),
             pointer(0, focusX - endHalfSpan, focusY),
             pointer(1, focusX + endHalfSpan, focusY),
         )
@@ -465,7 +330,7 @@ class InkEditorViewDeviceTest {
         view.dispatchFingerEvent(
             downTime,
             10,
-            pointerAction(MotionEvent.ACTION_POINTER_DOWN, 1),
+            pointerAction(MotionEvent.ACTION_POINTER_DOWN),
             pointer(0, 420f, startY),
             pointer(1, 660f, startY),
         )
@@ -486,7 +351,7 @@ class InkEditorViewDeviceTest {
         view.dispatchFingerEvent(
             downTime,
             60,
-            pointerAction(MotionEvent.ACTION_POINTER_UP, 1),
+            pointerAction(MotionEvent.ACTION_POINTER_UP),
             pointer(0, 420f, endY),
             pointer(1, 660f, endY),
         )
@@ -495,180 +360,6 @@ class InkEditorViewDeviceTest {
             70,
             MotionEvent.ACTION_UP,
             pointer(0, 420f, endY),
-        )
-    }
-
-    private fun dispatchFourFingerTap(view: InkEditorView, downTime: Long) {
-        view.dispatchFingerEvent(
-            downTime,
-            0,
-            MotionEvent.ACTION_DOWN,
-            pointer(0, 360f, 700f),
-        )
-        view.dispatchFingerEvent(
-            downTime,
-            10,
-            pointerAction(MotionEvent.ACTION_POINTER_DOWN, 1),
-            pointer(0, 360f, 700f),
-            pointer(1, 480f, 700f),
-        )
-        view.dispatchFingerEvent(
-            downTime,
-            20,
-            pointerAction(MotionEvent.ACTION_POINTER_DOWN, 2),
-            pointer(0, 360f, 700f),
-            pointer(1, 480f, 700f),
-            pointer(2, 600f, 700f),
-        )
-        view.dispatchFingerEvent(
-            downTime,
-            30,
-            pointerAction(MotionEvent.ACTION_POINTER_DOWN, 3),
-            pointer(0, 360f, 700f),
-            pointer(1, 480f, 700f),
-            pointer(2, 600f, 700f),
-            pointer(3, 720f, 700f),
-        )
-        view.dispatchFingerEvent(
-            downTime,
-            40,
-            pointerAction(MotionEvent.ACTION_POINTER_UP, 3),
-            pointer(0, 360f, 700f),
-            pointer(1, 480f, 700f),
-            pointer(2, 600f, 700f),
-            pointer(3, 720f, 700f),
-        )
-        finishThreeFingerGesture(view, downTime)
-    }
-
-    private fun dispatchThreeFingerMove(
-        view: InkEditorView,
-        downTime: Long,
-        distance: Float,
-    ) {
-        beginThreeFingerGesture(view, downTime)
-        view.dispatchFingerEvent(
-            downTime,
-            30,
-            MotionEvent.ACTION_MOVE,
-            pointer(0, 420f + distance, 700f),
-            pointer(1, 540f, 700f),
-            pointer(2, 660f, 700f),
-        )
-        view.dispatchFingerEvent(
-            downTime,
-            40,
-            pointerAction(MotionEvent.ACTION_POINTER_UP, 2),
-            pointer(0, 420f + distance, 700f),
-            pointer(1, 540f, 700f),
-            pointer(2, 660f, 700f),
-        )
-        finishTwoFingerGesture(view, downTime, 50)
-    }
-
-    private fun dispatchPinchWithThirdFinger(view: InkEditorView, downTime: Long) {
-        view.dispatchFingerEvent(
-            downTime,
-            0,
-            MotionEvent.ACTION_DOWN,
-            pointer(0, 420f, 700f),
-        )
-        view.dispatchFingerEvent(
-            downTime,
-            10,
-            pointerAction(MotionEvent.ACTION_POINTER_DOWN, 1),
-            pointer(0, 420f, 700f),
-            pointer(1, 660f, 700f),
-        )
-        view.dispatchFingerEvent(
-            downTime,
-            30,
-            MotionEvent.ACTION_MOVE,
-            pointer(0, 360f, 700f),
-            pointer(1, 720f, 700f),
-        )
-        view.dispatchFingerEvent(
-            downTime,
-            50,
-            MotionEvent.ACTION_MOVE,
-            pointer(0, 300f, 700f),
-            pointer(1, 780f, 700f),
-        )
-        view.dispatchFingerEvent(
-            downTime,
-            70,
-            pointerAction(MotionEvent.ACTION_POINTER_DOWN, 2),
-            pointer(0, 300f, 700f),
-            pointer(1, 780f, 700f),
-            pointer(2, 540f, 900f),
-        )
-        view.dispatchFingerEvent(
-            downTime,
-            90,
-            pointerAction(MotionEvent.ACTION_POINTER_UP, 2),
-            pointer(0, 300f, 700f),
-            pointer(1, 780f, 700f),
-            pointer(2, 540f, 900f),
-        )
-        finishTwoFingerGesture(view, downTime, 100)
-    }
-
-    private fun beginThreeFingerGesture(view: InkEditorView, downTime: Long) {
-        view.dispatchFingerEvent(
-            downTime,
-            0,
-            MotionEvent.ACTION_DOWN,
-            pointer(0, 420f, 700f),
-        )
-        view.dispatchFingerEvent(
-            downTime,
-            10,
-            pointerAction(MotionEvent.ACTION_POINTER_DOWN, 1),
-            pointer(0, 420f, 700f),
-            pointer(1, 540f, 700f),
-        )
-        view.dispatchFingerEvent(
-            downTime,
-            20,
-            pointerAction(MotionEvent.ACTION_POINTER_DOWN, 2),
-            pointer(0, 420f, 700f),
-            pointer(1, 540f, 700f),
-            pointer(2, 660f, 700f),
-        )
-    }
-
-    private fun finishThreeFingerGesture(
-        view: InkEditorView,
-        downTime: Long,
-    ) {
-        view.dispatchFingerEvent(
-            downTime,
-            50,
-            pointerAction(MotionEvent.ACTION_POINTER_UP, 2),
-            pointer(0, 420f, 700f),
-            pointer(1, 540f, 700f),
-            pointer(2, 660f, 700f),
-        )
-        finishTwoFingerGesture(view, downTime, 60)
-    }
-
-    private fun finishTwoFingerGesture(
-        view: InkEditorView,
-        downTime: Long,
-        elapsedTimeMillis: Long,
-    ) {
-        view.dispatchFingerEvent(
-            downTime,
-            elapsedTimeMillis,
-            pointerAction(MotionEvent.ACTION_POINTER_UP, 1),
-            pointer(0, 420f, 700f),
-            pointer(1, 540f, 700f),
-        )
-        view.dispatchFingerEvent(
-            downTime,
-            elapsedTimeMillis + 10,
-            MotionEvent.ACTION_UP,
-            pointer(0, 420f, 700f),
         )
     }
 
@@ -743,8 +434,8 @@ class InkEditorViewDeviceTest {
 
     private fun pointer(id: Int, x: Float, y: Float) = TestPointer(id, x, y)
 
-    private fun pointerAction(action: Int, index: Int): Int =
-        action or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+    private fun pointerAction(action: Int): Int =
+        action or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
 
     private data class TestPointer(
         val id: Int,

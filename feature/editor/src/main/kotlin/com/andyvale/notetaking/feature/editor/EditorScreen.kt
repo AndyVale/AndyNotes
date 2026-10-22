@@ -158,7 +158,6 @@ fun EditorScreen(
                             view.tool = state.selectedTool
                             view.onStrokeCompleted = onStrokeCompleted
                             view.onStrokesErased = onStrokesErased
-                            view.onUndoRequested = onUndo
                             view.setPage(page)
                         },
                     )

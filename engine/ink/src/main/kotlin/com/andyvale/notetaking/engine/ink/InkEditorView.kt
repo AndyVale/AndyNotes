@@ -34,7 +34,6 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     var tool: InkTool = InkTool.PEN
     var onStrokeCompleted: (CapturedStroke) -> Boolean = { false }
     var onStrokesErased: (Set<String>) -> Boolean = { false }
-    var onUndoRequested: () -> Unit = {}
 
     private val committedView = CommittedInkView(context)
     private val inProgressView = InProgressStrokesView(context)
@@ -57,11 +56,6 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private var baseTop = 0f
     private var lastScaleFocusX = 0f
     private var lastScaleFocusY = 0f
-    private var scaleChangedInCurrentGesture = false
-    private val threeFingerTapDetector = ThreeFingerTapDetector(
-        viewConfiguration = ViewConfiguration.get(context),
-        onDetected = { onUndoRequested() },
-    )
     private val twoFingerPanTracker = TwoFingerPanTracker(
         viewConfiguration = ViewConfiguration.get(context),
         onPan = { deltaX, deltaY ->
@@ -85,7 +79,6 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 val currentPage = page ?: return false
-                scaleChangedInCurrentGesture = true
                 mappedPoint[0] = lastScaleFocusX
                 mappedPoint[1] = lastScaleFocusY
                 viewToDocument.mapPoints(mappedPoint)
@@ -166,34 +159,22 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             (actionToolType == MotionEvent.TOOL_TYPE_STYLUS ||
                 actionToolType == MotionEvent.TOOL_TYPE_ERASER)
         ) {
-            threeFingerTapDetector.cancel()
             cancelFingerNavigation(event)
             motionPredictor.record(event)
             return startInteraction(event)
         }
         if (activeMode == null && event.containsOnlyFingerPointers()) {
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                scaleChangedInCurrentGesture = false
+            if (event.pointerCount > 2) {
+                if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+                    cancelFingerNavigation(event)
+                }
+                return true
             }
-            val threeFingerDisposition = threeFingerTapDetector.onTouchEvent(
-                event = event,
-                navigationInProgress = scaleChangedInCurrentGesture ||
-                    twoFingerPanTracker.isPanning,
-            )
-            if (threeFingerDisposition.acquiredGesture) {
-                cancelFingerNavigation(event)
-            }
-            if (threeFingerDisposition.consumed) return true
             scaleGestureDetector.onTouchEvent(event)
             twoFingerPanTracker.onTouchEvent(
                 event = event,
                 scalingInProgress = scaleGestureDetector.isInProgress,
             )
-            if (event.actionMasked == MotionEvent.ACTION_UP ||
-                event.actionMasked == MotionEvent.ACTION_CANCEL
-            ) {
-                scaleChangedInCurrentGesture = false
-            }
             return true
         }
         if (activeMode != null) motionPredictor.record(event)
@@ -220,7 +201,6 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 
     override fun onDetachedFromWindow() {
         cancelInteraction(null)
-        threeFingerTapDetector.cancel()
         twoFingerPanTracker.cancel()
         inProgressView.removeFinishedStrokesListener(this)
         super.onDetachedFromWindow()
@@ -428,7 +408,6 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             cancelEvent.recycle()
         }
         twoFingerPanTracker.cancel()
-        scaleChangedInCurrentGesture = false
     }
 
     private fun resetViewport() {
@@ -466,122 +445,6 @@ private fun Float.constrainToViewport(
     return coerceIn(minOf(alignStart, alignEnd), maxOf(alignStart, alignEnd))
 }
 
-private class ThreeFingerTapDetector(
-    viewConfiguration: ViewConfiguration,
-    private val onDetected: () -> Unit,
-) {
-    private val tapTimeoutMillis = ViewConfiguration.getLongPressTimeout().toLong()
-    private val movementToleranceSquared =
-        viewConfiguration.scaledDoubleTapSlop.toFloat().let { it * it }
-    private val pointerStarts = mutableMapOf<Int, Point>()
-    private var gestureStartTime = 0L
-    private var state = State.IDLE
-
-    fun onTouchEvent(
-        event: MotionEvent,
-        navigationInProgress: Boolean,
-    ): ThreeFingerDisposition {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                reset()
-                gestureStartTime = event.eventTime
-                state = State.COLLECTING
-                recordPointer(event, event.actionIndex)
-            }
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                recordPointer(event, event.actionIndex)
-                if (event.pointerCount == 3) {
-                    state = if (
-                        !navigationInProgress &&
-                        event.eventTime - gestureStartTime <= tapTimeoutMillis &&
-                        !movedBeyondTolerance(event)
-                    ) {
-                        State.TRACKING
-                    } else {
-                        State.REJECTED
-                    }
-                    return ThreeFingerDisposition(
-                        consumed = true,
-                        acquiredGesture = true,
-                    )
-                } else if (event.pointerCount > 3) {
-                    state = State.REJECTED
-                }
-            }
-            MotionEvent.ACTION_MOVE -> if (
-                state == State.TRACKING &&
-                (event.eventTime - gestureStartTime > tapTimeoutMillis ||
-                    movedBeyondTolerance(event))
-            ) {
-                state = State.REJECTED
-            }
-            MotionEvent.ACTION_POINTER_UP -> {
-                if (state == State.TRACKING &&
-                    event.pointerCount == 3 &&
-                    event.eventTime - gestureStartTime <= tapTimeoutMillis &&
-                    !movedBeyondTolerance(event)
-                ) {
-                    onDetected()
-                    state = State.DETECTED
-                }
-            }
-            MotionEvent.ACTION_UP -> {
-                val consumed = ownsGesture()
-                reset()
-                return ThreeFingerDisposition(consumed = consumed)
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                val consumed = ownsGesture()
-                reset()
-                return ThreeFingerDisposition(consumed = consumed)
-            }
-        }
-        return ThreeFingerDisposition(consumed = ownsGesture())
-    }
-
-    fun cancel() {
-        reset()
-    }
-
-    private fun reset() {
-        pointerStarts.clear()
-        state = State.IDLE
-    }
-
-    private fun recordPointer(event: MotionEvent, pointerIndex: Int) {
-        pointerStarts[event.getPointerId(pointerIndex)] = Point(
-            event.getX(pointerIndex),
-            event.getY(pointerIndex),
-        )
-    }
-
-    private fun movedBeyondTolerance(event: MotionEvent): Boolean =
-        (0 until event.pointerCount).any { pointerIndex ->
-            val start = pointerStarts[event.getPointerId(pointerIndex)] ?: return@any true
-            val dx = event.getX(pointerIndex) - start.x
-            val dy = event.getY(pointerIndex) - start.y
-            dx * dx + dy * dy > movementToleranceSquared
-        }
-
-    private fun ownsGesture(): Boolean =
-        state == State.TRACKING || state == State.REJECTED || state == State.DETECTED
-
-    private data class Point(val x: Float, val y: Float)
-
-    private enum class State {
-        IDLE,
-        COLLECTING,
-        TRACKING,
-        REJECTED,
-        DETECTED,
-    }
-}
-
-private data class ThreeFingerDisposition(
-    val consumed: Boolean,
-    val acquiredGesture: Boolean = false,
-)
-
 private class TwoFingerPanTracker(
     viewConfiguration: ViewConfiguration,
     private val onPan: (deltaX: Float, deltaY: Float) -> Unit,
@@ -592,8 +455,7 @@ private class TwoFingerPanTracker(
     private var lastFocusX = 0f
     private var lastFocusY = 0f
     private var trackedPointerCount = 0
-    var isPanning = false
-        private set
+    private var isPanning = false
 
     fun onTouchEvent(event: MotionEvent, scalingInProgress: Boolean) {
         when (event.actionMasked) {
