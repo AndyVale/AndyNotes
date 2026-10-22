@@ -57,9 +57,20 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private var baseTop = 0f
     private var lastScaleFocusX = 0f
     private var lastScaleFocusY = 0f
-    private val twoFingerDoubleTapDetector = TwoFingerDoubleTapDetector(
+    private val threeFingerTapDetector = ThreeFingerTapDetector(
         viewConfiguration = ViewConfiguration.get(context),
         onDetected = { onUndoRequested() },
+    )
+    private val twoFingerPanTracker = TwoFingerPanTracker(
+        viewConfiguration = ViewConfiguration.get(context),
+        onPan = { deltaX, deltaY ->
+            page?.let { currentPage ->
+                viewportPanX += deltaX
+                viewportPanY += deltaY
+                constrainViewport(currentPage, width, height)
+                updateTransforms(width, height)
+            }
+        },
     )
     private val scaleGestureDetector = ScaleGestureDetector(
         context,
@@ -100,6 +111,9 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 
     internal val viewportScaleForTesting: Float
         get() = viewportScale
+
+    internal val viewportPanForTesting: Pair<Float, Float>
+        get() = viewportPanX to viewportPanY
 
     init {
         clipChildren = false
@@ -143,13 +157,18 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             (actionToolType == MotionEvent.TOOL_TYPE_STYLUS ||
                 actionToolType == MotionEvent.TOOL_TYPE_ERASER)
         ) {
-            twoFingerDoubleTapDetector.cancel()
+            threeFingerTapDetector.cancel()
+            twoFingerPanTracker.cancel()
             motionPredictor.record(event)
             return startInteraction(event)
         }
         if (activeMode == null && event.containsOnlyFingerPointers()) {
-            twoFingerDoubleTapDetector.onTouchEvent(event)
+            threeFingerTapDetector.onTouchEvent(event)
             scaleGestureDetector.onTouchEvent(event)
+            twoFingerPanTracker.onTouchEvent(
+                event = event,
+                scalingInProgress = scaleGestureDetector.isInProgress,
+            )
             return true
         }
         if (activeMode != null) motionPredictor.record(event)
@@ -401,45 +420,44 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 private fun MotionEvent.containsOnlyFingerPointers(): Boolean =
     (0 until pointerCount).all { getToolType(it) == MotionEvent.TOOL_TYPE_FINGER }
 
-private class TwoFingerDoubleTapDetector(
+private class ThreeFingerTapDetector(
     viewConfiguration: ViewConfiguration,
     private val onDetected: () -> Unit,
 ) {
-    private val doubleTapTimeoutMillis = ViewConfiguration.getDoubleTapTimeout().toLong()
+    private val tapTimeoutMillis = ViewConfiguration.getLongPressTimeout().toLong()
     private val touchSlopSquared = viewConfiguration.scaledTouchSlop.toFloat().let { it * it }
-    private val doubleTapSlopSquared = viewConfiguration.scaledDoubleTapSlop.toFloat().let { it * it }
     private val pointerStarts = mutableMapOf<Int, Point>()
     private var gestureStartTime = 0L
-    private var twoFingerCandidate = false
-    private var previousTapTime = Long.MIN_VALUE
-    private var previousTapX = 0f
-    private var previousTapY = 0f
+    private var threeFingerCandidate = false
 
     fun onTouchEvent(event: MotionEvent) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 pointerStarts.clear()
                 gestureStartTime = event.eventTime
-                twoFingerCandidate = false
+                threeFingerCandidate = false
                 recordPointer(event, event.actionIndex)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 recordPointer(event, event.actionIndex)
-                twoFingerCandidate = event.pointerCount == 2 &&
-                    event.eventTime - gestureStartTime <= doubleTapTimeoutMillis
-                if (event.pointerCount > 2) twoFingerCandidate = false
+                if (event.pointerCount == 3) {
+                    threeFingerCandidate =
+                        event.eventTime - gestureStartTime <= tapTimeoutMillis
+                } else if (event.pointerCount > 3) {
+                    threeFingerCandidate = false
+                }
             }
-            MotionEvent.ACTION_MOVE -> if (twoFingerCandidate && movedBeyondSlop(event)) {
-                twoFingerCandidate = false
+            MotionEvent.ACTION_MOVE -> if (threeFingerCandidate && movedBeyondSlop(event)) {
+                threeFingerCandidate = false
             }
             MotionEvent.ACTION_UP -> {
-                if (twoFingerCandidate &&
-                    event.eventTime - gestureStartTime <= doubleTapTimeoutMillis
+                if (threeFingerCandidate &&
+                    event.eventTime - gestureStartTime <= tapTimeoutMillis
                 ) {
-                    completeTap(event.eventTime)
+                    onDetected()
                 }
                 pointerStarts.clear()
-                twoFingerCandidate = false
+                threeFingerCandidate = false
             }
             MotionEvent.ACTION_CANCEL -> cancel()
         }
@@ -447,8 +465,7 @@ private class TwoFingerDoubleTapDetector(
 
     fun cancel() {
         pointerStarts.clear()
-        twoFingerCandidate = false
-        previousTapTime = Long.MIN_VALUE
+        threeFingerCandidate = false
     }
 
     private fun recordPointer(event: MotionEvent, pointerIndex: Int) {
@@ -466,26 +483,76 @@ private class TwoFingerDoubleTapDetector(
             dx * dx + dy * dy > touchSlopSquared
         }
 
-    private fun completeTap(eventTime: Long) {
-        val points = pointerStarts.values
-        if (points.size != 2) return
-        val centerX = points.sumOf { it.x.toDouble() }.toFloat() / 2f
-        val centerY = points.sumOf { it.y.toDouble() }.toFloat() / 2f
-        val dx = centerX - previousTapX
-        val dy = centerY - previousTapY
-        if (eventTime - previousTapTime <= doubleTapTimeoutMillis &&
-            dx * dx + dy * dy <= doubleTapSlopSquared
-        ) {
-            previousTapTime = Long.MIN_VALUE
-            onDetected()
-        } else {
-            previousTapTime = eventTime
-            previousTapX = centerX
-            previousTapY = centerY
+    private data class Point(val x: Float, val y: Float)
+}
+
+private class TwoFingerPanTracker(
+    viewConfiguration: ViewConfiguration,
+    private val onPan: (deltaX: Float, deltaY: Float) -> Unit,
+) {
+    private val touchSlopSquared = viewConfiguration.scaledTouchSlop.toFloat().let { it * it }
+    private var startFocusX = 0f
+    private var startFocusY = 0f
+    private var lastFocusX = 0f
+    private var lastFocusY = 0f
+    private var trackedPointerCount = 0
+    private var isPanning = false
+
+    fun onTouchEvent(event: MotionEvent, scalingInProgress: Boolean) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN -> if (event.pointerCount >= 2) {
+                startTracking(event)
+            }
+            MotionEvent.ACTION_MOVE -> if (event.pointerCount >= 2) {
+                if (trackedPointerCount != event.pointerCount) {
+                    startTracking(event)
+                    return
+                }
+                val focusX = event.pointerFocusX()
+                val focusY = event.pointerFocusY()
+                val deltaX = focusX - lastFocusX
+                val deltaY = focusY - lastFocusY
+                if (!isPanning) {
+                    val distanceX = focusX - startFocusX
+                    val distanceY = focusY - startFocusY
+                    isPanning = distanceX * distanceX + distanceY * distanceY > touchSlopSquared
+                }
+                if (isPanning && !scalingInProgress) onPan(deltaX, deltaY)
+                lastFocusX = focusX
+                lastFocusY = focusY
+            }
+            MotionEvent.ACTION_POINTER_UP,
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL,
+            -> cancel()
         }
     }
 
-    private data class Point(val x: Float, val y: Float)
+    fun cancel() {
+        trackedPointerCount = 0
+        isPanning = false
+    }
+
+    private fun startTracking(event: MotionEvent) {
+        trackedPointerCount = event.pointerCount
+        startFocusX = event.pointerFocusX()
+        startFocusY = event.pointerFocusY()
+        lastFocusX = startFocusX
+        lastFocusY = startFocusY
+        isPanning = false
+    }
+}
+
+private fun MotionEvent.pointerFocusX(): Float {
+    var total = 0f
+    for (pointerIndex in 0 until pointerCount) total += getX(pointerIndex)
+    return total / pointerCount
+}
+
+private fun MotionEvent.pointerFocusY(): Float {
+    var total = 0f
+    for (pointerIndex in 0 until pointerCount) total += getY(pointerIndex)
+    return total / pointerCount
 }
 
 private class CommittedInkView(context: Context) : View(context) {

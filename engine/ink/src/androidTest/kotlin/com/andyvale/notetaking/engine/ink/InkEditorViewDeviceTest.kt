@@ -133,7 +133,7 @@ class InkEditorViewDeviceTest {
     }
 
     @Test
-    fun twoFingerPinchZooms_andTwoFingerDoubleTapRequestsUndo() {
+    fun twoFingerPinchAndPanMoveViewport_andThreeFingerTapRequestsUndo() {
         ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
             awaitInkSurfaceLayout(scenario)
             val undoCount = AtomicInteger(0)
@@ -152,9 +152,16 @@ class InkEditorViewDeviceTest {
                 )
 
                 assertTrue(activity.inkView.viewportScaleForTesting > 1f)
+                val panBefore = activity.inkView.viewportPanForTesting
+                dispatchTwoFingerPan(
+                    view = activity.inkView,
+                    downTime = start + 500,
+                    startY = 700f,
+                    endY = 900f,
+                )
+                assertTrue(activity.inkView.viewportPanForTesting.second > panBefore.second)
 
-                dispatchTwoFingerTap(activity.inkView, start + 1_000)
-                dispatchTwoFingerTap(activity.inkView, start + 1_120)
+                dispatchThreeFingerTap(activity.inkView, start + 1_000)
                 assertEquals(1, undoCount.get())
             }
         }
@@ -288,7 +295,57 @@ class InkEditorViewDeviceTest {
         view.dispatchTouchEvent(multiEvent(downTime, 60, MotionEvent.ACTION_UP, firstEndX))
     }
 
-    private fun dispatchTwoFingerTap(view: InkEditorView, downTime: Long) {
+    private fun dispatchTwoFingerPan(
+        view: InkEditorView,
+        downTime: Long,
+        startY: Float,
+        endY: Float,
+    ) {
+        view.dispatchTouchEvent(multiEventAtY(downTime, 0, MotionEvent.ACTION_DOWN, startY, 420f))
+        view.dispatchTouchEvent(
+            multiEventAtY(
+                downTime,
+                10,
+                pointerAction(MotionEvent.ACTION_POINTER_DOWN, 1),
+                startY,
+                420f,
+                660f,
+            ),
+        )
+        view.dispatchTouchEvent(
+            multiEventAtY(
+                downTime,
+                30,
+                MotionEvent.ACTION_MOVE,
+                (startY + endY) / 2f,
+                420f,
+                660f,
+            ),
+        )
+        view.dispatchTouchEvent(
+            multiEventAtY(
+                downTime,
+                50,
+                MotionEvent.ACTION_MOVE,
+                endY,
+                420f,
+                660f,
+            ),
+        )
+        view.dispatchTouchEvent(
+            multiEventAtY(
+                downTime,
+                60,
+                pointerAction(MotionEvent.ACTION_POINTER_UP, 1),
+                endY,
+                420f,
+                660f,
+            ),
+        )
+        view.dispatchTouchEvent(multiEventAtY(downTime, 70, MotionEvent.ACTION_UP, endY, 420f))
+    }
+
+    private fun dispatchThreeFingerTap(view: InkEditorView, downTime: Long) {
         view.dispatchTouchEvent(multiEvent(downTime, 0, MotionEvent.ACTION_DOWN, 420f))
         view.dispatchTouchEvent(
             multiEvent(
@@ -302,19 +359,47 @@ class InkEditorViewDeviceTest {
         view.dispatchTouchEvent(
             multiEvent(
                 downTime,
-                30,
-                pointerAction(MotionEvent.ACTION_POINTER_UP, 1),
+                20,
+                pointerAction(MotionEvent.ACTION_POINTER_DOWN, 2),
                 420f,
+                540f,
                 660f,
             ),
         )
-        view.dispatchTouchEvent(multiEvent(downTime, 40, MotionEvent.ACTION_UP, 420f))
+        view.dispatchTouchEvent(
+            multiEvent(
+                downTime,
+                30,
+                pointerAction(MotionEvent.ACTION_POINTER_UP, 2),
+                420f,
+                540f,
+                660f,
+            ),
+        )
+        view.dispatchTouchEvent(
+            multiEvent(
+                downTime,
+                40,
+                pointerAction(MotionEvent.ACTION_POINTER_UP, 1),
+                420f,
+                540f,
+            ),
+        )
+        view.dispatchTouchEvent(multiEvent(downTime, 50, MotionEvent.ACTION_UP, 420f))
     }
 
     private fun multiEvent(
         downTime: Long,
         elapsedTimeMillis: Long,
         action: Int,
+        vararg xCoordinates: Float,
+    ): MotionEvent = multiEventAtY(downTime, elapsedTimeMillis, action, 700f, *xCoordinates)
+
+    private fun multiEventAtY(
+        downTime: Long,
+        elapsedTimeMillis: Long,
+        action: Int,
+        yCoordinate: Float,
         vararg xCoordinates: Float,
     ): MotionEvent {
         val properties = Array(xCoordinates.size) { index ->
@@ -326,7 +411,7 @@ class InkEditorViewDeviceTest {
         val coordinates = Array(xCoordinates.size) { index ->
             MotionEvent.PointerCoords().apply {
                 x = xCoordinates[index]
-                y = 700f
+                y = yCoordinate
                 pressure = 0.7f
                 size = 0.1f
             }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ink_surface_description">Note page. Use a stylus to write, or two fingers to zoom.</string>
-    <string name="ink_surface_blank_description">Blank note page. Use a stylus to write, or two fingers to zoom.</string>
-    <string name="ink_surface_ruled_description">Ruled note page. Use a stylus to write, or two fingers to zoom.</string>
-    <string name="ink_surface_grid_description">Square-grid note page. Use a stylus to write, or two fingers to zoom.</string>
+    <string name="ink_surface_description">Note page. Use a stylus to write, two fingers to zoom or move, and tap with three fingers to undo.</string>
+    <string name="ink_surface_blank_description">Blank note page. Use a stylus to write, two fingers to zoom or move, and tap with three fingers to undo.</string>
+    <string name="ink_surface_ruled_description">Ruled note page. Use a stylus to write, two fingers to zoom or move, and tap with three fingers to undo.</string>
+    <string name="ink_surface_grid_description">Square-grid note page. Use a stylus to write, two fingers to zoom or move, and tap with three fingers to undo.</string>
 </resources>
