@@ -2,6 +2,7 @@ package com.andyvale.notetaking.data.library
 
 import com.andyvale.notetaking.core.contracts.CommandSubmission
 import com.andyvale.notetaking.core.contracts.CreateDocumentOutcome
+import com.andyvale.notetaking.core.contracts.DeleteDocumentOutcome
 import com.andyvale.notetaking.core.contracts.DeleteFolderOutcome
 import com.andyvale.notetaking.core.contracts.DocumentRepository
 import com.andyvale.notetaking.core.contracts.DocumentSession
@@ -248,6 +249,52 @@ internal class DefaultDocumentRepository @Inject constructor(
         } catch (_: Exception) {
             LibraryMutationOutcome.Failed("The note could not be moved.")
         }
+    }
+
+    override suspend fun deleteDocument(
+        documentId: String,
+    ): DeleteDocumentOutcome = repositoryMutex.withLock {
+        if (documentId !in summaries || index.placements.none { it.documentId == documentId }) {
+            return@withLock DeleteDocumentOutcome.Failed("The note no longer exists.")
+        }
+        try {
+            persistIndex { current ->
+                current.copy(
+                    placements = current.placements.filterNot { it.documentId == documentId },
+                    deletedDocumentIds = current.deletedDocumentIds + documentId,
+                )
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            return@withLock DeleteDocumentOutcome.Failed(
+                "Nothing was deleted because the library change could not be saved.",
+            )
+        }
+
+        sessions.remove(documentId)?.closeForDeletion()
+        summaries.remove(documentId)
+        publishLibrary()
+
+        val cleanupWarning = try {
+            store.delete(documentId)
+            try {
+                persistIndex { current ->
+                    current.copy(deletedDocumentIds = current.deletedDocumentIds - documentId)
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                // The durable tombstone is harmless and will be cleared on a later refresh.
+            }
+            null
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            "The note is deleted, but private storage cleanup will be retried later."
+        }
+        publishLibrary(errorMessage = cleanupWarning)
+        DeleteDocumentOutcome.Deleted(cleanupWarning)
     }
 
     override suspend fun deleteFolder(

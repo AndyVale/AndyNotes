@@ -2,6 +2,7 @@ package com.andyvale.notetaking.feature.library
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -42,6 +43,9 @@ class LibraryScreenTest {
                     onOpenDocument = { openedId = it },
                     onRenameDocument = { _, _ -> },
                     onMoveDocument = { _, _ -> },
+                    onDeleteDocument = {},
+                    onConfirmDocumentDeletion = {},
+                    onDismissDocumentDeletion = {},
                     onDeleteFolder = {},
                     onConfirmFolderDeletion = {},
                     onDismissFolderDeletion = {},
@@ -72,6 +76,9 @@ class LibraryScreenTest {
                     onOpenDocument = {},
                     onRenameDocument = { _, _ -> },
                     onMoveDocument = { _, _ -> },
+                    onDeleteDocument = {},
+                    onConfirmDocumentDeletion = {},
+                    onDismissDocumentDeletion = {},
                     onDeleteFolder = {},
                     onConfirmFolderDeletion = {},
                     onDismissFolderDeletion = {},
@@ -102,6 +109,9 @@ class LibraryScreenTest {
                     onOpenDocument = {},
                     onRenameDocument = { id, title -> renamed = id to title },
                     onMoveDocument = { _, _ -> },
+                    onDeleteDocument = {},
+                    onConfirmDocumentDeletion = {},
+                    onDismissDocumentDeletion = {},
                     onDeleteFolder = {},
                     onConfirmFolderDeletion = {},
                     onDismissFolderDeletion = {},
@@ -136,6 +146,9 @@ class LibraryScreenTest {
                     onOpenDocument = {},
                     onRenameDocument = { _, _ -> },
                     onMoveDocument = { id, folderId -> moved = id to folderId },
+                    onDeleteDocument = {},
+                    onConfirmDocumentDeletion = {},
+                    onDismissDocumentDeletion = {},
                     onDeleteFolder = {},
                     onConfirmFolderDeletion = {},
                     onDismissFolderDeletion = {},
@@ -149,6 +162,47 @@ class LibraryScreenTest {
         composeRule.onNodeWithText("Courses / Physics").performClick()
 
         assertEquals("note-id" to "physics", moved)
+    }
+
+    @Test
+    fun deleteNote_requiresExplicitConfirmation() {
+        val state = mutableStateOf(stateWithNote())
+        var confirmations = 0
+        composeRule.setContent {
+            MaterialTheme {
+                LibraryScreen(
+                    state = state.value,
+                    onCreateNote = {},
+                    onCreateFolder = {},
+                    onOpenFolder = {},
+                    onNavigateUp = {},
+                    onOpenDocument = {},
+                    onRenameDocument = { _, _ -> },
+                    onMoveDocument = { _, _ -> },
+                    onDeleteDocument = { id ->
+                        state.value = state.value.copy(
+                            pendingNoteDeletion = NoteDeletionSummary(id, "Untitled note"),
+                        )
+                    },
+                    onConfirmDocumentDeletion = { confirmations += 1 },
+                    onDismissDocumentDeletion = {},
+                    onDeleteFolder = {},
+                    onConfirmFolderDeletion = {},
+                    onDismissFolderDeletion = {},
+                    onRetry = {},
+                    onAbout = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Delete").performClick()
+        composeRule.onNodeWithText("Delete note?").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Delete “Untitled note”? This cannot be undone.",
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText("Delete note").performClick()
+
+        assertEquals(1, confirmations)
     }
 
     @Test
@@ -173,6 +227,9 @@ class LibraryScreenTest {
                     onOpenDocument = {},
                     onRenameDocument = { _, _ -> },
                     onMoveDocument = { _, _ -> },
+                    onDeleteDocument = {},
+                    onConfirmDocumentDeletion = {},
+                    onDismissDocumentDeletion = {},
                     onDeleteFolder = {},
                     onConfirmFolderDeletion = { confirmations += 1 },
                     onDismissFolderDeletion = {},

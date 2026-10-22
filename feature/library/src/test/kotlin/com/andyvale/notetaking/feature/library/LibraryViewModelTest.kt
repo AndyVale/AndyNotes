@@ -1,6 +1,7 @@
 package com.andyvale.notetaking.feature.library
 
 import com.andyvale.notetaking.core.contracts.CreateDocumentOutcome
+import com.andyvale.notetaking.core.contracts.DeleteDocumentOutcome
 import com.andyvale.notetaking.core.contracts.DeleteFolderOutcome
 import com.andyvale.notetaking.core.contracts.DocumentRepository
 import com.andyvale.notetaking.core.contracts.FolderDeletionSummary
@@ -8,6 +9,8 @@ import com.andyvale.notetaking.core.contracts.LibraryMutationOutcome
 import com.andyvale.notetaking.core.contracts.LibraryState
 import com.andyvale.notetaking.core.contracts.OpenDocumentOutcome
 import com.andyvale.notetaking.core.document.LibraryFolder
+import com.andyvale.notetaking.core.document.DocumentSummary
+import com.andyvale.notetaking.core.document.LibraryDocument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,6 +78,34 @@ class LibraryViewModelTest {
             assertNull(viewModel.uiState.value.pendingDeletion)
             assertEquals(listOf(false, true), repository.deleteConfirmations)
         }
+
+    @Test
+    fun noteDeletion_requiresConfirmationBeforeRepositoryCall() =
+        runTest(dispatcher.scheduler) {
+            val document = LibraryDocument(
+                summary = DocumentSummary("document", "Physics", 1, 10),
+                folderId = null,
+            )
+            val repository = FakeRepository(
+                LibraryState(isLoading = false, documents = listOf(document)),
+            )
+            val viewModel = LibraryViewModel(repository)
+            runCurrent()
+
+            viewModel.requestDocumentDeletion(document.summary.id)
+
+            assertEquals(
+                NoteDeletionSummary("document", "Physics"),
+                viewModel.uiState.value.pendingNoteDeletion,
+            )
+            assertNull(repository.deletedDocumentId)
+
+            viewModel.confirmDocumentDeletion()
+            runCurrent()
+
+            assertEquals("document", repository.deletedDocumentId)
+            assertNull(viewModel.uiState.value.pendingNoteDeletion)
+        }
 }
 
 private class FakeRepository(initialState: LibraryState) : DocumentRepository {
@@ -82,6 +113,7 @@ private class FakeRepository(initialState: LibraryState) : DocumentRepository {
     var createdInFolderId: String? = null
     val deleteOutcomes = ArrayDeque<DeleteFolderOutcome>()
     val deleteConfirmations = mutableListOf<Boolean>()
+    var deletedDocumentId: String? = null
 
     override suspend fun refresh() = Unit
 
@@ -110,6 +142,11 @@ private class FakeRepository(initialState: LibraryState) : DocumentRepository {
         documentId: String,
         targetFolderId: String?,
     ): LibraryMutationOutcome = LibraryMutationOutcome.Completed
+
+    override suspend fun deleteDocument(documentId: String): DeleteDocumentOutcome {
+        deletedDocumentId = documentId
+        return DeleteDocumentOutcome.Deleted()
+    }
 
     override suspend fun deleteFolder(
         folderId: String,

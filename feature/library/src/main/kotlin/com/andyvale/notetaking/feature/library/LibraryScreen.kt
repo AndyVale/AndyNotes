@@ -52,6 +52,9 @@ fun LibraryScreen(
     onOpenDocument: (String) -> Unit,
     onRenameDocument: (String, String) -> Unit,
     onMoveDocument: (String, String?) -> Unit,
+    onDeleteDocument: (String) -> Unit,
+    onConfirmDocumentDeletion: () -> Unit,
+    onDismissDocumentDeletion: () -> Unit,
     onDeleteFolder: (String) -> Unit,
     onConfirmFolderDeletion: () -> Unit,
     onDismissFolderDeletion: () -> Unit,
@@ -170,6 +173,7 @@ fun LibraryScreen(
                     onOpenDocument = onOpenDocument,
                     onRenameDocument = { renameDocumentId = it },
                     onMoveDocument = { moveDocumentId = it },
+                    onDeleteDocument = onDeleteDocument,
                 )
             }
         }
@@ -256,6 +260,29 @@ fun LibraryScreen(
             },
         )
     }
+
+    state.pendingNoteDeletion?.let { deletion ->
+        AlertDialog(
+            onDismissRequest = onDismissDocumentDeletion,
+            title = { Text(stringResource(R.string.library_delete_note_title)) },
+            text = {
+                Text(stringResource(R.string.library_delete_note_message, deletion.title))
+            },
+            confirmButton = {
+                Button(
+                    onClick = onConfirmDocumentDeletion,
+                    enabled = !state.isWorking,
+                ) {
+                    Text(stringResource(R.string.library_delete_note_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissDocumentDeletion) {
+                    Text(stringResource(R.string.library_cancel_action))
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -267,6 +294,7 @@ private fun LibraryGrid(
     onOpenDocument: (String) -> Unit,
     onRenameDocument: (String) -> Unit,
     onMoveDocument: (String) -> Unit,
+    onDeleteDocument: (String) -> Unit,
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 280.dp),
@@ -324,6 +352,12 @@ private fun LibraryGrid(
                         }
                         TextButton(onClick = { onMoveDocument(document.summary.id) }) {
                             Text(stringResource(R.string.library_move_action))
+                        }
+                        TextButton(
+                            onClick = { onDeleteDocument(document.summary.id) },
+                            modifier = Modifier.testTag("delete_note"),
+                        ) {
+                            Text(stringResource(R.string.library_delete_action))
                         }
                     }
                 }
@@ -485,6 +519,9 @@ private fun LibraryScreenPreview() {
             onOpenDocument = {},
             onRenameDocument = { _, _ -> },
             onMoveDocument = { _, _ -> },
+            onDeleteDocument = {},
+            onConfirmDocumentDeletion = {},
+            onDismissDocumentDeletion = {},
             onDeleteFolder = {},
             onConfirmFolderDeletion = {},
             onDismissFolderDeletion = {},

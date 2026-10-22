@@ -34,4 +34,7 @@
         <item quantity="other">%1$d subfolders</item>
     </plurals>
     <string name="library_delete_everything_action">Delete everything</string>
+    <string name="library_delete_note_title">Delete note?</string>
+    <string name="library_delete_note_message">Delete “%1$s”? This cannot be undone.</string>
+    <string name="library_delete_note_action">Delete note</string>
 </resources>

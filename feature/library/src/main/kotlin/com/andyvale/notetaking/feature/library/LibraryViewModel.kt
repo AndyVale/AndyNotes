@@ -3,6 +3,7 @@ package com.andyvale.notetaking.feature.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.andyvale.notetaking.core.contracts.CreateDocumentOutcome
+import com.andyvale.notetaking.core.contracts.DeleteDocumentOutcome
 import com.andyvale.notetaking.core.contracts.DeleteFolderOutcome
 import com.andyvale.notetaking.core.contracts.DocumentRepository
 import com.andyvale.notetaking.core.contracts.FolderDeletionSummary
@@ -29,7 +30,13 @@ data class LibraryUiState(
     val folders: List<LibraryFolder> = emptyList(),
     val documents: List<LibraryDocument> = emptyList(),
     val pendingDeletion: FolderDeletionSummary? = null,
+    val pendingNoteDeletion: NoteDeletionSummary? = null,
     val errorMessage: String? = null,
+)
+
+data class NoteDeletionSummary(
+    val documentId: String,
+    val title: String,
 )
 
 sealed interface LibraryEvent {
@@ -95,6 +102,34 @@ class LibraryViewModel @Inject constructor(
         runMutation { repository.moveDocument(documentId, targetFolderId) }
     }
 
+    fun requestDocumentDeletion(documentId: String) {
+        val document = mutableUiState.value.documents
+            .firstOrNull { it.summary.id == documentId }
+            ?: return
+        mutableUiState.update {
+            it.copy(
+                pendingDeletion = null,
+                pendingNoteDeletion = NoteDeletionSummary(documentId, document.summary.title),
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun confirmDocumentDeletion() {
+        val deletion = mutableUiState.value.pendingNoteDeletion ?: return
+        if (!beginOperation(preserveConfirmation = true)) return
+        viewModelScope.launch {
+            when (val outcome = repository.deleteDocument(deletion.documentId)) {
+                is DeleteDocumentOutcome.Deleted -> finishOperation(outcome.cleanupWarning)
+                is DeleteDocumentOutcome.Failed -> finishOperation(outcome.message)
+            }
+        }
+    }
+
+    fun dismissDocumentDeletion() {
+        mutableUiState.update { it.copy(pendingNoteDeletion = null) }
+    }
+
     fun requestFolderDeletion(folderId: String) {
         if (!beginOperation()) return
         viewModelScope.launch {
@@ -110,7 +145,7 @@ class LibraryViewModel @Inject constructor(
 
     fun confirmFolderDeletion() {
         val deletion = mutableUiState.value.pendingDeletion ?: return
-        if (!beginOperation(clearPendingDeletion = false)) return
+        if (!beginOperation(preserveConfirmation = true)) return
         viewModelScope.launch {
             when (val outcome = repository.deleteFolder(
                 deletion.folderId,
@@ -160,12 +195,13 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    private fun beginOperation(clearPendingDeletion: Boolean = true): Boolean {
+    private fun beginOperation(preserveConfirmation: Boolean = false): Boolean {
         if (mutableUiState.value.isWorking) return false
         mutableUiState.update {
             it.copy(
                 isWorking = true,
-                pendingDeletion = if (clearPendingDeletion) null else it.pendingDeletion,
+                pendingDeletion = if (preserveConfirmation) it.pendingDeletion else null,
+                pendingNoteDeletion = if (preserveConfirmation) it.pendingNoteDeletion else null,
                 errorMessage = null,
             )
         }
@@ -174,7 +210,12 @@ class LibraryViewModel @Inject constructor(
 
     private fun finishOperation(message: String? = null) {
         mutableUiState.update {
-            it.copy(isWorking = false, pendingDeletion = null, errorMessage = message)
+            it.copy(
+                isWorking = false,
+                pendingDeletion = null,
+                pendingNoteDeletion = null,
+                errorMessage = message,
+            )
         }
     }
 }

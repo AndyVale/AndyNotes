@@ -41,6 +41,11 @@ sealed interface DeleteFolderOutcome {
     data class Failed(val message: String) : DeleteFolderOutcome
 }
 
+sealed interface DeleteDocumentOutcome {
+    data class Deleted(val cleanupWarning: String? = null) : DeleteDocumentOutcome
+    data class Failed(val message: String) : DeleteDocumentOutcome
+}
+
 enum class SaveStatus {
     SAVED,
     SAVING,
@@ -85,6 +90,8 @@ interface DocumentRepository {
     suspend fun renameDocument(documentId: String, title: String): LibraryMutationOutcome
 
     suspend fun moveDocument(documentId: String, targetFolderId: String?): LibraryMutationOutcome
+
+    suspend fun deleteDocument(documentId: String): DeleteDocumentOutcome
 
     suspend fun deleteFolder(
         folderId: String,

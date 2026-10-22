@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -81,5 +82,29 @@ class MainActivityTest {
         pressBack()
 
         composeRule.onNodeWithText("Notes").assertIsDisplayed()
+    }
+
+    @Test
+    fun createNote_deleteWithConfirmation() {
+        val initialNoteCount = composeRule.onAllNodesWithTag("delete_note")
+            .fetchSemanticsNodes().size
+        composeRule.onNodeWithText("New note").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText("Pen").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Back").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("delete_note").fetchSemanticsNodes().size ==
+                initialNoteCount + 1
+        }
+
+        composeRule.onAllNodesWithTag("delete_note")[0].performClick()
+        composeRule.onNodeWithText("Delete note?").assertIsDisplayed()
+        composeRule.onNodeWithText("Delete note").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("delete_note").fetchSemanticsNodes().size ==
+                initialNoteCount
+        }
     }
 }

@@ -2,6 +2,7 @@ package com.andyvale.notetaking.data.library
 
 import com.andyvale.notetaking.core.contracts.CommandSubmission
 import com.andyvale.notetaking.core.contracts.CreateDocumentOutcome
+import com.andyvale.notetaking.core.contracts.DeleteDocumentOutcome
 import com.andyvale.notetaking.core.contracts.DeleteFolderOutcome
 import com.andyvale.notetaking.core.contracts.IdentityGenerator
 import com.andyvale.notetaking.core.contracts.LibraryMutationOutcome
@@ -181,6 +182,46 @@ class DefaultDocumentRepositoryTest {
         assertTrue(repository.libraryState.value.folders.isEmpty())
         assertTrue(repository.libraryState.value.documents.isEmpty())
         assertFalse(documentId in store.documentIds)
+        applicationScope.cancel()
+    }
+
+    @Test
+    fun deleteDocument_removesPlacementAndPrivateData() = runTest {
+        val store = FakeDocumentStore(blankDocument())
+        val indexStore = FakeLibraryIndexStore(
+            LibraryIndex(placements = listOf(DocumentPlacement("document", null))),
+        )
+        val applicationScope = testApplicationScope()
+        val repository = repository(store, applicationScope, indexStore)
+        advanceUntilIdle()
+
+        val outcome = repository.deleteDocument("document")
+
+        assertTrue(outcome is DeleteDocumentOutcome.Deleted)
+        assertTrue(repository.libraryState.value.documents.isEmpty())
+        assertFalse("document" in store.documentIds)
+        assertTrue(indexStore.index.placements.isEmpty())
+        assertTrue(indexStore.index.deletedDocumentIds.isEmpty())
+        applicationScope.cancel()
+    }
+
+    @Test
+    fun failedMetadataWrite_preventsDocumentDeletion() = runTest {
+        val store = FakeDocumentStore(blankDocument())
+        val indexStore = FakeLibraryIndexStore(
+            LibraryIndex(placements = listOf(DocumentPlacement("document", null))),
+        )
+        val applicationScope = testApplicationScope()
+        val repository = repository(store, applicationScope, indexStore)
+        advanceUntilIdle()
+        indexStore.failWrites = true
+
+        val outcome = repository.deleteDocument("document")
+
+        assertTrue(outcome is DeleteDocumentOutcome.Failed)
+        assertEquals("document", repository.libraryState.value.documents.single().summary.id)
+        assertTrue("document" in store.documentIds)
+        assertTrue(store.deletedDocumentIds.isEmpty())
         applicationScope.cancel()
     }
 
