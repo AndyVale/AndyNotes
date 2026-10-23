@@ -1,0 +1,201 @@
+package com.andyvale.notetaking.feature.editor
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import com.andyvale.notetaking.core.contracts.SaveStatus
+import com.andyvale.notetaking.core.document.PageBackground
+import com.andyvale.notetaking.engine.ink.EraserSize
+import com.andyvale.notetaking.engine.ink.InkTool
+import com.andyvale.notetaking.engine.ink.PenSize
+import kotlin.math.roundToInt
+
+/** Tools supply their own popup content; page actions do not reserve permanent settings rows. */
+@Composable
+internal fun CompactEditorToolbar(
+    state: EditorUiState, pageIndex: Int, openTool: String?, onOpenTool: (String?) -> Unit,
+    onBack: () -> Unit, onRename: () -> Unit, onSelectTool: (InkTool) -> Unit,
+    onSelectPenSize: (PenSize) -> Unit, onSelectEraserSize: (EraserSize) -> Unit,
+    onSelectPenColor: (Int) -> Unit, onToggleFavoriteColor: (Int) -> Unit,
+    onRetryColors: () -> Unit, onPreviousPage: () -> Unit, onNextPage: () -> Unit,
+    onAddPage: () -> Unit, onDeletePage: () -> Unit, onPaper: () -> Unit, onUndo: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().testTag("editor_toolbar")) {
+        Row(Modifier.fillMaxWidth().dismissOnBlankPress { onOpenTool(null) }, verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text(stringResource(R.string.editor_back_action)) }
+            TextButton(onClick = onRename, modifier = Modifier.weight(1f).testTag("editor_title")) {
+                Text(state.document?.title ?: stringResource(R.string.editor_default_title), modifier = Modifier.fillMaxWidth(),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            }
+            Text(when (state.saveStatus) {
+                SaveStatus.SAVED -> stringResource(R.string.editor_saved_status, state.durableRevision)
+                SaveStatus.SAVING -> stringResource(R.string.editor_saving_status)
+                SaveStatus.FAILED -> stringResource(R.string.editor_failed_status)
+            }, style = MaterialTheme.typography.labelSmall,
+                color = if (state.saveStatus == SaveStatus.FAILED) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 16.dp).testTag("save_status"))
+        }
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 24.dp).dismissOnBlankPress { onOpenTool(null) },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            ToolMenuButton("pen_tool", stringResource(R.string.editor_pen_tool), R.drawable.ic_pen,
+                selected = state.selectedTool == InkTool.PEN, expanded = openTool == "pen",
+                onClick = { onSelectTool(InkTool.PEN); onOpenTool(if (openTool == "pen") null else "pen") }) {
+                ToolSizeSlider(state.penSize.value, stringResource(R.string.editor_pen_size_value, state.penSize.value),
+                    "pen_size_slider") { onSelectPenSize(PenSize(it)) }
+                PenColorMenu(state.penColors, onSelectPenColor, onToggleFavoriteColor, onRetryColors)
+            }
+            ToolMenuButton("eraser_tool", stringResource(if (state.eraserTool == InkTool.REGULAR_ERASER)
+                R.string.editor_regular_eraser_tool else R.string.editor_stroke_eraser_tool),
+                R.drawable.ic_eraser, selected = state.selectedTool == InkTool.STROKE_ERASER ||
+                    state.selectedTool == InkTool.REGULAR_ERASER, expanded = openTool == "eraser",
+                onClick = { onSelectTool(state.eraserTool); onOpenTool(if (openTool == "eraser") null else "eraser") }) {
+                Text(stringResource(R.string.editor_eraser_mode), style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(state.eraserTool == InkTool.STROKE_ERASER,
+                        { onSelectTool(InkTool.STROKE_ERASER) },
+                        label = { Text(stringResource(R.string.editor_eraser_mode_stroke)) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("stroke_eraser_mode"))
+                    FilterChip(state.eraserTool == InkTool.REGULAR_ERASER,
+                        { onSelectTool(InkTool.REGULAR_ERASER) },
+                        label = { Text(stringResource(R.string.editor_eraser_mode_regular)) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("regular_eraser_mode"))
+                }
+                val size = if (state.eraserTool == InkTool.REGULAR_ERASER) state.regularEraserSize else state.eraserSize
+                ToolSizeSlider(size.value, stringResource(R.string.editor_eraser_size_value, size.value),
+                    "eraser_size_slider") { onSelectEraserSize(EraserSize(it)) }
+            }
+            ToolbarIcon(R.drawable.ic_undo, R.string.editor_undo_action, "undo", state.canUndo, onUndo)
+            val count = state.document?.pages?.size ?: 0
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ToolbarIcon(R.drawable.ic_page_previous, R.string.editor_previous_page_action,
+                    "previous_page", pageIndex > 0, onPreviousPage)
+                Text(stringResource(R.string.editor_page_status, if (count == 0) 0 else pageIndex + 1, count),
+                    style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("page_status"))
+                ToolbarIcon(R.drawable.ic_page_next, R.string.editor_next_page_action,
+                    "next_page", pageIndex + 1 < count, onNextPage)
+            }
+            Row {
+                ToolbarIcon(R.drawable.ic_page_add, R.string.editor_add_page_action, "add_page", count > 0, onAddPage, false)
+                ToolbarIcon(R.drawable.ic_paper_settings, R.string.editor_paper_settings, "paper_settings", count > 0, onPaper)
+                ToolbarIcon(R.drawable.ic_page_delete, R.string.editor_delete_page_action, "delete_page", count > 1, onDeletePage, false)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Modifier.dismissOnBlankPress(onDismiss: () -> Unit): Modifier {
+    val currentDismiss by rememberUpdatedState(onDismiss)
+    return pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Final)
+                if (event.changes.any { it.pressed && !it.previousPressed && !it.isConsumed }) currentDismiss()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolbarIcon(icon: Int, label: Int, tag: String, enabled: Boolean, onClick: () -> Unit, tint: Boolean = true) {
+    IconButton(onClick, enabled = enabled, modifier = Modifier.size(48.dp).testTag(tag)) {
+        Icon(painterResource(icon), stringResource(label), modifier = Modifier.size(24.dp).alpha(if (!enabled && !tint) 0.38f else 1f),
+            tint = if (tint) androidx.compose.material3.LocalContentColor.current else Color.Unspecified)
+    }
+}
+
+@Composable
+internal fun ToolMenuButton(tag: String, name: String, icon: Int, selected: Boolean, expanded: Boolean,
+    onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box {
+        IconToggleButton(checked = selected, onCheckedChange = { onClick() },
+            modifier = Modifier.size(48.dp).semantics { this.selected = selected }.testTag(tag),
+            colors = IconButtonDefaults.iconToggleButtonColors(
+                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
+            Icon(painterResource(icon), contentDescription = name, modifier = Modifier.size(24.dp))
+        }
+        if (expanded) {
+            val density = LocalDensity.current
+            val window = LocalWindowInfo.current.containerSize
+            val margin = with(density) { 24.dp.roundToPx() }
+            val maxHeight = with(density) { window.height.toDp() - 120.dp }.coerceAtLeast(96.dp)
+            Popup(popupPositionProvider = ToolPopupPosition(margin), onDismissRequest = {},
+                properties = PopupProperties(focusable = false, dismissOnClickOutside = false)) {
+                Surface(modifier = Modifier.width(with(density) { (window.width - margin * 2).toDp() }.coerceAtMost(320.dp))
+                    .heightIn(max = maxHeight).testTag("tool_menu"),
+                    shape = MaterialTheme.shapes.medium, tonalElevation = 4.dp, shadowElevation = 6.dp) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { content() }
+                }
+            }
+        }
+    }
+}
+
+internal class ToolPopupPosition(private val margin: Int) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
+        layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val preferredX = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.left
+            else anchorBounds.right - popupContentSize.width
+        return IntOffset(preferredX.coerceIn(margin, maxOf(margin, windowSize.width - popupContentSize.width - margin)),
+            anchorBounds.bottom.coerceIn(margin, maxOf(margin, windowSize.height - popupContentSize.height - margin)))
+    }
+}
+
+@Composable
+private fun ToolSizeSlider(value: Int, label: String, tag: String, onChange: (Int) -> Unit) {
+    Text(label, style = MaterialTheme.typography.labelMedium)
+    Slider(value.toFloat(), { onChange(it.roundToInt()) }, valueRange = 0f..100f, steps = 99,
+        modifier = Modifier.fillMaxWidth().testTag(tag))
+}
+

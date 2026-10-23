@@ -10,6 +10,7 @@ import com.andyvale.notetaking.core.document.NoteDocument
 import com.andyvale.notetaking.core.document.NoteLayer
 import com.andyvale.notetaking.core.document.NotePage
 import com.andyvale.notetaking.core.document.PageBackground
+import com.andyvale.notetaking.core.document.PaperSettings
 import com.andyvale.notetaking.core.document.StrokeSample
 import com.andyvale.notetaking.core.document.applyCommand
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -29,6 +30,31 @@ import org.robolectric.annotation.Config
 class FileDocumentStoreTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
+
+    @Test
+    fun versionThreeRetainsPaperPresetAndVersionTwoDefaultsToInheritance() = runTest {
+        val root = temporaryFolder.newFolder("paper-preset")
+        val store = FileDocumentStore(root, StandardTestDispatcher(testScheduler), directorySync = {})
+        val initial = blankDocument().copy(newPagePreset = PaperSettings(300f, 400f, PageBackground.Ruled()))
+        store.write(initial)
+        assertEquals(initial, store.load(initial.id))
+        val snapshot = root.resolve("document/revisions/00000000000000000000.json")
+        // A hand-authored v2 fixture intentionally omits the new optional field.
+        snapshot.writeText("""{"schemaVersion":2,"document":{"id":"document","title":"Untitled note","revision":0,"createdAtEpochMillis":1,"updatedAtEpochMillis":1,"pages":[{"id":"page","widthPoints":595.2756,"heightPoints":841.8898,"background":{"type":"blank"},"layers":[{"id":"layer","elements":[]}]}]}}""")
+        assertEquals(blankDocument(), store.load("document"))
+    }
+
+    @Test
+    fun writeAndLoad_retainsCutPiecesAndInterpolatedProvenance() = runTest {
+        val store = FileDocumentStore(temporaryFolder.newFolder("cut-pieces"),
+            StandardTestDispatcher(testScheduler), directorySync = {})
+        val original = addStroke(blankDocument(), "source", 0)
+        val source = original.pages.single().layers.single().elements.single() as DocumentElement.InkStroke
+        val piece = source.copy(id = "piece", samples = source.samples.map { it.copy(isInterpolated = true) })
+        val cut = (original.applyCommand(DocumentCommand.EraseStrokeParts("cut", "page", mapOf(source.id to listOf(piece))), 30) as CommandResult.Applied).document
+        store.write(cut)
+        assertEquals(cut, store.load(cut.id))
+    }
 
     @Test
     fun writeAndLoad_retainsNewestThreeVerifiedRevisions() = runTest {
@@ -105,7 +131,7 @@ class FileDocumentStoreTest {
         val document = addStroke(blankDocument(), "stroke", 0)
         store.write(document)
         root.resolve("document/revisions/00000000000000000002.json")
-            .writeText("""{"schemaVersion":3,"document":{}}""")
+            .writeText("""{"schemaVersion":4,"document":{}}""")
 
         val failure = runCatching { store.load(document.id) }.exceptionOrNull()
 
@@ -139,7 +165,7 @@ class FileDocumentStoreTest {
 
         assertEquals(document, store.load(document.id))
         val encoded = root.resolve("document/revisions/00000000000000000001.json").readText()
-        assertTrue(encoded.contains("\"schemaVersion\":2"))
+        assertTrue(encoded.contains("\"schemaVersion\":3"))
     }
 
     @Test

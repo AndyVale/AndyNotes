@@ -38,6 +38,8 @@ fun LibraryRoute(
         onOpenFolder = viewModel::openFolder,
         onNavigateUp = viewModel::navigateUp,
         onOpenDocument = viewModel::openDocument,
+        onRenameFolder = viewModel::renameFolder,
+        onMoveFolder = viewModel::moveFolder,
         onRenameDocument = viewModel::renameDocument,
         onMoveDocument = viewModel::moveDocument,
         onDeleteDocument = viewModel::requestDocumentDeletion,

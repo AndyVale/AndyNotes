@@ -5,6 +5,8 @@ plugins {
 android {
     namespace = "com.andyvale.notetaking.engine.ink"
     compileSdk = 37
+    // Compile the same fixture against release Ink code when collecting performance evidence.
+    testBuildType = providers.gradleProperty("inkTestBuildType").getOrElse("debug")
 
     defaultConfig {
         minSdk = 33

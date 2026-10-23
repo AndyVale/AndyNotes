@@ -13,6 +13,7 @@ import com.andyvale.notetaking.core.document.DocumentElement
 import com.andyvale.notetaking.core.document.DocumentFactory
 import com.andyvale.notetaking.core.document.InkBrush
 import com.andyvale.notetaking.core.document.InkBrushFamily
+import com.andyvale.notetaking.core.document.LibraryFolder
 import com.andyvale.notetaking.core.document.NoteDocument
 import com.andyvale.notetaking.core.document.StrokeSample
 import kotlinx.coroutines.CompletableDeferred
@@ -298,6 +299,50 @@ class DefaultDocumentRepositoryTest {
         assertEquals(folderId, repository.libraryState.value.folders.single().id)
         assertNull(store.deletedDocumentIds.singleOrNull())
         applicationScope.cancel()
+    }
+
+    @Test
+    fun folderRenameAndMove_persistSubtreeWithoutRewritingNotes_andRejectCycles() = runTest {
+        val store = FakeDocumentStore(blankDocument())
+        val scope = testApplicationScope()
+        val indexStore = FakeLibraryIndexStore(LibraryIndex(folders = listOf(
+            LibraryFolder("a", "A", null, 0), LibraryFolder("b", "B", "a", 0),
+            LibraryFolder("c", "C", "b", 0), LibraryFolder("target", "Target", null, 0)),
+            placements = listOf(DocumentPlacement("document", "c"))))
+        val repo = repository(store, scope, indexStore)
+        advanceUntilIdle()
+        assertTrue(repo.moveFolder("b", "c") is LibraryMutationOutcome.Failed)
+        assertTrue(repo.moveFolder("b", "b") is LibraryMutationOutcome.Failed)
+        assertTrue(repo.moveFolder("b", "missing") is LibraryMutationOutcome.Failed)
+        assertTrue(repo.renameFolder("b", "  Renamed  ") is LibraryMutationOutcome.Completed)
+        assertTrue(repo.moveFolder("b", "target") is LibraryMutationOutcome.Completed)
+        assertEquals("Renamed", indexStore.index.folders.first { it.id == "b" }.name)
+        assertEquals("target", indexStore.index.folders.first { it.id == "b" }.parentId)
+        assertEquals("b", indexStore.index.folders.first { it.id == "c" }.parentId)
+        assertEquals("c", indexStore.index.placements.single().folderId)
+        assertEquals(blankDocument(), store.document)
+        val reopened = repository(store, scope, indexStore)
+        advanceUntilIdle()
+        assertEquals("target", reopened.libraryState.value.folders.first { it.id == "b" }.parentId)
+        assertTrue(reopened.moveFolder("b", null) is LibraryMutationOutcome.Completed)
+        assertNull(indexStore.index.folders.first { it.id == "b" }.parentId)
+        scope.cancel()
+    }
+
+    @Test
+    fun folderMutationWriteFailure_keepsOriginalHierarchy() = runTest {
+        val scope = testApplicationScope()
+        val indexStore = FakeLibraryIndexStore(LibraryIndex(folders = listOf(
+            LibraryFolder("a", "A", null, 0), LibraryFolder("b", "B", "a", 0))))
+        val repo = repository(FakeDocumentStore(blankDocument()), scope, indexStore)
+        advanceUntilIdle()
+        val before = repo.libraryState.value.folders
+        indexStore.failWrites = true
+        assertTrue(repo.moveFolder("b", null) is LibraryMutationOutcome.Failed)
+        assertTrue(repo.renameFolder("b", "New name") is LibraryMutationOutcome.Failed)
+        assertEquals(before, repo.libraryState.value.folders)
+        assertEquals(before, indexStore.index.folders)
+        scope.cancel()
     }
 
     private fun TestScope.testApplicationScope(): CoroutineScope =

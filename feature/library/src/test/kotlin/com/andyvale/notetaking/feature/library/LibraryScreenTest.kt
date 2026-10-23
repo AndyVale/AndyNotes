@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -30,6 +31,7 @@ class LibraryScreenTest {
 
     @Test
     fun newNoteAndExistingNote_exposeTheirActions() {
+        var aboutCount = 0
         var createCount = 0
         var openedId: String? = null
         composeRule.setContent {
@@ -50,14 +52,16 @@ class LibraryScreenTest {
                     onConfirmFolderDeletion = {},
                     onDismissFolderDeletion = {},
                     onRetry = {},
-                    onAbout = {},
+                    onAbout = { aboutCount += 1 },
                 )
             }
         }
 
-        composeRule.onNodeWithText("New note").assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("Open").performClick()
+        composeRule.onNodeWithTag("library_info").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("New Note").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("note_note-id").performClick()
 
+        assertEquals(1, aboutCount)
         assertEquals(1, createCount)
         assertEquals("note-id", openedId)
     }
@@ -88,7 +92,7 @@ class LibraryScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("New folder").performClick()
+        composeRule.onNodeWithText("New Folder").performClick()
         composeRule.onNode(hasSetTextAction()).performTextInput("Physics")
         composeRule.onNodeWithTag("confirm_create_folder").performClick()
 
@@ -121,7 +125,7 @@ class LibraryScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Rename").performClick()
+        composeRule.onNodeWithTag("title_note_note-id").performClick()
         composeRule.onNode(hasSetTextAction()).performTextReplacement("Physics notes")
         composeRule.onNodeWithTag("confirm_rename_note").performClick()
 
@@ -158,7 +162,9 @@ class LibraryScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Move").performClick()
+        val moveAction = composeRule.onNodeWithTag("tile_note_note-id").fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions].first { it.label == "Move" }
+        composeRule.runOnIdle { moveAction.action() }
         composeRule.onNodeWithText("Courses / Physics").performClick()
 
         assertEquals("note-id" to "physics", moved)
@@ -195,7 +201,7 @@ class LibraryScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Delete").performClick()
+        composeRule.onNodeWithTag("delete_note_note-id").performClick()
         composeRule.onNodeWithText("Delete note?").assertIsDisplayed()
         composeRule.onNodeWithText(
             "Delete “Untitled note”? This cannot be undone.",
@@ -260,6 +266,41 @@ class LibraryScreenTest {
             listOf("Courses", "Courses / Physics"),
             folderDestinations(folders).map { it.second },
         )
+    }
+
+    @Test
+    fun folderTitleAndHeaderRename_parentEntryOpensUp_evenWhenEmpty() {
+        val folder = LibraryFolder("folder", "Physics", null, 0)
+        val state = mutableStateOf(LibraryUiState(isLoading = false, folders = listOf(folder)))
+        var renamed: Pair<String, String>? = null
+        var ups = 0
+        composeRule.setContent {
+            MaterialTheme {
+                LibraryScreen(state.value, onCreateNote = {}, onCreateFolder = {},
+                    onOpenFolder = { state.value = state.value.copy(currentFolderId = it) },
+                    onNavigateUp = { ups++ }, onOpenDocument = {}, onRenameDocument = { _, _ -> },
+                    onMoveDocument = { _, _ -> }, onDeleteDocument = {},
+                    onConfirmDocumentDeletion = {}, onDismissDocumentDeletion = {},
+                    onDeleteFolder = {}, onConfirmFolderDeletion = {}, onDismissFolderDeletion = {},
+                    onRetry = {}, onAbout = {}, onRenameFolder = { id, name -> renamed = id to name })
+            }
+        }
+        composeRule.onNodeWithTag("parent_folder").assertDoesNotExist()
+        composeRule.onNodeWithTag("title_folder_folder").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("Renamed")
+        composeRule.onNodeWithTag("confirm_rename_folder").performClick()
+        assertEquals("folder" to "Renamed", renamed)
+        composeRule.onNodeWithTag("folder_folder").performClick()
+        composeRule.onNodeWithTag("library_info").assertDoesNotExist()
+        composeRule.onNodeWithTag("new_folder").assertIsDisplayed()
+        composeRule.onNodeWithTag("new_note").assertIsDisplayed()
+        composeRule.onNodeWithTag("parent_folder").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_title").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("Header name")
+        composeRule.onNodeWithTag("confirm_rename_folder").performClick()
+        assertEquals("folder" to "Header name", renamed)
+        composeRule.onNodeWithTag("parent_folder").performClick()
+        assertEquals(1, ups)
     }
 
     private fun stateWithNote() = LibraryUiState(

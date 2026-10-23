@@ -17,6 +17,7 @@ data class NoteDocument(
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
     val pages: List<NotePage>,
+    val newPagePreset: PaperSettings? = null,
 )
 
 @Serializable
@@ -95,6 +96,8 @@ data class StrokeSample(
     val pressure: Float? = null,
     val tiltRadians: Float? = null,
     val orientationRadians: Float? = null,
+    /** True for geometric cut boundaries; these are not observed pen input. */
+    val isInterpolated: Boolean = false,
 )
 
 data class DocumentSummary(
@@ -120,6 +123,7 @@ fun NoteDocument.requireValid(): NoteDocument = apply {
         "Document update time must not precede its creation time."
     }
     require(pages.isNotEmpty()) { "A document must contain at least one page." }
+    newPagePreset?.requireValid()
 
     val pageIds = HashSet<String>()
     val layerIds = HashSet<String>()

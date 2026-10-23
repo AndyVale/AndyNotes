@@ -1,0 +1,105 @@
+package com.andyvale.notetaking.data.library
+
+import android.content.Context
+import android.util.AtomicFile
+import com.andyvale.notetaking.core.contracts.EditorPreferencesRepository
+import com.andyvale.notetaking.core.contracts.PenColorPreferences
+import com.andyvale.notetaking.core.contracts.PenColorState
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import java.io.IOException
+import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+
+internal class FileEditorPreferencesRepository(
+    sourceFile: File,
+    private val scope: CoroutineScope,
+) : EditorPreferencesRepository {
+    @Inject constructor(@ApplicationContext context: Context, @ApplicationScope scope: CoroutineScope) :
+        this(File(context.filesDir, "editor-colors-v1.json"), scope)
+
+    private val file = AtomicFile(sourceFile)
+    private val writes = Mutex()
+    private val mutable = MutableStateFlow(PenColorState(isLoading = true))
+    override val penColors = mutable.asStateFlow()
+
+    init {
+        // The injected application scope uses Dispatchers.IO; no storage access runs in Compose.
+        scope.launch {
+            writes.withLock {
+                try {
+                    val colors = if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) {
+                        val bytes = file.openRead().use { input -> input.readNBytes(MAX_BYTES + 1) }
+                        if (bytes.size > MAX_BYTES) throw IOException("Preferences too large")
+                        Json.decodeFromString<Record>(bytes.decodeToString()).colors()
+                    } else PenColorPreferences()
+                    mutable.value = PenColorState(colors)
+                } catch (_: IOException) {
+                    mutable.value = PenColorState(saveFailed = true)
+                } catch (_: SerializationException) {
+                    mutable.value = PenColorState(saveFailed = true)
+                } catch (_: IllegalArgumentException) {
+                    mutable.value = PenColorState(saveFailed = true)
+                }
+            }
+        }
+    }
+
+    override fun selectPenColor(argb: Int) = change { it.select(argb) }
+    override fun toggleFavoriteColor(argb: Int) = change { it.toggleFavorite(argb) }
+    override fun retrySave() = persist()
+
+    private fun change(update: (PenColorPreferences) -> PenColorPreferences) {
+        if (mutable.value.isLoading) return
+        mutable.update { it.copy(colors = update(it.colors)) }
+        persist()
+    }
+
+    private fun persist() {
+        scope.launch {
+            writes.withLock {
+                val colors = mutable.value.colors
+                try {
+                    val bytes = Json.encodeToString(Record(selected = colors.selectedArgb,
+                        favorites = colors.favorites, recent = colors.recent)).encodeToByteArray()
+                    if (bytes.size > MAX_BYTES) throw IOException("Preferences too large")
+                    val output = file.startWrite()
+                    try {
+                        output.write(bytes)
+                        file.finishWrite(output)
+                    } catch (error: IOException) {
+                        file.failWrite(output)
+                        throw error
+                    }
+                    mutable.update { it.copy(saveFailed = false) }
+                } catch (_: IOException) {
+                    mutable.update { it.copy(saveFailed = true) }
+                }
+            }
+        }
+    }
+
+    @Serializable private data class Record(val version: Int = 1, val selected: Int,
+        val favorites: List<Int>, val recent: List<Int>) {
+        fun colors(): PenColorPreferences {
+            require(version == 1 && recent.size <= 8)
+            val all = favorites + recent + selected
+            require(all.all { it ushr 24 == 255 })
+            require(favorites.distinct() == favorites && recent.distinct() == recent)
+            require(favorites.none { it in recent })
+            // Older profiles contained eight recents. Preserve all pinned choices on upgrade.
+            return PenColorPreferences(selected, favorites, recent.take(PenColorPreferences.MAX_RECENT_COLORS))
+        }
+    }
+
+    private companion object { const val MAX_BYTES = 64 * 1024 }
+}

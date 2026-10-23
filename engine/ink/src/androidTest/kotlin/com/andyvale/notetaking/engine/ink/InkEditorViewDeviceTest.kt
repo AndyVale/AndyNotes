@@ -23,6 +23,204 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class InkEditorViewDeviceTest {
     @Test
+    fun palmHeldAfterPenLift_allowsRepeatedUndoPinchAndPan() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            awaitInkSurfaceLayout(scenario)
+            scenario.onActivity { activity ->
+                val view = activity.inkView
+                view.setPage(blankPage())
+                val start = SystemClock.uptimeMillis()
+                val x = view.width / 2f
+                val y = view.height / 2f
+                val palm = pointer(7, x + 250f, y + 250f)
+                val pen = pointer(1, x, y).copy(tool = MotionEvent.TOOL_TYPE_ERASER)
+                view.dispatchFingerEvent(start, 0, MotionEvent.ACTION_DOWN, palm)
+                view.dispatchFingerEvent(start, 10, pointerAction(MotionEvent.ACTION_POINTER_DOWN), palm, pen)
+                view.dispatchFingerEvent(start, 20, pointerAction(MotionEvent.ACTION_POINTER_UP), palm, pen)
+            }
+            awaitEraserIdle(scenario)
+            scenario.onActivity { activity ->
+                val view = activity.inkView
+                val start = SystemClock.uptimeMillis()
+                val x = view.width / 2f; val y = view.height / 2f
+                val palm = pointer(7, x+250f, y+250f)
+                var undos = 0
+                view.onUndo = { undos++ }
+                fun tap(time: Long) {
+                    val first = pointer(11, x - 30f, y)
+                    val second = pointer(3, x + 30f, y)
+                    view.dispatchFingerEvent(start, time, pointerAction(MotionEvent.ACTION_POINTER_DOWN), palm, first)
+                    view.dispatchFingerEvent(start, time + 10, MotionEvent.ACTION_POINTER_DOWN or
+                        (2 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), palm, first, second)
+                    // Reorder indexes while retaining identities.
+                    view.dispatchFingerEvent(start, time + 40, MotionEvent.ACTION_POINTER_UP, second, palm, first)
+                    view.dispatchFingerEvent(start, time + 50, pointerAction(MotionEvent.ACTION_POINTER_UP), palm, first)
+                }
+                val pan = view.viewportPanForTesting
+                tap(100); tap(260); tap(420); tap(580)
+                assertEquals(2, undos)
+                assertEquals(1f, view.viewportScaleForTesting, 0f)
+                assertEquals(pan, view.viewportPanForTesting)
+
+                fun pair(time: Long, action: Int, halfSpan: Float, dy: Float = 0f) {
+                    view.dispatchFingerEvent(start, time, action, palm,
+                        pointer(11, x - halfSpan, y + dy), pointer(3, x + halfSpan, y + dy))
+                }
+                view.dispatchFingerEvent(start, 800, pointerAction(MotionEvent.ACTION_POINTER_DOWN), palm, pointer(11, x - 120, y))
+                pair(810, MotionEvent.ACTION_POINTER_DOWN or (2 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 120f)
+                pair(830, MotionEvent.ACTION_MOVE, 180f)
+                pair(850, MotionEvent.ACTION_MOVE, 240f)
+                assertTrue(view.viewportScaleForTesting > 1f)
+                pair(870, MotionEvent.ACTION_POINTER_UP or (2 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 240f)
+                view.dispatchFingerEvent(start, 880, pointerAction(MotionEvent.ACTION_POINTER_UP), palm, pointer(11, x - 240, y))
+
+                val beforePan = view.viewportPanForTesting
+                view.dispatchFingerEvent(start, 1000, pointerAction(MotionEvent.ACTION_POINTER_DOWN), palm, pointer(11, x - 120, y))
+                pair(1010, MotionEvent.ACTION_POINTER_DOWN or (2 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 120f)
+                pair(1040, MotionEvent.ACTION_MOVE, 120f, 80f)
+                pair(1070, MotionEvent.ACTION_MOVE, 120f, 160f)
+                assertTrue(view.viewportPanForTesting.second > beforePan.second)
+                assertEquals(2, undos)
+                view.dispatchFingerEvent(start, 1100, MotionEvent.ACTION_CANCEL, palm,
+                    pointer(11, x - 120, y + 160), pointer(3, x + 120, y + 160))
+                assertEquals(beforePan, view.viewportPanForTesting)
+            }
+        }
+    }
+
+    @Test
+    fun canceledGesturePointer_restoresViewportWithoutDocumentUndo() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            awaitInkSurfaceLayout(scenario)
+            scenario.onActivity { activity ->
+                val view = activity.inkView
+                view.setPage(blankPage())
+                var undos = 0
+                view.onUndo = { undos++ }
+                val start = SystemClock.uptimeMillis()
+                val x = view.width / 2f; val y = view.height / 2f
+                val pan = view.viewportPanForTesting
+                view.dispatchFingerEvent(start, 0, MotionEvent.ACTION_DOWN, pointer(0, x - 120, y))
+                view.dispatchFingerEvent(start, 10, pointerAction(MotionEvent.ACTION_POINTER_DOWN), pointer(0, x - 120, y), pointer(1, x + 120, y))
+                view.dispatchFingerEvent(start, 30, MotionEvent.ACTION_MOVE, pointer(0, x - 180, y), pointer(1, x + 180, y))
+                view.dispatchFingerEvent(start, 50, MotionEvent.ACTION_MOVE, pointer(0, x - 240, y), pointer(1, x + 240, y))
+                assertTrue(view.viewportScaleForTesting > 1f)
+                view.dispatchFingerEvent(start, 70, pointerAction(MotionEvent.ACTION_POINTER_UP),
+                    pointer(0, x - 240, y), pointer(1, x + 240, y), flags = MotionEvent.FLAG_CANCELED)
+                assertEquals(1f, view.viewportScaleForTesting, 0f)
+                assertEquals(pan, view.viewportPanForTesting)
+                assertEquals(0, undos)
+                view.dispatchFingerEvent(start, 80, MotionEvent.ACTION_UP, pointer(0, x - 240, y))
+            }
+        }
+    }
+
+    @Test
+    fun canceledPalm_doesNotCancelActiveEraser() {
+        for (separateDevices in listOf(false,true)) {
+            ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+                awaitInkSurfaceLayout(scenario)
+                val erased = AtomicReference<Set<String>>()
+                val done = CountDownLatch(1)
+                scenario.onActivity { activity ->
+                    val view=activity.inkView; val blank=blankPage()
+                    view.setPage(blank)
+                    val x=view.width/2f; val y=view.height/2f
+                    val center=view.documentPointForTesting(x,y)
+                    val stroke=testStrokeAt(center.first,center.second)
+                    view.setPage(blank.copy(layers=listOf(blank.layers.single().copy(elements=listOf(stroke)))))
+                    view.onStrokesErased={ erased.set(it); view.setPage(blank); done.countDown(); true }
+                    val palm=pointer(if(separateDevices) 1 else 7,x+250,y+250)
+                    val pen=pointer(1,x,y).copy(tool=MotionEvent.TOOL_TYPE_ERASER)
+                    val start=SystemClock.uptimeMillis()
+                    if(separateDevices) {
+                        view.dispatchFingerEvent(start,0,MotionEvent.ACTION_DOWN,palm,deviceId=10)
+                        view.dispatchFingerEvent(start,10,MotionEvent.ACTION_DOWN,pen,deviceId=20)
+                        view.dispatchFingerEvent(start,20,MotionEvent.ACTION_CANCEL,palm,flags=MotionEvent.FLAG_CANCELED,deviceId=10)
+                        assertEquals(null,erased.get())
+                        view.dispatchFingerEvent(start,30,MotionEvent.ACTION_UP,pen,deviceId=20)
+                    } else {
+                        view.dispatchFingerEvent(start,0,MotionEvent.ACTION_DOWN,palm)
+                        view.dispatchFingerEvent(start,10,pointerAction(MotionEvent.ACTION_POINTER_DOWN),palm,pen)
+                        view.dispatchFingerEvent(start,20,MotionEvent.ACTION_POINTER_UP,palm,pen,flags=MotionEvent.FLAG_CANCELED)
+                        assertEquals(null,erased.get())
+                        view.dispatchFingerEvent(start,30,MotionEvent.ACTION_UP,pen)
+                    }
+                }
+                assertTrue(done.await(5,TimeUnit.SECONDS))
+                assertEquals(setOf("nearby-stroke"),erased.get())
+            }
+        }
+    }
+
+    @Test
+    fun twoFingerDoubleTap_requestsOneUndo_withoutZoomOrPan() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            awaitInkSurfaceLayout(scenario)
+            scenario.onActivity { activity ->
+                val view = activity.inkView
+                view.setPage(blankPage())
+                var undos = 0
+                view.onUndo = { undos++ }
+                val beforeScale = view.viewportScaleForTesting
+                val beforePan = view.viewportPanForTesting
+                val x = view.width / 2f
+                val y = view.height / 2f
+                val base = SystemClock.uptimeMillis()
+                fun tap(time: Long) {
+                    view.dispatchFingerEvent(time, 0, MotionEvent.ACTION_DOWN, pointer(0, x, y))
+                    view.dispatchFingerEvent(time, 10, pointerAction(MotionEvent.ACTION_POINTER_DOWN), pointer(0, x, y), pointer(1, x + 20, y))
+                    view.dispatchFingerEvent(time, 50, pointerAction(MotionEvent.ACTION_POINTER_UP), pointer(0, x, y), pointer(1, x + 20, y))
+                    view.dispatchFingerEvent(time, 60, MotionEvent.ACTION_UP, pointer(0, x, y))
+                }
+                tap(base)
+                assertEquals(0, undos)
+                tap(base + 160)
+                assertEquals(1, undos)
+                assertEquals(beforeScale, view.viewportScaleForTesting, 0f)
+                assertEquals(beforePan, view.viewportPanForTesting)
+            }
+        }
+    }
+
+    @Test
+    fun regularEraserSplitsSparseStrokeAndCancellationDoesNotCommit() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            awaitInkSurfaceLayout(scenario)
+            val done=CountDownLatch(1)
+            scenario.onActivity { activity ->
+                val view = activity.inkView
+                val blank = blankPage()
+                view.setPage(blank)
+                val x = view.width / 2f; val y = view.height / 2f
+                val center = view.documentPointForTesting(x, y)
+                val source = testStrokeAt(center.first, center.second).copy(samples = listOf(
+                    StrokeSample(center.first - 50f, center.second, 0, pressure = 0.5f),
+                    StrokeSample(center.first + 50f, center.second, 100, pressure = 0.5f)))
+                view.setPage(blank.copy(layers = listOf(blank.layers.single().copy(elements = listOf(source)))))
+                view.tool = InkTool.REGULAR_ERASER
+                view.regularEraserSize = EraserSize(0)
+                var commits = 0
+                view.onStrokePartsErased = { replacements ->
+                    assertEquals(2, replacements.getValue(source.id).size)
+                    commits++
+                    view.setPage(blank)
+                    done.countDown()
+                    true
+                }
+                val down = event(MotionEvent.ACTION_DOWN, true, x, y)
+                val cancel = event(MotionEvent.ACTION_CANCEL, true, x, y)
+                try {
+                    view.dispatchTouchEvent(down); view.dispatchTouchEvent(cancel)
+                    assertEquals(0, commits)
+                } finally { down.recycle(); cancel.recycle() }
+                dispatchStylusTap(view, x, y, 0.5f)
+            }
+            assertTrue(done.await(5,TimeUnit.SECONDS))
+        }
+    }
+
+    @Test
     fun pressureCurveMakesHighPressureStrokeWider() {
         val lowPressure = testStroke(pressure = 0.15f).toSdkStroke()
         val highPressure = testStroke(pressure = 0.95f).toSdkStroke()
@@ -40,6 +238,7 @@ class InkEditorViewDeviceTest {
     fun eraserSizeControlsHitTarget_withoutUsingStylusPressure() {
         ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
             awaitInkSurfaceLayout(scenario)
+            var erasedIds = emptySet<String>()
             scenario.onActivity { activity ->
                 val view = activity.inkView
                 val blankPage = blankPage()
@@ -58,7 +257,6 @@ class InkEditorViewDeviceTest {
                 )
                 view.setPage(inkedPage)
                 view.tool = InkTool.STROKE_ERASER
-                var erasedIds = emptySet<String>()
                 view.onStrokesErased = { ids ->
                     erasedIds = ids
                     true
@@ -68,10 +266,18 @@ class InkEditorViewDeviceTest {
                 dispatchStylusTap(view, viewCenterX, viewCenterY, pressure = 1f)
                 assertTrue("High pressure must not enlarge the eraser.", erasedIds.isEmpty())
 
+            }
+            awaitEraserIdle(scenario)
+            assertTrue("High pressure must not enlarge the eraser.",erasedIds.isEmpty())
+            scenario.onActivity { activity ->
+                val view=activity.inkView
+                val viewCenterX=view.width/2f; val viewCenterY=view.height/2f
+                view.onStrokesErased={ ids -> erasedIds=ids; view.setPage(blankPage()); true }
                 view.eraserSize = EraserSize(100)
                 dispatchStylusTap(view, viewCenterX, viewCenterY, pressure = 1f)
-                assertEquals(setOf(nearbyStroke.id), erasedIds)
             }
+            awaitEraserIdle(scenario)
+            assertEquals(setOf("nearby-stroke"),erasedIds)
         }
     }
 
@@ -118,6 +324,7 @@ class InkEditorViewDeviceTest {
                 val page = blankPage()
                 activity.inkView.setPage(page)
                 activity.inkView.penSize = PenSize(75)
+                activity.inkView.penColorArgb = 0xFF1565C0.toInt()
                 activity.inkView.onStrokeCompleted = { stroke ->
                     captured.set(stroke)
                     penLatch.countDown()
@@ -165,6 +372,7 @@ class InkEditorViewDeviceTest {
             assertNotNull(captured.get())
             assertTrue(captured.get().samples.isNotEmpty())
             assertEquals(PenSize(75).points, captured.get().brush.sizePoints, 0f)
+            assertEquals(0xFF1565C0.toInt(), captured.get().brush.colorArgb.toInt())
             assertTrue(captured.get().samples.any { it.pressure == 0.7f })
             val capturedDomainStroke = DocumentElement.InkStroke(
                 id = "stroke",
@@ -274,6 +482,197 @@ class InkEditorViewDeviceTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun consecutiveErasersWaitForPublishedPageAndKeepGestureOrder() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            awaitInkSurfaceLayout(scenario)
+            val done=CountDownLatch(2)
+            val commands=mutableListOf<Set<String>>()
+            scenario.onActivity { activity ->
+                val view=activity.inkView
+                val blank=blankPage(); view.setPage(blank)
+                val x=view.width/2f; val y=view.height/2f
+                val a=view.documentPointForTesting(x-100,y)
+                val b=view.documentPointForTesting(x+100,y)
+                val first=testStrokeAt(a.first,a.second).copy(id="first")
+                val second=testStrokeAt(b.first,b.second).copy(id="second")
+                var page=blank.copy(layers=listOf(blank.layers.single().copy(elements=listOf(first,second))))
+                view.setPage(page); view.tool=InkTool.STROKE_ERASER
+                view.onStrokesErased={ ids ->
+                    commands+=ids
+                    page=page.copy(layers=listOf(page.layers.single().copy(elements=page.layers.single().elements.filterNot { it.id in ids })))
+                    // Simulate Compose's asynchronous publication, rather than updating in the callback.
+                    view.post { view.setPage(page); done.countDown() }
+                    true
+                }
+                dispatchStylusTap(view,x-100,y,0.5f)
+                dispatchStylusTap(view,x+100,y,0.5f)
+            }
+            assertTrue(done.await(5,TimeUnit.SECONDS))
+            assertEquals(listOf(setOf("first"),setOf("second")),commands)
+            awaitEraserIdle(scenario)
+        }
+    }
+
+    @Test
+    fun rejectedAndStaleRegularEraserWorkCannotCommitLater() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            awaitInkSurfaceLayout(scenario)
+            val rejected=CountDownLatch(1)
+            var attempts=0
+            scenario.onActivity { activity ->
+                val view=activity.inkView; val blank=blankPage(); view.setPage(blank)
+                val x=view.width/2f; val y=view.height/2f
+                val center=view.documentPointForTesting(x,y)
+                val source=testStrokeAt(center.first,center.second)
+                view.setPage(blank.copy(layers=listOf(blank.layers.single().copy(elements=listOf(source)))))
+                view.tool=InkTool.REGULAR_ERASER
+                view.onStrokePartsErased={ attempts++; rejected.countDown(); false }
+                dispatchStylusTap(view,x,y,0.5f)
+            }
+            assertTrue(rejected.await(5,TimeUnit.SECONDS))
+            awaitEraserIdle(scenario)
+            scenario.onActivity { activity ->
+                val view=activity.inkView
+                dispatchStylusTap(view,view.width/2f,view.height/2f,0.5f)
+                // The completed worker must be invalidated before its queued callback can run.
+                view.setPage(blankPage("different-page"))
+            }
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            SystemClock.sleep(100)
+            scenario.onActivity { assertEquals(1,attempts) }
+        }
+    }
+
+    @Test
+    fun hardwareDrawingShowsPartialCutsWholeEraseAndRestoredInk() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            awaitInkSurfaceLayout(scenario)
+            var original=blankPage()
+            var current=original
+            var x=0f; var y=0f; var screenX=0; var screenY=0
+            scenario.onActivity { activity ->
+                val view=activity.inkView
+                view.setPage(original)
+                x=view.width/2f; y=view.height/2f
+                val location=IntArray(2); view.getLocationOnScreen(location)
+                screenX=location[0]+x.toInt(); screenY=location[1]+y.toInt()
+                val center=view.documentPointForTesting(x,y)
+                val source=testStrokeAt(center.first,center.second).copy(brush=testStroke(0.5f).brush.copy(sizePoints=8f),
+                    samples=listOf(StrokeSample(center.first-80f,center.second,0,pressure=0.5f),
+                        StrokeSample(center.first+80f,center.second,100,pressure=0.5f)))
+                original=original.copy(layers=listOf(original.layers.single().copy(elements=listOf(source))))
+                current=original; view.setPage(current)
+                view.onStrokePartsErased={ replacements ->
+                    current=current.copy(layers=listOf(current.layers.single().copy(elements=current.layers.single().elements.flatMap { element ->
+                        replacements[element.id]?.mapIndexed { i,piece -> piece.copy(id="${element.id}-part-$i") } ?: listOf(element)
+                    })))
+                    view.setPage(current); true
+                }
+                view.onStrokesErased={ ids ->
+                    current=current.copy(layers=listOf(current.layers.single().copy(elements=current.layers.single().elements.filterNot { it.id in ids })))
+                    view.setPage(current); true
+                }
+            }
+            fun assertInk(centerDark: Boolean,leftDark: Boolean,rightDark: Boolean) {
+                val drawn=CountDownLatch(1)
+                scenario.onActivity { activity -> activity.inkView.postOnAnimation { activity.inkView.postOnAnimation { drawn.countDown() } } }
+                assertTrue(drawn.await(5,TimeUnit.SECONDS))
+                val bitmap=requireNotNull(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+                try {
+                    for((dx,dark) in listOf(0 to centerDark,-50 to leftDark,50 to rightDark)) {
+                        val red=android.graphics.Color.red(bitmap.getPixel(screenX+dx,screenY))
+                        assertTrue("Unexpected rendered ink at $dx: red=$red", if(dark) red<80 else red>230)
+                    }
+                } finally { bitmap.recycle() }
+            }
+            assertInk(true,true,true)
+            scenario.onActivity { activity ->
+                activity.inkView.tool=InkTool.REGULAR_ERASER
+                activity.inkView.regularEraserSize=EraserSize(0)
+                dispatchStylusTap(activity.inkView,x,y,0.5f)
+            }
+            awaitEraserIdle(scenario)
+            assertInk(false,true,true)
+            scenario.onActivity { activity ->
+                activity.inkView.tool=InkTool.STROKE_ERASER
+                activity.inkView.eraserSize=EraserSize(0)
+                dispatchStylusTap(activity.inkView,x-50,y,0.5f)
+            }
+            awaitEraserIdle(scenario)
+            assertInk(false,false,true)
+            scenario.onActivity { it.inkView.setPage(original) }
+            assertInk(true,true,true)
+            scenario.onActivity { activity ->
+                val view=activity.inkView
+                repeat(2) { n -> dispatchPinch(view,SystemClock.uptimeMillis()+n*500,
+                    view.width/3f,view.height/6f) }
+            }
+            assertInk(false,false,false)
+            scenario.onActivity { it.inkView.setPage(original.copy(id="restored-viewport")) }
+            assertInk(true,true,true)
+        }
+    }
+
+    @Test
+    fun incrementalPagePublicationsKeepDrawingChunksCompact() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            awaitInkSurfaceLayout(scenario)
+            scenario.onActivity { activity ->
+                val blank=blankPage()
+                val strokes=mutableListOf<DocumentElement.InkStroke>()
+                repeat(65) { n ->
+                    strokes+=testStrokeAt(10f+n,100f).copy(id="chunk-$n",captureOrder=n.toLong())
+                    activity.inkView.setPage(blank.copy(layers=listOf(blank.layers.single().copy(elements=strokes.toList()))))
+                    assertEquals((n+32)/32,activity.inkView.committedChunkCountForTesting)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun batchedHistoricalEraserSweepsAreNotSkipped() {
+        for (regular in listOf(false,true)) {
+            ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+                awaitInkSurfaceLayout(scenario)
+                val done=CountDownLatch(1)
+                val erased=AtomicReference<Set<String>>()
+                scenario.onActivity { activity ->
+                    val view=activity.inkView; val blank=blankPage(); view.setPage(blank)
+                    val x=view.width/2f; val y=view.height/2f
+                    val a=view.documentPointForTesting(x-50,y-50)
+                    val b=view.documentPointForTesting(x+50,y-50)
+                    val strokes=listOf(testStrokeAt(a.first,a.second).copy(id="history-a"),testStrokeAt(b.first,b.second).copy(id="history-b"))
+                    view.setPage(blank.copy(layers=listOf(blank.layers.single().copy(elements=strokes))))
+                    view.tool=if(regular) InkTool.REGULAR_ERASER else InkTool.STROKE_ERASER
+                    view.eraserSize=EraserSize(0); view.regularEraserSize=EraserSize(0)
+                    view.onStrokesErased={ ids -> erased.set(ids); view.setPage(blank); done.countDown(); true }
+                    view.onStrokePartsErased={ cuts -> erased.set(cuts.keys); view.setPage(blank); done.countDown(); true }
+                    val start=SystemClock.uptimeMillis()
+                    val down=event(MotionEvent.ACTION_DOWN,true,x-100,y+50,start)
+                    val move=event(MotionEvent.ACTION_MOVE,true,x-50,y-50,start,10)
+                    move.addBatch(start+20,x+50,y-50,0.5f,0.1f,0)
+                    move.addBatch(start+30,x+100,y+50,0.5f,0.1f,0)
+                    val up=event(MotionEvent.ACTION_UP,true,x+100,y+50,start,40)
+                    try { view.dispatchTouchEvent(down); view.dispatchTouchEvent(move); view.dispatchTouchEvent(up) }
+                    finally { down.recycle(); move.recycle(); up.recycle() }
+                }
+                assertTrue(done.await(5,TimeUnit.SECONDS))
+                assertEquals(setOf("history-a","history-b"),erased.get())
+            }
+        }
+    }
+
+    private fun awaitEraserIdle(scenario: ActivityScenario<InkTestActivity>) {
+        val deadline=SystemClock.uptimeMillis()+5000
+        var busy=true
+        while(busy && SystemClock.uptimeMillis()<deadline) {
+            scenario.onActivity { busy=it.inkView.eraserPendingForTesting }
+            if(busy) SystemClock.sleep(5)
+        }
+        assertTrue("Eraser did not settle",!busy)
     }
 
     private fun awaitInkSurfaceLayout(scenario: ActivityScenario<InkTestActivity>) {
@@ -568,11 +967,13 @@ class InkEditorViewDeviceTest {
         elapsedTimeMillis: Long,
         action: Int,
         vararg pointers: TestPointer,
+        flags: Int = 0,
+        deviceId: Int = 0,
     ) {
         val properties = Array(pointers.size) { index ->
             MotionEvent.PointerProperties().apply {
                 id = pointers[index].id
-                toolType = MotionEvent.TOOL_TYPE_FINGER
+                toolType = pointers[index].tool
             }
         }
         val coordinates = Array(pointers.size) { index ->
@@ -581,6 +982,8 @@ class InkEditorViewDeviceTest {
                 y = pointers[index].y
                 pressure = 0.7f
                 size = 0.1f
+                touchMajor = 8f
+                touchMinor = 8f
             }
         }
         val event = MotionEvent.obtain(
@@ -594,10 +997,10 @@ class InkEditorViewDeviceTest {
             0,
             1f,
             1f,
-            0,
+            deviceId,
             0,
             InputDevice.SOURCE_TOUCHSCREEN,
-            0,
+            flags,
         )
         try {
             assertTrue(dispatchTouchEvent(event))
@@ -615,5 +1018,6 @@ class InkEditorViewDeviceTest {
         val id: Int,
         val x: Float,
         val y: Float,
+        val tool: Int = MotionEvent.TOOL_TYPE_FINGER,
     )
 }

@@ -133,6 +133,9 @@ private class FakeRepository(initialState: LibraryState) : DocumentRepository {
         parentFolderId: String?,
     ): LibraryMutationOutcome = LibraryMutationOutcome.Completed
 
+    override suspend fun renameFolder(folderId: String, name: String) = LibraryMutationOutcome.Completed
+    override suspend fun moveFolder(folderId: String, targetFolderId: String?) = LibraryMutationOutcome.Completed
+
     override suspend fun renameDocument(
         documentId: String,
         title: String,

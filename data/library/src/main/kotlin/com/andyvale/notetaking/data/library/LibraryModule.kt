@@ -2,6 +2,7 @@ package com.andyvale.notetaking.data.library
 
 import android.content.Context
 import com.andyvale.notetaking.core.contracts.DocumentRepository
+import com.andyvale.notetaking.core.contracts.EditorPreferencesRepository
 import com.andyvale.notetaking.core.contracts.IdentityGenerator
 import dagger.Binds
 import dagger.Module
@@ -24,6 +25,10 @@ internal annotation class ApplicationScope
 @Module
 @InstallIn(SingletonComponent::class)
 internal abstract class LibraryBindingsModule {
+    @Binds
+    @Singleton
+    abstract fun bindEditorPreferences(implementation: FileEditorPreferencesRepository): EditorPreferencesRepository
+
     @Binds
     @Singleton
     abstract fun bindDocumentRepository(

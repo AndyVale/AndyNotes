@@ -11,20 +11,25 @@ import com.andyvale.notetaking.core.document.InkBrushFamily
 import com.andyvale.notetaking.core.document.StrokeSample
 
 internal fun DocumentElement.InkStroke.toSdkStroke(): Stroke {
-    val inputs = MutableStrokeInputBatch()
-    samples.forEach { sample ->
-        inputs.add(
-            InputToolType.STYLUS,
-            sample.xPoints,
-            sample.yPoints,
-            sample.elapsedTimeMillis,
-            StrokeInput.NO_STROKE_UNIT_LENGTH,
-            sample.pressure ?: StrokeInput.NO_PRESSURE,
-            sample.tiltRadians ?: StrokeInput.NO_TILT,
-            sample.orientationRadians ?: StrokeInput.NO_ORIENTATION,
-        )
+    android.os.Trace.beginSection("Ink.mesh")
+    try {
+        val inputs = MutableStrokeInputBatch()
+        samples.forEach { sample ->
+            inputs.add(
+                InputToolType.STYLUS,
+                sample.xPoints,
+                sample.yPoints,
+                sample.elapsedTimeMillis,
+                StrokeInput.NO_STROKE_UNIT_LENGTH,
+                sample.pressure ?: StrokeInput.NO_PRESSURE,
+                sample.tiltRadians ?: StrokeInput.NO_TILT,
+                sample.orientationRadians ?: StrokeInput.NO_ORIENTATION,
+            )
+        }
+        return Stroke(brush.toSdkBrush(), inputs)
+    } finally {
+        android.os.Trace.endSection()
     }
-    return Stroke(brush.toSdkBrush(), inputs)
 }
 
 internal fun Stroke.toCapturedStroke(): CapturedStroke {

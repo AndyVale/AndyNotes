@@ -22,6 +22,13 @@ sealed interface DocumentCommand {
         val strokeIds: Set<String>,
     ) : DocumentCommand
 
+    /** Replaces cut strokes in place, retaining layer and visual stacking order. */
+    data class EraseStrokeParts(
+        override val commandId: String,
+        val pageId: String,
+        val replacements: Map<String, List<DocumentElement.InkStroke>>,
+    ) : DocumentCommand
+
     data class AddPage(
         override val commandId: String,
         val afterPageId: String,
@@ -37,6 +44,13 @@ sealed interface DocumentCommand {
         override val commandId: String,
         val pageId: String,
         val background: PageBackground,
+    ) : DocumentCommand
+
+    data class ChangePaperSettings(
+        override val commandId: String,
+        val pageId: String,
+        val settings: PaperSettings,
+        val target: PaperSettingsTarget,
     ) : DocumentCommand
 }
 
@@ -71,6 +85,28 @@ fun NoteDocument.applyCommand(
         )
     }
 
+    if (command is DocumentCommand.ChangePaperSettings) {
+        try { command.settings.requireValid() } catch (failure: IllegalArgumentException) {
+            return CommandResult.Rejected(failure.message ?: "Invalid paper settings.")
+        }
+        if (command.target == PaperSettingsTarget.FUTURE_PAGES) {
+            if (newPagePreset == command.settings) return CommandResult.Rejected("Future pages already use these settings.")
+            return CommandResult.Applied(copy(newPagePreset = command.settings, revision = revision + 1,
+                updatedAtEpochMillis = updatedAtEpochMillis).requireValid())
+        }
+        if (command.target == PaperSettingsTarget.CURRENT_PAGE && pages.none { it.id == command.pageId }) {
+            return CommandResult.Rejected("The page no longer exists.")
+        }
+        val settings = command.settings
+        val updated = pages.map { page ->
+            if (command.target == PaperSettingsTarget.ALL_PAGES || page.id == command.pageId)
+                page.copy(widthPoints = settings.widthPoints, heightPoints = settings.heightPoints, background = settings.background)
+            else page
+        }
+        if (updated == pages) return CommandResult.Rejected("The pages already use these settings.")
+        return updatedDocument(updatedAtEpochMillis, updated)
+    }
+
     if (command is DocumentCommand.AddPage) {
         val pageIndex = pages.indexOfFirst { it.id == command.afterPageId }
         if (pageIndex < 0) return CommandResult.Rejected("The current page no longer exists.")
@@ -103,13 +139,47 @@ fun NoteDocument.applyCommand(
         return updatedDocument(updatedAtEpochMillis, updatedPages)
     }
 
+    if (command is DocumentCommand.EraseStrokeParts) {
+        val page = pages.firstOrNull { it.id == command.pageId }
+            ?: return CommandResult.Rejected("The page no longer exists.")
+        val originals = page.layers.flatMap { it.elements }.associateBy { it.id }
+        if (command.replacements.isEmpty() || command.replacements.keys.any { it !in originals }) {
+            return CommandResult.Rejected("The cut strokes no longer exist.")
+        }
+        if (command.replacements.any { (id, pieces) ->
+                val original = originals[id] as? DocumentElement.InkStroke
+                original == null || pieces.any { it.brush != original.brush || it.captureOrder != original.captureOrder }
+            }) return CommandResult.Rejected("Cut pieces must retain their source brush and capture order.")
+        if (updatedAtEpochMillis < createdAtEpochMillis) return CommandResult.Rejected("Invalid edit time.")
+        val existingIds = pages.flatMap { it.layers }.flatMap { it.elements }.mapTo(HashSet()) { it.id }
+        try {
+            command.replacements.values.forEach { pieces -> pieces.forEach { piece ->
+                piece.requireValid()
+                require(existingIds.add(piece.id)) { "Cut pieces require new unique identities." }
+            } }
+        } catch (failure: IllegalArgumentException) {
+            return CommandResult.Rejected(failure.message ?: "Invalid cut stroke.")
+        }
+        val layers = page.layers.map { layer ->
+            layer.copy(elements = layer.elements.flatMap { element ->
+                command.replacements[element.id] ?: listOf(element)
+            })
+        }
+        // Unchanged pages/strokes were validated on entry to the session. Revalidating every
+        // original input sample here would put document-size work back on the UI thread.
+        return CommandResult.Applied(copy(revision = revision + 1, updatedAtEpochMillis = updatedAtEpochMillis,
+            pages = pages.map { if (it.id == page.id) it.copy(layers = layers) else it }))
+    }
+
     val pageId = when (command) {
         is DocumentCommand.AddStroke -> command.pageId
         is DocumentCommand.EraseStrokes -> command.pageId
         is DocumentCommand.AddPage,
         is DocumentCommand.DeletePage,
         is DocumentCommand.ChangePageBackground,
-        is DocumentCommand.RenameDocument -> error("Handled above.")
+        is DocumentCommand.ChangePaperSettings,
+        is DocumentCommand.RenameDocument,
+        is DocumentCommand.EraseStrokeParts -> error("Handled above.")
     }
     val layerId = when (command) {
         is DocumentCommand.AddStroke -> command.layerId
@@ -117,7 +187,9 @@ fun NoteDocument.applyCommand(
         is DocumentCommand.AddPage,
         is DocumentCommand.DeletePage,
         is DocumentCommand.ChangePageBackground,
-        is DocumentCommand.RenameDocument -> error("Handled above.")
+        is DocumentCommand.ChangePaperSettings,
+        is DocumentCommand.RenameDocument,
+        is DocumentCommand.EraseStrokeParts -> error("Handled above.")
     }
     val pageIndex = pages.indexOfFirst { it.id == pageId }
     if (pageIndex < 0) return CommandResult.Rejected("The target page no longer exists.")
@@ -127,10 +199,12 @@ fun NoteDocument.applyCommand(
     val layer = page.layers[layerIndex]
 
     val updatedElements = when (command) {
-        is DocumentCommand.RenameDocument -> error("Handled above.")
+        is DocumentCommand.RenameDocument,
+        is DocumentCommand.EraseStrokeParts -> error("Handled above.")
         is DocumentCommand.AddPage,
         is DocumentCommand.DeletePage,
-        is DocumentCommand.ChangePageBackground -> error("Handled above.")
+        is DocumentCommand.ChangePageBackground,
+        is DocumentCommand.ChangePaperSettings -> error("Handled above.")
         is DocumentCommand.AddStroke -> {
             runCatching { command.stroke.requireValid() }
                 .getOrElse { return CommandResult.Rejected(it.message ?: "Invalid stroke.") }

@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.andyvale.notetaking.core.contracts.CommandSubmission
 import com.andyvale.notetaking.core.contracts.DocumentRepository
+import com.andyvale.notetaking.core.contracts.EditorPreferencesRepository
+import com.andyvale.notetaking.core.contracts.PenColorState
 import com.andyvale.notetaking.core.contracts.DocumentSession
 import com.andyvale.notetaking.core.contracts.IdentityGenerator
 import com.andyvale.notetaking.core.contracts.OpenDocumentOutcome
@@ -14,6 +16,10 @@ import com.andyvale.notetaking.core.document.NoteDocument
 import com.andyvale.notetaking.core.document.NoteLayer
 import com.andyvale.notetaking.core.document.NotePage
 import com.andyvale.notetaking.core.document.PageBackground
+import com.andyvale.notetaking.core.document.PaperSettings
+import com.andyvale.notetaking.core.document.PaperSettingsTarget
+import com.andyvale.notetaking.core.document.paperSettings
+import com.andyvale.notetaking.core.document.resizeWouldHideInk
 import com.andyvale.notetaking.core.document.hasEditableContent
 import com.andyvale.notetaking.engine.ink.CapturedStroke
 import com.andyvale.notetaking.engine.ink.EraserSize
@@ -38,11 +44,18 @@ data class EditorUiState(
     val selectedTool: InkTool = InkTool.PEN,
     val penSize: PenSize = PenSize.DEFAULT,
     val eraserSize: EraserSize = EraserSize.DEFAULT,
+    val regularEraserSize: EraserSize = EraserSize.DEFAULT,
+    val eraserTool: InkTool = InkTool.STROKE_ERASER,
     val currentPageId: String? = null,
     val canUndo: Boolean = false,
     val pendingPageDeletion: PageDeletionConfirmation? = null,
     val message: String? = null,
+    val penColors: PenColorState = PenColorState(),
+    val pendingPaperChange: PaperChangeConfirmation? = null,
 )
+
+data class PaperChangeConfirmation(val pageId: String, val settings: PaperSettings,
+    val target: PaperSettingsTarget, val revision: Long)
 
 data class PageDeletionConfirmation(
     val pageId: String,
@@ -54,12 +67,16 @@ class EditorViewModel @AssistedInject constructor(
     @Assisted private val documentId: String,
     private val repository: DocumentRepository,
     private val identityGenerator: IdentityGenerator,
+    private val preferences: EditorPreferencesRepository,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = mutableUiState.asStateFlow()
     private var session: DocumentSession? = null
 
     init {
+        viewModelScope.launch {
+            preferences.penColors.collect { colors -> mutableUiState.update { it.copy(penColors = colors) } }
+        }
         viewModelScope.launch {
             when (val outcome = repository.openDocument(documentId)) {
                 is OpenDocumentOutcome.Failed -> mutableUiState.update {
@@ -89,9 +106,22 @@ class EditorViewModel @AssistedInject constructor(
         }
     }
 
-    fun selectTool(tool: InkTool) {
-        mutableUiState.update { it.copy(selectedTool = tool, message = null) }
+    fun renameDocument(title: String) {
+        val currentSession = session ?: return rejectUnit("The note is not ready yet.")
+        submit(currentSession, DocumentCommand.RenameDocument(identityGenerator.nextIdentity(), title))
     }
+
+    fun selectTool(tool: InkTool) {
+        mutableUiState.update { it.copy(selectedTool = tool, eraserTool = if (tool == InkTool.PEN) it.eraserTool else tool, message = null) }
+    }
+
+    fun selectPenColor(argb: Int) {
+        preferences.selectPenColor(argb)
+        selectTool(InkTool.PEN)
+    }
+
+    fun toggleFavoriteColor(argb: Int) = preferences.toggleFavoriteColor(argb)
+    fun retryColorPreferences() = preferences.retrySave()
 
     fun selectPenSize(size: PenSize) {
         mutableUiState.update {
@@ -102,9 +132,24 @@ class EditorViewModel @AssistedInject constructor(
 
     fun selectEraserSize(size: EraserSize) {
         mutableUiState.update {
-            if (it.eraserSize == size && it.selectedTool == InkTool.STROKE_ERASER) return@update it
-            it.copy(selectedTool = InkTool.STROKE_ERASER, eraserSize = size, message = null)
+            if (it.eraserTool == InkTool.REGULAR_ERASER) {
+                it.copy(selectedTool = it.eraserTool, regularEraserSize = size, message = null)
+            } else {
+                it.copy(selectedTool = it.eraserTool, eraserSize = size, message = null)
+            }
         }
+    }
+
+    fun eraseStrokeParts(replacements: Map<String, List<DocumentElement.InkStroke>>): Boolean {
+        val currentSession = session ?: return reject("The note is not ready yet.")
+        val page = currentPage() ?: return reject("The note has no page.")
+        return submit(currentSession, DocumentCommand.EraseStrokeParts(
+            commandId = identityGenerator.nextIdentity(),
+            pageId = page.id,
+            replacements = replacements.mapValues { (_, pieces) ->
+                pieces.map { it.copy(id = identityGenerator.nextIdentity()) }
+            },
+        ))
     }
 
     fun addStroke(capturedStroke: CapturedStroke): Boolean {
@@ -161,11 +206,12 @@ class EditorViewModel @AssistedInject constructor(
     fun addPage() {
         val currentSession = session ?: return rejectUnit("The note is not ready yet.")
         val page = currentPage() ?: return rejectUnit("The note has no page.")
+        val paper = currentSession.state.value.document.newPagePreset ?: page.paperSettings()
         val newPage = NotePage(
             id = identityGenerator.nextIdentity(),
-            widthPoints = page.widthPoints,
-            heightPoints = page.heightPoints,
-            background = page.background,
+            widthPoints = paper.widthPoints,
+            heightPoints = paper.heightPoints,
+            background = paper.background,
             layers = listOf(
                 NoteLayer(
                     id = identityGenerator.nextIdentity(),
@@ -233,6 +279,45 @@ class EditorViewModel @AssistedInject constructor(
         )
     }
 
+    fun requestPaperSettings(settings: PaperSettings, target: PaperSettingsTarget) {
+        val page = currentPage() ?: return rejectUnit("The page no longer exists.")
+        stagePaperChange(page.id, settings, target)
+    }
+
+    private fun stagePaperChange(pageId: String, settings: PaperSettings, target: PaperSettingsTarget) {
+        try { settings.requireValid() } catch (_: IllegalArgumentException) {
+            return rejectUnit("Enter valid page dimensions.")
+        }
+        val document = session?.state?.value?.document ?: return rejectUnit("The note is not ready yet.")
+        val affected = when (target) {
+            PaperSettingsTarget.CURRENT_PAGE -> document.pages.filter { it.id == pageId }
+            PaperSettingsTarget.FUTURE_PAGES -> emptyList()
+            PaperSettingsTarget.ALL_PAGES -> document.pages
+        }
+        if (affected.any { it.resizeWouldHideInk(settings) }) {
+            mutableUiState.update { it.copy(pendingPaperChange = PaperChangeConfirmation(pageId, settings, target, document.revision)) }
+        } else applyPaperSettings(pageId, settings, target)
+    }
+
+    fun confirmPaperResize() {
+        val pending = mutableUiState.value.pendingPaperChange ?: return
+        mutableUiState.update { it.copy(pendingPaperChange = null) }
+        if (session?.state?.value?.document?.revision != pending.revision) {
+            stagePaperChange(pending.pageId, pending.settings, pending.target)
+        } else applyPaperSettings(pending.pageId, pending.settings, pending.target)
+    }
+
+    fun dismissPaperResize() { mutableUiState.update { it.copy(pendingPaperChange = null) } }
+
+    private fun applyPaperSettings(pageId: String, settings: PaperSettings, target: PaperSettingsTarget) {
+        val currentSession = session ?: return
+        val document = currentSession.state.value.document
+        if (target == PaperSettingsTarget.FUTURE_PAGES && document.newPagePreset == settings) return
+        if (target == PaperSettingsTarget.CURRENT_PAGE && document.pages.any { it.id == pageId && it.paperSettings() == settings }) return
+        if (target == PaperSettingsTarget.ALL_PAGES && document.pages.all { it.paperSettings() == settings }) return
+        submit(currentSession, DocumentCommand.ChangePaperSettings(identityGenerator.nextIdentity(), pageId, settings, target))
+    }
+
     fun undo() {
         val currentSession = session ?: return rejectUnit("The note is not ready yet.")
         val before = currentSession.state.value.document
@@ -246,6 +331,7 @@ class EditorViewModel @AssistedInject constructor(
                     it.copy(
                         currentPageId = restoredPageId ?: it.currentPageId,
                         pendingPageDeletion = null,
+                        pendingPaperChange = null,
                         message = null,
                     )
                 }

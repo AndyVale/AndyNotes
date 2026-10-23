@@ -1,1 +1,243 @@
 # NoteTaking
+
+An Android handwriting notebook for study notes, PDF annotation, and portable
+Xournal++ projects.
+
+**Status: basic editing and private library organization implemented.** The app
+creates private A4 notes, records pressure-aware stylus strokes, supports whole-
+stroke and regular partial erasing, saves durable local revisions, renames notes,
+and organizes them in nested folders. It also provides page controls, paper
+backgrounds, and session undo. Import and export remain unimplemented. Unless
+explicitly identified as implemented, the product features below remain
+requirements. Design baseline: 20 October 2026; latest eraser verification:
+23 October 2026.
+
+## Implemented now
+
+- A single-activity Compose app with Navigation 3, screen ViewModels, Hilt, and
+  edge-to-edge system-bar handling. “NoteTaking” is a provisional display/project
+  name; the application ID is `com.andyvale.notetaking`.
+- Real `core:document`, `core:contracts`, `data:library`, `engine:ink`,
+  `feature:library`, and `feature:editor` modules, added only for responsibilities
+  implemented in this milestone.
+- A private library that creates and reopens blank portrait A4 notes. Each note
+  starts with one blank page and one editable ordered layer.
+- An adaptive library icon grid with empty/filled folder icons, note icons, and
+  bin controls. Tap item titles or the open folder/note title to rename. Long-press
+  icons to drag notes or folder subtrees into folders or onto the `..` parent entry.
+  Compact creation icons with green plus badges sit at the upper right; a root-only
+  information icon beside Notes opens About.
+- Durable note-title changes plus nested folder creation, navigation, note moves,
+  and recursive folder deletion. Deleting a non-empty folder requires a clear
+  confirmation showing how many notes and subfolders will be removed.
+- A pressure-aware pen backed by stable AndroidX Ink 1.0.0. Finger contact
+  does not create ink. Stroke eraser removes complete strokes; regular eraser
+  cuts only the intersected portions. The eraser menu selects Stroke or Regular,
+  with an independent size remembered for each mode in the editor session.
+  Both use indexed background geometry and cached drawing for crowded pages;
+  see [eraser performance evidence](docs/eraser-performance.md).
+  Completed eraser gestures can be undone. A two-finger double-tap on the canvas
+  performs one session undo, including page edits; the Undo button remains available.
+- A compact wrapping editor toolbar with sheet add/delete icons, arrow page
+  navigation, and tool settings hidden in anchored menus. Pen colors include
+  custom colors, up to 12 stable pinned favorites, and four recent choices remembered
+  across notes/restarts. Pen/eraser icon buttons retain fixed positions across modes.
+  The centered paper dialog provides standard/custom dimensions, orientation, and
+  This page/Future pages/All pages targets, with a persistent per-note preset and
+  a warning before shrinking would hide handwriting.
+  See [editor toolbar](docs/editor-toolbar.md).
+- A shared contact filter for undo, pinch zoom, and pan. Contacts suppressed during
+  pen use remain excluded until they lift, allowing fresh gesture fingers after
+  the pen lifts. Per-pointer cancellation preserves unrelated pen input and rolls
+  back affected viewport gestures. Optional debug calibration supplies a measured
+  device-specific size filter; real palm acceptance remains pending. See
+  [palm calibration](docs/testing.md#palm-rejection-and-calibration).
+- Pen and eraser size sliders favor small sizes with progressively increasing
+  increments. Position 40 matches the former pen position 10 and eraser position
+  15; endpoints remain 0.5–10 pt pen width and 2–40 pt eraser radius.
+- Ordered background saving of app-owned, versioned JSON snapshots. A saved label
+  appears only after the revision is written, synced, published, and read back.
+  The newest three revisions are retained for basic recovery.
+- Pure model/geometry tests, repository failure/recovery tests, Robolectric Compose
+  behavior tests, Hilt instrumented app tests, real private-file tests, synthetic
+  stylus/finger tests, and JaCoCo reporting.
+- A pinned, checksummed Gradle Wrapper and centralized dependency versions.
+
+The current save format is an initial private format, not an export format. It
+writes immutable full-document snapshots after completed edits; log compaction,
+assets, migrations from older schemas, and measured save latency remain later
+reliability work.
+
+## What the app is for
+
+The primary workflow is taking handwritten course notes on a tablet, annotating
+lecture PDFs, adding images, and exporting editable documents that can be opened
+in Xournal++. Notes should remain usable without an account or a network
+connection. Writing responsiveness, reliable saving, and document portability
+take priority over the number of tools.
+
+The first reference device is the **TCL NXTPAPER 11 Plus with its pen**. Other
+Android devices are a future expansion of the test matrix. Published device
+specifications are not a substitute for testing the installed firmware and pen.
+
+## First usable version
+
+The initial UI will be simple and functional, with the controls needed to use the
+features. Panel and widget placement, visual polish, and more elaborate layouts
+will be designed later. Fancy styling, decorative animations, and complex UI are
+not required at this stage.
+
+| Area | Intended behavior |
+| --- | --- |
+| Library | Create, rename, move, and organize courses, nested folders, and documents. |
+| Handwriting | Stylus-only writing by default, intentional finger navigation, palm rejection, and undo/redo. |
+| Tools | Fixed-width and pressure-sensitive pen presets, highlighter, whole-stroke and partial-stroke erasers, rectangular and lasso selection. |
+| Selection | Move, resize, copy, and delete selected supported objects. |
+| Pages | A4 for new notes; multiple finite pages; each press of `+` adds one page. Preserve imported page sizes. |
+| Paper | Blank, ruled, square-grid, and dotted backgrounds. |
+| PDFs | Import a managed copy, annotate above it, and export a document to PDF. |
+| Images | Import and place images within notes. |
+| Xournal++ | Import and export editable `.xopp` projects, with tested support and explicit compatibility limits. |
+| Saving | Automatic local saving, recoverable revisions, and clear feedback if saving fails. |
+| Portability | Export selected documents, a course/folder, or the whole library as complete editable projects; import them again. |
+
+Every page created in the app starts with one editable layer of its own. The first
+page and pages added with `+` follow the same layer rules; the first page has no
+special treatment.
+
+The initial compatibility reference is **Xournal++ 1.3.8**. This is a fixed test
+baseline, not a promise to support every feature or every future release.
+Handwriting, PDF backgrounds, and images are the priority. Imported layer
+structure must be preserved, but layer-management controls are deferred. LaTeX
+authoring and a general rich-text editor are not first-version requirements.
+Unsupported imported content must never be silently discarded.
+
+## How files will work
+
+Working documents live in Android's private app storage. Import copies selected
+files into that library; it does not keep editing an arbitrary external file.
+The app does not request unrestricted access to device storage.
+
+Each document owns references to managed background PDFs and other assets. Moving
+or deleting the original downloaded PDF must not break the imported note. Replacing
+a background is an explicit operation because page changes can misalign existing
+annotations.
+
+An editable course export contains the notes and all dependencies needed to open
+them. For example, the following is a conceptual export layout, not a finalized
+file-format schema:
+
+```text
+Mathematics/
+  Lecture 01/
+    Lecture 01.xopp
+    background.pdf
+  Lecture 02/
+    Lecture 02.xopp
+```
+
+The exporter must produce attachment names and relative references that the target
+Xournal++ version understands. A ZIP may carry this hierarchy, but it is not an
+`.xopp` file. Extra app metadata can accompany a complete project without being
+required for Xournal++ to open supported notes.
+
+An editable project export and a PDF export serve different purposes. The former
+preserves supported editing information; the latter is for viewing, printing, and
+sharing. PDF export must not replace the source PDF background. Automatically
+synchronizing desktop and tablet edits is outside the initial scope.
+
+**Autosave is not a backup.** Uninstalling the app or clearing its data removes
+the private working library. A complete export and a tested restore path are
+therefore part of the initial reliability requirements.
+
+## Later features
+
+- **Handwriting search is the main recognition goal.** Search should eventually
+  cover handwritten notes, existing PDF text, scanned pages, and photographs.
+- Mathematical formula recognition and formula search are planned. Searching for
+  algebraically equivalent expressions is a separate, uncommitted capability.
+- Recognition results belong in a separate, rebuildable index. They do not replace
+  handwriting or require proprietary changes to `.xopp`. Xournal++ does not
+  automatically gain the app's search functionality.
+- Selected folders can become encrypted vaults unlocked with the device credential
+  or supported strong biometrics. They lock when the device locks or the app goes
+  into the background. Protected content must be unlocked before export; ordinary
+  `.xopp` and PDF exports are decrypted copies.
+- Export a course/folder as one combined PDF or as separate PDFs in one operation.
+- Audio attachments may be added later. The asset architecture must accommodate
+  them, but recording and playback are not first-version commitments.
+
+The first version must retain useful source data for later recognition, but does
+not need a recognition engine, mathematical conversion UI, or encryption feature.
+
+## Design and contribution guide
+
+| Document | Purpose |
+| --- | --- |
+| [AGENTS.md](AGENTS.md) | Architecture, planned Android module structure, coding standards, skill requirements, and commit rules. |
+| [Storage and formats](docs/storage-and-formats.md) | Ownership, autosave, recovery, `.xopp`, complete-project import/export, and PDF fidelity. |
+| [Library navigation](docs/library-navigation.md) | Icon layout, title renaming, parent entries, and drag-and-drop moves. |
+| [Ink integration](docs/ink.md) | Input handling, Ink API boundaries, coordinate systems, tool semantics, and device validation. |
+| [Editor toolbar](docs/editor-toolbar.md) | Compact controls, tool menus, color favorites/history, and paper formats with page-specific apply targets. |
+| [Security and encrypted folders](docs/security.md) | Import boundaries, permissions, future vaults, locking, and decrypted export. |
+| [Recognition and search](docs/recognition-and-search.md) | Future text/formula recognition, indexing, source preservation, and privacy. |
+| [Testing](docs/testing.md) | Automated checks, compatibility fixtures, failure tests, and physical-device acceptance. |
+| [Decisions and implementation gates](docs/decisions.md) | Agreed decisions, engineering defaults, unresolved validation, and delivery stages. |
+
+**Human contributors and coding agents must consult the applicable Android skills
+in [.agents/skills](.agents/skills), including their referenced guidance.**
+[AGENTS.md](AGENTS.md) maps tasks to skills. Use the skills relevant to the change;
+do not apply unrelated migrations or upgrade dependencies merely because a skill
+mentions a newer API.
+
+## Build and run
+
+Open the repository root in Android Studio, use a JDK 17 or newer Gradle runtime,
+let Gradle sync, select the `app` configuration, and run on Android 13 (API 33) or
+newer. Android Studio's bundled JBR 25 was used for the verified setup. From a
+terminal with `JAVA_HOME` pointing to a compatible JDK:
+
+```sh
+./gradlew test testDebugUnitTest
+./gradlew lintDebug
+./gradlew assembleDebug
+./gradlew jacocoDebugTestReport
+./gradlew connectedDebugAndroidTest  # requires a connected device or emulator
+```
+
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Local
+test, lint, and coverage reports are under `app/build/reports/`.
+
+### Verified bootstrap toolchain
+
+| Component | Pinned/verified value |
+| --- | --- |
+| Android Studio | 2026.2.1 (Rabbit 1) |
+| Gradle / Android Gradle Plugin | 9.6.0 / 9.4.1 |
+| Build JDK / bytecode target | Android Studio JBR 25 / Java 17 |
+| Kotlin / Compose BOM | 2.4.21 / 2026.09.00 |
+| Navigation 3 / Navigation Event / Hilt | 1.2.0 / 1.2.0 / 2.60.1 |
+| Android SDK | compile/target 37, minimum 33, Build Tools 36.0.0 |
+| AndroidX Ink / motion prediction | 1.0.0 stable / 1.0.0 stable |
+
+On 21 October 2026, Gradle configuration, all local tests, lint, debug assembly,
+Android Studio Gradle sync, and the library/editor Compose previews passed. The
+complete instrumented suite passed on both the API 37 emulator and the connected
+TCL 9469X running Android 16, including app create/back/reopen, real private-file
+persistence, and synthetic finger/stylus/eraser input. The debug app was also
+launched and visually inspected on the emulator. Manual acceptance covered nested
+folder creation and navigation, title editing, moving a note between folders,
+system Back, the count-based non-empty deletion warning, recursive deletion, and
+durability after a cold relaunch. A real finger swipe left the editor page blank.
+Manual writing, pressure, side-button behavior, palm rejection, and latency with
+the physical TCL pen remain unverified and are not implied by the synthetic
+device tests.
+
+## Research references
+
+- [Xournal++ project and file format](https://github.com/xournalpp/xournalpp)
+- [Xournal++ 1.3.8 reference release](https://github.com/xournalpp/xournalpp/releases/tag/v1.3.8)
+- [Xournal++ PDF attachment behavior](https://xournalpp.github.io/guide/pdfs/)
+- [Android architecture recommendations](https://developer.android.com/topic/architecture/recommendations)
+- [Android private app storage](https://developer.android.com/training/data-storage/app-specific)
+- [TCL NXTPAPER 11 Plus](https://www.tcl.com/global/en/tablets/tcl-nxtpaper-11-plus)

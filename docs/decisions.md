@@ -1,0 +1,213 @@
+# Decisions and implementation gates
+
+Baseline: 20 October 2026. The foundation decisions below were resolved on
+21 October 2026. Other entries remain requirements and implementation gates, not
+claims that their capabilities exist.
+
+Before implementation, read [AGENTS.md](../AGENTS.md) and use its mandatory
+[Android skill routing](../AGENTS.md#mandatory-skill-routing). For project setup,
+use the [Android CLI skill](../.agents/skills/devtools/android-cli/SKILL.md).
+
+## Agreed product decisions
+
+| Decision | Consequence |
+| --- | --- |
+| Personal tablet/study workflow first | TCL NXTPAPER 11 Plus and its pen are the first hardware acceptance target. |
+| Simple functional UI first | Panel/widget placement and visual design are deferred; use basic controls to expose features without elaborate layouts or decorative polish. |
+| High-fidelity Xournal++ exchange | Handwriting, PDF backgrounds, and images lead the compatibility work. |
+| Preserve layers, defer layer UI | Keep ordered layers in the model; do not flatten imported notes. |
+| LaTeX authoring deferred | Future formula recognition does not require an initial LaTeX editor. |
+| Private working library | Explicit import/export replaces the earlier proposal to edit public folders directly. |
+| Confirm destructive folder deletion | Empty folders may be removed directly. A folder containing notes or subfolders requires a clear recursive-deletion confirmation with counts before anything is removed. |
+| Complete editable exports | Selected documents, courses/folders, and the whole library travel with their dependencies. |
+| Finite pages, A4 initially | One explicit `+` action adds one page; no automatic infinite-page creation. |
+| Uniform layer behavior | First and subsequent pages use the same model; every app-created page starts with one editable layer of its own. |
+| Pen-only writing by default | Finger navigation and palm rejection need a separate input policy. |
+| Transparent autosave | Normal saving is quiet; pending or failed durability must be visible. |
+| Recognition is later and search comes first | Retain source data now; text/math conversion is secondary. |
+| Search includes handwriting, PDF text, scans/photos, and later formulas | Separate recognition providers feed one search experience. |
+| Selected encrypted folders are later | Device credential/supported strong biometrics unlock device-bound vaults; future destructive deletion must re-authenticate with the configured vault credential, including password/PIN where that reviewed vault type uses one. |
+| Lock on device lock or app background | Recognition, previews, repository access, and export obey the lock state. |
+| Unlock before protected export | Ordinary exported files are decrypted; no portable encrypted backup is promised. |
+| Bulk PDF export is later | Initial complete editable exports do not imply initial combined-course PDF generation. |
+| Meaningful conventional commits | Each change is coherent, tested as appropriate, and reviewable/reversible where data compatibility permits. |
+
+## Initial engineering defaults
+
+These choices make the implementation direction concrete. They are defaults, not
+claims that the user selected specific libraries or every UI detail.
+
+- Native Kotlin/Compose, Navigation 3, coroutines/Flow, ViewModels, and Hilt.
+- Xournal++ **1.3.8** is the initial fixed interoperability test baseline.
+- New blank documents start with one portrait A4 page and one editable layer.
+  The first page follows the same layer rules as every subsequent page. The page
+  model permits mixed sizes. Other creation presets can be added later.
+- `+` inserts one page after the current page. For paper pages, inherit paper
+  size/background; after a PDF page, add the document's blank-paper preset rather
+  than silently duplicating the PDF page. Importing/appending PDF pages is explicit.
+- Finger input navigates rather than writes. The exact arbitration while the pen
+  is active is validated on the reference device before being frozen.
+- Fixed-width pen, pressure-sensitive pen, highlighter, whole/partial stroke
+  erasers, rectangle/lasso selection, move/resize/copy/delete are the initial tool
+  targets. Compatibility and performance prototypes determine implementation order.
+- Project transport uses a directory tree, optionally packaged as ZIP. Native
+  private persistence may use a different versioned representation plus recovery
+  records. App-specific metadata stays outside standard `.xopp` semantics.
+- Use local recognition where practical; no remote processing is authorized as
+  an implicit fallback. Recognition and formula matching need their own evaluation.
+
+## Decisions that require evidence before implementation
+
+| Gate | Evidence needed |
+| --- | --- |
+| Android build baseline | Installed device OS/API, stable compatible Kotlin/AGP/Compose/Ink/Nav3/Hilt versions, actual minimum SDK, and final application ID. Do not infer installed firmware from a product page. |
+| Ink integration | Input events and pressure/button behavior on the TCL pen; accurate transforms; completed-stroke handoff; exportable brush representation. |
+| PDF backend | Rendering and export fidelity, CropBox/rotation handling, selectable text, supported Android versions, maintenance, license, and isolation strategy. |
+| Persistence encoding | Versioned format, ordering/atomicity protocol, bounded save backlog, measured unsaved-input window, and failure-injection results. |
+| Compatibility claim | A feature matrix with desktop-generated fixtures and successful reopen/edit in Xournal++ 1.3.8. |
+| Recognition | Language priorities, representative handwriting/scans/formulas, accuracy and latency budgets, model footprint, license, and temporary-data handling. |
+| Vault implementation | Exact crypto construction/library, key/session lifecycle, backup exclusions, PDF processing without persistent plaintext leakage, and safe interrupted export. |
+
+These are implementation gates, not permission prompts for routine work. Research
+and prototypes should resolve discoverable facts. Ask the user only for missing
+product preferences or information that cannot be discovered safely.
+
+### Foundation resolution — 21 October 2026
+
+- Application ID: `com.andyvale.notetaking`. The “NoteTaking” display/project
+  name is provisional and can change independently of the application ID.
+- Minimum SDK: API 33. Compile and target SDK: API 37. The reference TCL tablet
+  is reported by the user to run Android 16; its exact firmware build and pen
+  behavior still require physical-device recording during the Ink prototype.
+- Stable build line: Android Studio 2026.2.1, Gradle 9.6.0, Android Gradle Plugin
+  9.4.1, Kotlin 2.4.21, Compose BOM 2026.09.00, Navigation 3 1.2.0, and Hilt
+  2.60.1. Java 17 is the compilation target; Android Studio's JBR 25 was the
+  verified Gradle runtime.
+- AndroidX Ink 1.0.0 was selected as the stable research baseline and was
+  deliberately excluded from the foundation milestone. It is now integrated in
+  the separate basic-writing prototype described below.
+- The Gradle 9.6.0 binary distribution is pinned to its published SHA-256
+  checksum. Dependency versions are centralized in `gradle/libs.versions.toml`.
+
+This resolves the Android build-baseline gate. It does not resolve the physical
+Ink, persistence, PDF, Xournal++, recognition, or vault gates.
+
+### Basic writing prototype — 21 October 2026
+
+- Stable AndroidX Ink 1.0.0 and Motion Prediction 1.0.0 are now used behind the
+  `engine:ink` adapter. Completed strokes are converted to app-owned physical
+  document coordinates; AndroidX meshes are not persisted.
+- Synthetic finger/stylus/eraser tests passed on the connected TCL 9469X running
+  Android 16 and an API 37 emulator. These tests caught and fixed a stroke/world
+  transform error, but do not resolve the physical Ink gate: the real TCL pen,
+  pressure range, side button, simultaneous palm contact, and latency still need
+  manual recording.
+- A version-1 private snapshot store, ordered session writer, visible/durable
+  revision state, failure stop, retry, and three-revision retention are implemented.
+  The persistence gate remains open pending the recovery-log/asset protocol,
+  process and storage-failure stages, migration fixtures, and measured backlog and
+  unsaved-input windows on the reference tablet.
+
+### Palm-aware gesture arbitration — 23 October 2026
+
+- Undo, pan, and zoom use a single eligible-contact stream. Active pen/eraser input
+  takes priority; contacts suppressed during writing remain excluded until lift.
+  Fresh fingers may start gestures after the pen lifts. Hover alone does not block
+  gestures. Input device identity accompanies pointer identity for pen ownership.
+- Per-pointer rejection only invalidates gestures that included that pointer;
+  affected viewport changes roll back independently of document undo. Global
+  cancellation is always respected, including system interception.
+- The user chose calibrated automatic filtering over an explicit gesture mode.
+  Device-specific profiles are optional; ambiguous measured contacts are excluded.
+  Five contacts per class and a 20% size separation are initial engineering
+  safeguards, not established accuracy targets. Debug calibration is on a blank
+  surface and creates no document edits or format changes.
+- The connected TCL reports its framework palm rejector disabled and no physical
+  resolution for contact sizes. No device configuration was changed. Real palm
+  calibration/acceptance remains an implementation gate; synthetic event tests
+  cannot resolve it. Missing or overlapping measurements must not become a guessed
+  profile. See [the test procedure](testing.md#palm-rejection-and-calibration).
+
+### Compact editor and paper settings — 23 October 2026
+
+- The agreed compact toolbar uses fixed Pen/Eraser icons, hides settings in
+  anchored menus, moves page actions alongside tools, and wraps on narrow windows.
+  Pen contact dismisses a tool menu and writes immediately with that same contact.
+  Pinned colors keep insertion order, independently of the four recent colors, with up to 12 pinnable favorites.
+  Color preferences are app-wide and persistent; size preferences remain session-only.
+- The full centered paper dialog now includes dimensions, orientation, and
+  This page/Future pages/All pages targets. The user explicitly requested completing
+  these controls before moving on to library multi-selection.
+- Implemented paper behavior: new-page presets persist per note; resizing keeps original ink
+  size/position and warns before leaving content outside the page. Confirmation
+  retains that content. All pages affects existing pages without changing the
+  separate new-page preset. See [editor toolbar](editor-toolbar.md).
+
+### Library organization — 21 October 2026
+
+- Note titles are document revisions and use the same ordered durable-save path as
+  handwriting. Folder membership is separate library metadata, so moving a note
+  does not rewrite its ink or stable identity.
+- Nested folders, moves between any folder and the library root, and recursive
+  folder deletion are implemented. Non-empty deletion requires an explicit dialog
+  that reports contained notes and subfolders. A durable tombstone is recorded
+  before note files are removed so interrupted cleanup cannot resurrect them.
+- Encryption remains unimplemented. When vaults are added, deleting a protected
+  note or folder must require the configured password/PIN or other approved vault
+  authentication before the destructive confirmation can proceed.
+
+### Library UI and navigation — 23 October 2026
+
+The user requested an icon-based homepage, title-click renaming, and drag-and-drop
+moves for both notes and folders. This replaces the initial card/action-button
+layout. A synthetic `..` entry replaces Up in subfolders and doubles as a parent
+move destination; it is absent at root. Folder subtrees move by changing the root
+folder's parent in the durable library index, with cycle checks. See
+[library navigation](library-navigation.md) for the UI and validation contract.
+Other visual design work remains deferred.
+
+## Delivery stages
+
+1. **Foundation:** bootstrap a minimal build and test harness, establish pure
+   document models and dependency boundaries, record verified commands.
+2. **Risk prototypes:** validate Ink on the tablet, save/recovery behavior, and
+   `.xopp`/PDF round trips before building the full library UI.
+3. **First usable app:** private library, handwriting/tools, pages/backgrounds,
+   image/PDF import, autosave, single-document PDF export, complete-project
+   export/restore. Meet the acceptance checks in [testing.md](testing.md).
+4. **Search:** implement derived indexing with evaluated text/image providers,
+   then formula recognition/matching as validated. Preserve original documents.
+5. **Vaults and bulk outputs:** add encrypted folders and bulk PDF operations as
+   independently testable features. Search/vault ordering may change, but neither
+   may require rewriting the editor or weaken the security contract.
+
+## Change control
+
+Record a material architectural change here with its reason, alternatives,
+compatibility impact, and validation. For substantial choices, add a focused
+decision record under `docs/` and link it here. Update the owning guide and the
+README when user-visible scope changes; do not let contradictory policies persist.
+
+No source code was reused from Xournal++ or a third-party recognition engine as
+part of this design. Licensing and project distribution policy remain to be
+settled before adopting such code or selecting a licensed backend.
+
+### Library multi-selection — agreed next feature
+
+The user chose hold-and-release selection, retaining hold-and-drag moves outside
+selection mode. Once selecting, a swipe selects a contiguous range in visible
+folder order; tapping an already selected item deselects it. Selection is limited
+to the current folder and clears on leaving it. Multi-item deletion remains
+unimplemented. This feature takes priority over further editor polish.
+
+### Indexed erasing — 23 October 2026 review milestone
+
+The agreed responsiveness fix uses a derived 32-segment spatial index, original-
+segment cut unions, one ordered background worker, and cached hardware drawing.
+Profiling showed synchronous geometry and separate full-page drawing as the
+major costs; fragment meshing was not the dominant baseline cost in the measured
+fixture. The index is warmed during page publication. The implementation retains
+stable Ink 1.0.0, current capsule semantics, one command/undo entry per gesture,
+and the current snapshot schema. See [measured evidence](eraser-performance.md).
+Paper preview tiles, long-press settings, and stable landscape renaming remain the
+next planned milestone, not implemented by this performance change.

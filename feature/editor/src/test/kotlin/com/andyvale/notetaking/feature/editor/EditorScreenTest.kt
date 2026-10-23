@@ -1,21 +1,40 @@
 package com.andyvale.notetaking.feature.editor
 
 import android.app.Application
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
+import com.andyvale.notetaking.core.contracts.PenColorPreferences
+import com.andyvale.notetaking.core.contracts.PenColorState
 import com.andyvale.notetaking.core.contracts.SaveStatus
 import com.andyvale.notetaking.core.document.DocumentFactory
 import com.andyvale.notetaking.engine.ink.EraserSize
 import com.andyvale.notetaking.engine.ink.InkTool
 import com.andyvale.notetaking.engine.ink.PenSize
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +46,125 @@ import org.robolectric.annotation.Config
 class EditorScreenTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun fullFavoriteQueueDisablesAddingButAllowsUnpinning() {
+        val pinned = (1..12).map { it or 0xFF000000.toInt() }
+        val state = mutableStateOf(PenColorState(colors = PenColorPreferences(
+            selectedArgb = 0xFFABCDEF.toInt(), favorites = pinned)))
+        composeRule.setContent {
+            MaterialTheme {
+                androidx.compose.foundation.layout.Column { PenColorMenu(state.value,
+                    onSelect = { state.value = state.value.copy(colors = state.value.colors.select(it)) },
+                    onToggleFavorite = { state.value = state.value.copy(colors = state.value.colors.toggleFavorite(it)) },
+                    onRetry = {}) }
+            }
+        }
+        composeRule.onNodeWithTag("toggle_favorite_color").assertIsNotEnabled()
+        composeRule.onNodeWithTag("color_000001").performClick()
+        composeRule.onNodeWithTag("toggle_favorite_color").assertIsEnabled().performClick()
+        assertEquals(pinned.drop(1), state.value.colors.favorites)
+        composeRule.onNodeWithTag("toggle_favorite_color").assertIsEnabled().performClick()
+        assertEquals(pinned.drop(1) + pinned.first(), state.value.colors.favorites)
+    }
+
+    @Test
+    fun narrowToolbarWithLargeTextWrapsAndKeepsPageActionsReachable() {
+        composeRule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1.5f)) {
+                MaterialTheme {
+                    Box(Modifier.width(360.dp).testTag("toolbar_test_frame")) {
+                        CompactEditorToolbar(EditorUiState(isLoading = false,
+                            document = DocumentFactory.blankA4("doc", "page", "layer", 0)),
+                            pageIndex = 0, openTool = null, onOpenTool = {}, onBack = {}, onRename = {},
+                            onSelectTool = {}, onSelectPenSize = {}, onSelectEraserSize = {},
+                            onSelectPenColor = {}, onToggleFavoriteColor = {}, onRetryColors = {},
+                            onPreviousPage = {}, onNextPage = {}, onAddPage = {}, onDeletePage = {},
+                            onPaper = {}, onUndo = {})
+                    }
+                }
+            }
+        }
+        val frame = composeRule.onNodeWithTag("toolbar_test_frame").fetchSemanticsNode().boundsInRoot
+        for (tag in listOf("pen_tool", "eraser_tool", "undo", "previous_page", "next_page", "add_page", "paper_settings", "delete_page")) {
+            composeRule.onNodeWithTag(tag).assertIsDisplayed()
+            val bounds = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            assertTrue("$tag extends outside the narrow toolbar", bounds.left >= frame.left && bounds.right <= frame.right)
+        }
+        assertTrue(composeRule.onNodeWithTag("paper_settings").fetchSemanticsNode().boundsInRoot.top >
+            composeRule.onNodeWithTag("pen_tool").fetchSemanticsNode().boundsInRoot.top)
+    }
+
+    @Test
+    fun colorMenuPinsFavoritesValidatesCustomAndDismissesOnCanvasContact() {
+        val state = mutableStateOf(EditorUiState(isLoading = false,
+            document = DocumentFactory.blankA4("doc", "page", "layer", 0)))
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(state.value, onBack = {}, onSelectTool = {}, onSelectPenSize = {},
+                    onSelectEraserSize = {}, onStrokeCompleted = { false }, onStrokesErased = { false },
+                    onPreviousPage = {}, onNextPage = {}, onAddPage = {}, onDeletePage = {},
+                    onConfirmPageDeletion = {}, onDismissPageDeletion = {}, onChangeBackground = {},
+                    onUndo = {}, onRetrySave = {}, showInkSurface = false,
+                    onSelectPenColor = { color -> state.value = state.value.copy(penColors =
+                        state.value.penColors.copy(colors = state.value.penColors.colors.select(color))) },
+                    onToggleFavoriteColor = { color -> state.value = state.value.copy(penColors =
+                        state.value.penColors.copy(colors = state.value.penColors.colors.toggleFavorite(color))) })
+            }
+        }
+        composeRule.onNodeWithTag("pen_size_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("pen_tool").performClick()
+        composeRule.onNodeWithTag("color_1565C0").performClick()
+        composeRule.onNodeWithTag("toggle_favorite_color").performClick()
+        assertEquals(listOf(0xFF1565C0.toInt()), state.value.penColors.colors.favorites)
+        composeRule.onNodeWithTag("custom_color").performScrollTo().performClick()
+        composeRule.onNodeWithTag("color_hex").performScrollTo().performTextReplacement("GGGGGG")
+        composeRule.onNodeWithTag("apply_custom_color").assertIsNotEnabled()
+        composeRule.onNodeWithTag("color_hex").performScrollTo().performTextReplacement("123456")
+        composeRule.onNodeWithTag("apply_custom_color").performClick()
+        assertEquals(0xFF123456.toInt(), state.value.penColors.colors.selectedArgb)
+        assertEquals(listOf(0xFF1565C0.toInt()), state.value.penColors.colors.favorites)
+        composeRule.onNodeWithTag("editor_canvas").performTouchInput { click(bottomCenter) }
+        composeRule.onNodeWithTag("tool_menu").assertDoesNotExist()
+        composeRule.onNodeWithTag("pen_tool").performClick()
+        composeRule.onNodeWithTag("pen_tool").performClick()
+        composeRule.onNodeWithTag("tool_menu").assertDoesNotExist()
+    }
+
+    @Test
+    fun eraserModeChoicesKeepToolbarFixedAndRestoreEachSliderValue() {
+        val state = mutableStateOf(EditorUiState(isLoading = false,
+            document = DocumentFactory.blankA4("doc", "page", "layer", 0),
+            eraserSize = EraserSize(20), regularEraserSize = EraserSize(42)))
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(state = state.value, onBack = {},
+                    onSelectTool = { state.value = state.value.copy(selectedTool = it, eraserTool = it) },
+                    onSelectPenSize = {}, onSelectEraserSize = {},
+                    onStrokeCompleted = { false }, onStrokesErased = { false },
+                    onPreviousPage = {}, onNextPage = {}, onAddPage = {}, onDeletePage = {},
+                    onConfirmPageDeletion = {}, onDismissPageDeletion = {},
+                    onChangeBackground = {}, onUndo = {}, onRetrySave = {}, showInkSurface = false)
+            }
+        }
+        composeRule.onNodeWithContentDescription("Stroke eraser").assertIsDisplayed()
+        composeRule.onNodeWithTag("eraser_size_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("eraser_tool").performClick()
+        composeRule.onNodeWithText("Eraser size: 20").assertIsDisplayed()
+        val toolbarTags = listOf("pen_tool", "eraser_tool", "undo", "previous_page", "next_page", "add_page", "paper_settings", "delete_page")
+        val positions = toolbarTags.associateWith { composeRule.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
+        composeRule.onNodeWithTag("regular_eraser_mode").performClick()
+        composeRule.onNodeWithTag("eraser_tool").assertIsSelected()
+        composeRule.onNodeWithText("Eraser size: 42").assertIsDisplayed()
+        assertEquals(positions, toolbarTags.associateWith { composeRule.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot })
+        composeRule.onNodeWithContentDescription("Regular eraser").assertIsDisplayed()
+        composeRule.onNodeWithTag("regular_eraser_mode").assertIsSelected()
+        composeRule.onNodeWithTag("stroke_eraser_mode").performClick()
+        composeRule.onNodeWithTag("eraser_tool").assertIsSelected()
+        composeRule.onNodeWithText("Eraser size: 20").assertIsDisplayed()
+        assertEquals(positions, toolbarTags.associateWith { composeRule.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot })
+    }
 
     @Test
     fun toolbar_reportsDurabilityAndChangesSelectedTool() {
@@ -73,6 +211,8 @@ class EditorScreenTest {
 
         composeRule.onNodeWithText("Saved · revision 4").assertIsDisplayed()
         composeRule.onNodeWithTag("pen_tool").assertIsSelected()
+        composeRule.onNodeWithTag("pen_size_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("pen_tool").performClick()
         composeRule.onNodeWithText("Pen size: 21").assertIsDisplayed()
         composeRule.onNodeWithTag("pen_size_slider").performSemanticsAction(
             SemanticsActions.SetProgress,
@@ -81,8 +221,10 @@ class EditorScreenTest {
         composeRule.onNodeWithTag("eraser_size_slider").performSemanticsAction(
             SemanticsActions.SetProgress,
         ) { setProgress -> setProgress(10f) }
-        composeRule.onNodeWithText("Page 1 of 1").assertIsDisplayed()
+        composeRule.onNodeWithText("1/1").assertIsDisplayed()
+        composeRule.onNodeWithTag("paper_settings").performClick()
         composeRule.onNodeWithText("Blank").assertIsSelected()
+        composeRule.onNodeWithText("Cancel").performClick()
         composeRule.onNodeWithTag("add_page").performClick()
         composeRule.onNodeWithTag("undo").performClick()
 

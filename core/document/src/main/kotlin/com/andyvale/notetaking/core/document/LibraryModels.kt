@@ -60,3 +60,9 @@ fun List<LibraryFolder>.descendantIds(folderId: String): Set<String> {
     } while (changed)
     return descendants
 }
+
+/** Whether a folder can be moved to an existing destination without creating a cycle. */
+fun List<LibraryFolder>.canMoveFolder(folderId: String, targetFolderId: String?): Boolean =
+    any { it.id == folderId } &&
+        (targetFolderId == null || any { it.id == targetFolderId }) &&
+        targetFolderId !in descendantIds(folderId)

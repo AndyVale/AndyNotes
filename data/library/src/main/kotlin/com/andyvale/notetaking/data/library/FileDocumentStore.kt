@@ -232,7 +232,7 @@ internal class FileDocumentStore(
     )
 
     private companion object {
-        const val CURRENT_SCHEMA_VERSION = 2
+        const val CURRENT_SCHEMA_VERSION = 3
         val SUPPORTED_SCHEMA_VERSIONS = 1..CURRENT_SCHEMA_VERSION
         const val MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024
         const val RETAINED_REVISIONS = 3

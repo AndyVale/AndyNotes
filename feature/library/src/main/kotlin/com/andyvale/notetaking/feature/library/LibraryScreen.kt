@@ -1,8 +1,12 @@
 package com.andyvale.notetaking.feature.library
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,15 +15,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -34,10 +36,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import com.andyvale.notetaking.core.document.canMoveFolder
 import com.andyvale.notetaking.core.document.DocumentSummary
 import com.andyvale.notetaking.core.document.LibraryDocument
 import com.andyvale.notetaking.core.document.LibraryFolder
@@ -61,9 +68,13 @@ fun LibraryScreen(
     onRetry: () -> Unit,
     onAbout: () -> Unit,
     modifier: Modifier = Modifier,
+    onRenameFolder: (String, String) -> Unit = { _, _ -> },
+    onMoveFolder: (String, String?) -> Unit = { _, _ -> },
 ) {
     var showCreateFolder by rememberSaveable { mutableStateOf(false) }
     var renameDocumentId by rememberSaveable { mutableStateOf<String?>(null) }
+    var renameFolderId by rememberSaveable { mutableStateOf<String?>(null) }
+    var moveFolderId by rememberSaveable { mutableStateOf<String?>(null) }
     var moveDocumentId by rememberSaveable { mutableStateOf<String?>(null) }
     val currentFolder = state.folders.firstOrNull { it.id == state.currentFolderId }
     val visibleFolders = state.folders.filter { it.parentId == state.currentFolderId }
@@ -88,51 +99,50 @@ fun LibraryScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (currentFolder != null) {
-                        TextButton(onClick = onNavigateUp) {
-                            Text(stringResource(R.string.library_up_action))
-                        }
-                    }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            currentFolder?.name ?: stringResource(R.string.library_title),
-                            style = MaterialTheme.typography.headlineMedium,
-                            maxLines = 1,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                currentFolder?.name ?: stringResource(R.string.library_title),
+                                style = MaterialTheme.typography.headlineMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                                    .testTag("library_title").then(
+                                        if (currentFolder != null) Modifier.clickable(enabled = !state.isWorking) {
+                                            renameFolderId = currentFolder.id
+                                        } else Modifier,
+                                    ).padding(vertical = 8.dp),
+                            )
+                            if (currentFolder == null) {
+                                IconButton(onClick = onAbout, modifier = Modifier.testTag("library_info")) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_info),
+                                        contentDescription = stringResource(R.string.library_about_action),
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             stringResource(R.string.library_private_label),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    TextButton(onClick = onAbout) {
-                        Text(stringResource(R.string.library_about_action))
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                ) {
-                    OutlinedButton(
-                        onClick = { showCreateFolder = true },
-                        enabled = !state.isWorking,
-                        modifier = Modifier.testTag("new_folder"),
-                    ) {
-                        Text(stringResource(R.string.library_new_folder_action))
-                    }
-                    Button(
-                        onClick = onCreateNote,
-                        enabled = !state.isWorking,
-                        modifier = Modifier.testTag("new_note"),
-                    ) {
-                        Text(
-                            stringResource(
-                                if (state.isWorking) {
-                                    R.string.library_working_label
-                                } else {
-                                    R.string.library_new_note_action
-                                },
-                            ),
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LibraryCreateAction(
+                            drawable = R.drawable.ic_folder_empty,
+                            label = stringResource(R.string.library_new_folder_action),
+                            enabled = !state.isWorking,
+                            tag = "new_folder",
+                            onClick = { showCreateFolder = true },
+                        )
+                        LibraryCreateAction(
+                            drawable = R.drawable.ic_note,
+                            label = stringResource(R.string.library_new_note_action),
+                            enabled = !state.isWorking,
+                            tag = "new_note",
+                            onClick = onCreateNote,
                         )
                     }
                 }
@@ -164,15 +174,19 @@ fun LibraryScreen(
                             .padding(32.dp),
                     )
                 }
-                visibleDocuments.isEmpty() && visibleFolders.isEmpty() -> EmptyFolderMessage()
-                else -> LibraryGrid(
-                    folders = visibleFolders,
-                    documents = visibleDocuments,
+                currentFolder == null && visibleDocuments.isEmpty() && visibleFolders.isEmpty() -> EmptyFolderMessage()
+                else -> LibraryIconGrid(
+                    state = state,
                     onOpenFolder = onOpenFolder,
+                    onNavigateUp = onNavigateUp,
                     onDeleteFolder = onDeleteFolder,
                     onOpenDocument = onOpenDocument,
                     onRenameDocument = { renameDocumentId = it },
-                    onMoveDocument = { moveDocumentId = it },
+                    onRenameFolder = { renameFolderId = it },
+                    onChooseNoteDestination = { moveDocumentId = it },
+                    onChooseFolderDestination = { moveFolderId = it },
+                    onMoveDocument = onMoveDocument,
+                    onMoveFolder = onMoveFolder,
                     onDeleteDocument = onDeleteDocument,
                 )
             }
@@ -208,10 +222,41 @@ fun LibraryScreen(
         )
     }
 
+    val renameFolder = state.folders.firstOrNull { it.id == renameFolderId }
+    if (renameFolder != null) {
+        NameInputDialog(
+            title = stringResource(R.string.library_rename_folder_title),
+            initialValue = renameFolder.name,
+            confirmLabel = stringResource(R.string.library_rename_action),
+            confirmTestTag = "confirm_rename_folder",
+            onConfirm = { name ->
+                renameFolderId = null
+                onRenameFolder(renameFolder.id, name)
+            },
+            onDismiss = { renameFolderId = null },
+        )
+    }
+
+    val moveFolder = state.folders.firstOrNull { it.id == moveFolderId }
+    if (moveFolder != null) {
+        MoveItemDialog(
+            title = moveFolder.name,
+            currentFolderId = moveFolder.parentId,
+            folders = state.folders,
+            canChooseFolder = { state.folders.canMoveFolder(moveFolder.id, it) },
+            onMove = { destination ->
+                moveFolderId = null
+                onMoveFolder(moveFolder.id, destination)
+            },
+            onDismiss = { moveFolderId = null },
+        )
+    }
+
     val moveDocument = state.documents.firstOrNull { it.summary.id == moveDocumentId }
     if (moveDocument != null) {
-        MoveNoteDialog(
-            document = moveDocument,
+        MoveItemDialog(
+            title = moveDocument.summary.title,
+            currentFolderId = moveDocument.folderId,
             folders = state.folders,
             onMove = { folderId ->
                 moveDocumentId = null
@@ -285,83 +330,36 @@ fun LibraryScreen(
     }
 }
 
+/** Compact creation controls reuse the library artwork, with a decorative add badge. */
 @Composable
-private fun LibraryGrid(
-    folders: List<LibraryFolder>,
-    documents: List<LibraryDocument>,
-    onOpenFolder: (String) -> Unit,
-    onDeleteFolder: (String) -> Unit,
-    onOpenDocument: (String) -> Unit,
-    onRenameDocument: (String) -> Unit,
-    onMoveDocument: (String) -> Unit,
-    onDeleteDocument: (String) -> Unit,
+private fun LibraryCreateAction(
+    drawable: Int,
+    label: String,
+    enabled: Boolean,
+    tag: String,
+    onClick: () -> Unit,
 ) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 280.dp),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        contentPadding = PaddingValues(4.dp),
+        modifier = Modifier.width(80.dp).heightIn(min = 64.dp).testTag(tag),
     ) {
-        items(folders, key = { "folder-${it.id}" }, contentType = { "folder" }) { folder ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    TextButton(onClick = { onOpenFolder(folder.id) }) {
-                        Text(folder.name, style = MaterialTheme.typography.titleMedium)
-                    }
-                    Text(
-                        stringResource(R.string.library_folder_label),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        TextButton(onClick = { onDeleteFolder(folder.id) }) {
-                            Text(stringResource(R.string.library_delete_action))
-                        }
-                    }
-                }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(40.dp)) {
+                Icon(
+                    painterResource(drawable), contentDescription = null,
+                    tint = Color.Unspecified,
+                    modifier = Modifier.size(36.dp).align(Alignment.BottomStart),
+                )
+                Icon(
+                    painterResource(R.drawable.ic_add_badge), contentDescription = null,
+                    tint = Color.Unspecified,
+                    modifier = Modifier.size(14.dp).align(Alignment.TopEnd),
+                )
             }
-        }
-        items(
-            items = documents,
-            key = { "note-${it.summary.id}" },
-            contentType = { "note" },
-        ) { document ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(document.summary.title, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        stringResource(
-                            R.string.library_saved_revision,
-                            document.summary.durableRevision,
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        TextButton(onClick = { onOpenDocument(document.summary.id) }) {
-                            Text(stringResource(R.string.library_open_action))
-                        }
-                        TextButton(onClick = { onRenameDocument(document.summary.id) }) {
-                            Text(stringResource(R.string.library_rename_action))
-                        }
-                        TextButton(onClick = { onMoveDocument(document.summary.id) }) {
-                            Text(stringResource(R.string.library_move_action))
-                        }
-                        TextButton(
-                            onClick = { onDeleteDocument(document.summary.id) },
-                            modifier = Modifier.testTag("delete_note"),
-                        ) {
-                            Text(stringResource(R.string.library_delete_action))
-                        }
-                    }
-                }
-            }
+            Text(label, style = MaterialTheme.typography.labelSmall,
+                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -428,16 +426,18 @@ private fun NameInputDialog(
 }
 
 @Composable
-private fun MoveNoteDialog(
-    document: LibraryDocument,
+private fun MoveItemDialog(
+    title: String,
+    currentFolderId: String?,
     folders: List<LibraryFolder>,
     onMove: (String?) -> Unit,
     onDismiss: () -> Unit,
+    canChooseFolder: (String) -> Boolean = { true },
 ) {
     val destinations = folderDestinations(folders)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.library_move_note_title, document.summary.title)) },
+        title = { Text(stringResource(R.string.library_move_note_title, title)) },
         text = {
             Column(
                 modifier = Modifier
@@ -447,7 +447,7 @@ private fun MoveNoteDialog(
             ) {
                 TextButton(
                     onClick = { onMove(null) },
-                    enabled = document.folderId != null,
+                    enabled = currentFolderId != null,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.library_root_destination))
@@ -455,7 +455,7 @@ private fun MoveNoteDialog(
                 destinations.forEach { (folder, label) ->
                     TextButton(
                         onClick = { onMove(folder.id) },
-                        enabled = document.folderId != folder.id,
+                        enabled = currentFolderId != folder.id && canChooseFolder(folder.id),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(label)

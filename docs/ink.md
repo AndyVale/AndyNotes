@@ -1,0 +1,275 @@
+# Ink API and editor input
+
+Status: project integration requirements, not a completed integration or an
+upstream skill. Read [AGENTS.md](../AGENTS.md). Use the local
+[Compose performance](../.agents/skills/jetpack-compose/jetpack-compose-performance/SKILL.md),
+[Android profiler](../.agents/skills/profilers/android-profiler/SKILL.md),
+[adaptive UI](../.agents/skills/jetpack-compose/adaptive/SKILL.md), and
+[edge-to-edge](../.agents/skills/system/edge-to-edge/SKILL.md) skills when applicable.
+Use the [Android CLI skill](../.agents/skills/devtools/android-cli/SKILL.md) and its
+interaction references before device testing.
+
+No dedicated Ink API skill was present in the local catalog at the design baseline.
+Consult the official sources below and verify every API against the selected
+artifact version. The release page checked during research listed stable 1.0.0
+and a 1.1 alpha line; its sample dependencies were not necessarily stable defaults.
+Record the actual compatible artifacts during bootstrap rather than copying a
+version blindly.
+
+## Responsibilities
+
+The Ink adapter owns stylus event capture, live rendering, completed-stroke
+handoff, and mapping between SDK representations and document elements. It does
+not own library persistence, course navigation, recognition, or file export.
+
+Understand the SDK's separate authoring, stroke, brush, geometry, rendering, and
+storage responsibilities. Depending on the verified version, authoring may use
+Compose integration or `InProgressStrokesView` hosted inside Compose. Keep this
+choice local to the adapter.
+
+When authoring reports a completed stroke, convert it into an app-owned edit and
+transfer it to committed rendering using the SDK's supported handoff mechanism.
+Prevent missing frames, duplicate strokes, or a visible jump between the live
+and committed representations. A canceled pointer must never become a committed
+stroke. Rendering caches and meshes are derived, not the only stored source.
+
+## Input policy
+
+- Classify each pointer by tool type. Stylus/eraser input edits; fingers navigate
+  by default. A future finger-drawing toggle must be explicit.
+- Handle cancellation, including `ACTION_CANCEL` and canceled pointer-up events
+  where supported. Roll back temporary effects; do not commit canceled input.
+- Preserve Android historical samples when available. Predicted samples improve
+  preview only; replace them with observed samples and never persist predictions
+  as actual handwriting.
+- Finger gesture arbitration must prevent palm-triggered pan/zoom while allowing
+  intentional navigation. Validate the policy with palm-before-pen and
+  palm-during-pen scenarios on the real tablet.
+- Avoid changing the page transform halfway through a stroke without a defined,
+  tested mapping. Prefer deferring navigation that conflicts with an active stroke.
+- Support pen buttons/eraser tool types only when reported by the actual device.
+  Do not infer support from another pen model or pressure-level advertising.
+- Treat rotation, window resizing, focus changes, and device lock as explicit
+  input transitions. They must not commit partial canceled strokes or lose already
+  completed durable edits.
+
+Android 13 improves multi-pointer cancellation information used for palm rejection.
+Final minimum SDK and fallback behavior are a bootstrap gate, not an assumption
+that every Android device has identical palm rejection.
+
+## Two-finger double-tap undo
+
+Double-tapping the canvas with exactly two fingers requests the same single undo
+operation as the retained Undo button. It applies to all session edits, including
+strokes, both erasers, page creation/deletion, and paper changes. When no undo is
+available the gesture does nothing.
+
+The initial three-finger implementation failed on the reference tablet in a real
+app-window test: after the third contact the window received ACTION_CANCEL,
+preventing recognition. This is a system-level cancellation, not evidence of a
+two-contact hardware limit (the touch driver advertises ten slots). The supported
+gesture is now two-finger double-tap; system cancellation is respected rather
+than bypassed. No system settings were changed.
+
+Each tap assembles its contacts within the platform long-press timeout, stays
+within touch slop, and finishes within the long-press timeout. The original 100 ms
+contact-assembly limit and 300 ms total-tap limit were also too restrictive for
+staggered contacts. The second tap starts within the double-tap interval near the
+first tap. One completed pair produces one undo. Extra eligible fingers, movement, holds,
+stylus input, off-canvas contact, and cancellation reject the candidate. Finger
+streams stay with the canvas instead of being intercepted by ancestor views.
+Two-finger pan/zoom remains available; moving gestures invalidate tap recognition.
+Changing pages and detaching reset recognition. No finger samples are persisted.
+
+Synthetic app-window input verified two-finger undo with contacts landing 120 ms
+apart, and confirmed three-finger cancellation. Physical finger comfort and palm
+behavior still need the user's acceptance on the actual tablet.
+
+## Shared palm and gesture arbitration — 23 October 2026
+
+The View-based adapter projects raw input onto one finger stream shared by undo,
+ScaleGestureDetector, and two-finger pan. Stable pointer IDs are retained while
+indexes, action indexes, down times, and first/last eligible-contact boundaries
+are rebuilt. MOVE history is preserved; projected events are recycled. Contacts
+excluded from this stream cannot contribute to gesture centroids or tap counts.
+
+Pen/eraser contact takes priority. Touches present during writing are excluded
+until their physical lift; fresh fingers can navigate after the pen lifts while
+those touches remain down. Hover alone does not disable navigation. Pen-only
+events from a separate input device do not release excluded touch contacts. Pen
+operations are matched by input device and pointer identity, so a touch-device
+cancellation cannot abort a valid pen-device operation with the same pointer ID.
+
+A canceled excluded pointer does not reset unrelated gesture recognition. If a
+previously eligible pointer is canceled or becomes too large, its gesture is
+canceled and its viewport checkpoint is restored. Surviving fingers may resume
+navigation from a new baseline, but the interrupted chord cannot count toward
+undo. Whole-stream cancellation aborts recognition and restores an in-progress
+viewport gesture. Window focus/size changes also cancel provisional input; page
+changes and detachment reset gesture state. Viewport rollback never calls document
+Undo. Extra eligible contacts are not arbitrarily reduced to a chosen pair.
+
+The optional size profile uses actual MotionEvent touch-major measurements for
+one input-device descriptor. There is no built-in universal palm size or pressure
+threshold. The debug-only blank calibration screen needs at least five completed
+finger contacts and five palm contacts with a separation exceeding 20% of the
+largest finger measurement. This relative margin is an engineering safeguard,
+not proof of classification accuracy. Larger-than-measured fingers, the gap
+between finger/palm measurements, missing sizes, and nonfinite sizes are excluded
+as uncertain input. Recalibrate if intentional fingers are rejected. A growing
+contact is rejected as soon as its current or historical size leaves the measured
+finger range and stays excluded until lift.
+
+Profiles are private app preferences, loaded when the surface is created; no
+preferences are read or written per motion sample. No profile is installed by
+default. Without one, only pen context and system cancellation identify excluded
+contacts; an unrecognized resting palm can still block a gesture. The debug
+calibrator is absent from release builds. See the
+[calibration procedure and physical acceptance gate](testing.md#palm-rejection-and-calibration).
+
+Read-only inspection of the connected TCL 9469X on 23 October 2026 reported
+`mEnablePalmRejection: 0`, `isPalmRejectionEnabled: 0`, and no framework palm
+rejectors. Touch-major is available but reports no physical-unit resolution.
+This does not establish whether vendor firmware performs other rejection. No
+system setting was changed. The app respects ACTION_CANCEL and cannot recover
+contacts that firmware or the system does not deliver. The
+[Android palm cookbook](https://developer.android.com/develop/adaptive-apps/cookbook/stylus-palm-rejection)
+and [AOSP input guidance](https://source.android.com/docs/core/interaction/input/touch-devices#palm-rejection)
+describe these cancellation signals and the device-level detector configuration.
+
+## Coordinates and stored input
+
+Pen color is an opaque ARGB tool setting. Changing it rebuilds the brush for
+subsequent strokes and updates the hover preview; already captured SDK strokes
+retain their original brush. Palette/favorites/history storage is independent
+of document revisions. Tool popups do not take canvas focus, and their dismissal
+observer never consumes or synthesizes pen samples. See
+[the editor toolbar contract](editor-toolbar.md).
+
+Use physical document coordinates independent of viewport pixels, UI density, and
+zoom. The initial unit convention is points (1/72 inch); name conversion functions
+and test them against PDF/Xournal++ units. Page dimensions are per-page values.
+
+Maintain one explicit viewport transform and its inverse. Input mapping, rendering,
+hit testing, erasers, selection, and export must agree. Keep image/PDF rotations
+and crop offsets explicit; do not scatter compensating offsets through UI code.
+
+Retain the observed vector samples and available pressure/timing/orientation/tilt
+attributes needed by current rendering and later recognition. Store stroke capture
+order separately from stacking order. Moving a stroke must not pretend it was
+newly written. Imported documents may have missing capture metadata; mark it as
+unknown instead of manufacturing a history.
+
+Retaining original samples does not prohibit geometry simplification or caching.
+Any lossy simplification needs a documented tolerance and tests showing acceptable
+visual, editing, export, and future-recognition effects. Do not repeatedly resample
+all strokes on every save.
+
+## Crowded-page erasing — 23 October 2026
+
+Both erasers use a prepared spatial index with 32-segment blocks and exact
+candidate tests. One ordered worker handles geometry and replacement meshing;
+regular cuts accumulate against original source segments. Cached hardware drawing
+re-records only affected stroke groups. A completed gesture keeps its preview
+until the command owner publishes its accepted page; subsequent input waits and
+is replayed in order. Cancellation, rejection, and stale-page work cannot commit
+later. See [implementation and measured limits](eraser-performance.md), including
+the retained nominal-width clipping semantics and unchanged document format.
+
+## Tools and XOPP mapping
+
+### Implemented size sliders — 23 October 2026
+
+Both tool sliders retain integer positions 0–100. Pen width spans 0.5–10 pt;
+whole-stroke eraser radius spans 2–40 pt. Position 40 produces a 1.45 pt pen
+(formerly position 10) and a 7.7 pt eraser radius (formerly position 15).
+Each uses a smooth power curve: the normalized position raised to
+`ln(0.10)/ln(0.40)` for the pen or `ln(0.15)/ln(0.40)` for the eraser.
+This gives small sizes more travel and progressively larger increments toward
+100, without a jump at 40. Labels continue to show slider positions, not points.
+Default positions remain 21 and 26 and therefore produce smaller tools under
+the new mapping. Existing strokes retain their stored physical widths; changing
+the slider mapping affects only subsequent input, without a storage migration.
+
+### Regular eraser — 23 October 2026
+
+The eraser menu's **Stroke / Regular** choices activate that mode and restore
+its slider position; the toolbar icon stays fixed. Both modes use the same nonlinear radius mapping above.
+Their positions are independent (for example, stroke 20 and regular 42). Tool
+choices currently live in the editor ViewModel, surviving configuration changes
+but not leaving/reopening the editor or process death; durable tool preferences
+are not implemented. Selecting the pen retains the last eraser mode. A hardware
+eraser uses that mode and its size.
+
+Regular erasing clips stroke polylines against the swept circular eraser, including
+historical pointer positions. It includes half the nominal pen width in the cut
+radius so retained round caps stay outside the erased region. This is conservative
+for low-pressure thin ink; it is not exact subtraction of the variable-width Ink
+mesh. Sparse segments are clipped at geometric intersections, rather than deleting
+only sampled points. A gesture previews its retained fragments locally and submits
+one completed document command; cancellation or rejection restores the original.
+Size and mode are fixed at gesture start. No eraser sample is sent through screen
+state or persisted individually.
+
+Pieces receive new identities, retain their source brush/capture order, and replace
+the original at its layer/stacking position. Observed retained samples remain
+unchanged; generated cut boundaries interpolate geometry/time/available attributes
+and set `isInterpolated`, distinguishing them from observed input for later
+recognition. Undo restores the original strokes and source samples. Nothing is
+painted over paper, so blank, ruled, and grid backgrounds remain visible.
+Dense-note performance now has [indexed-erasing measurements](eraser-performance.md).
+Physical pen comfort and visual fidelity of regenerated
+pressure-brush tips remain device acceptance checks, not measured claims.
+
+### Planned tools and exchange
+
+Start with fixed-width and pressure-sensitive pens and a highlighter. Brush
+appearance must be evaluated on both the Android renderer and Xournal++ before
+being included in the compatible tool set. A decorative brush with no faithful
+`.xopp` representation is not automatically a compatible pen.
+
+Provide whole-stroke deletion and partial-stroke erasing as distinct commands.
+Partial erasing changes stroke geometry; it must not paint white over content,
+which fails on PDF and colored backgrounds. Preserve/invalidate capture metadata
+appropriately when strokes split. Undo must restore the original geometry.
+
+Rectangular and lasso selectors operate on supported editable objects. Initially
+use whole-object selection with a documented intersection rule; do not accidentally
+crop strokes during selection. Support move, resize, copy, and delete. Resizing
+must specify whether widths scale and use the same convention in export. Choose
+these geometry details in the compatibility prototype and add regression fixtures.
+
+Highlighters need tests for transparency, overlap, and appearance over PDF text.
+Do not persist only the SDK's brush name if exported documents need explicit
+style/width data. Keep import styles separate when mapping them through a stock
+brush would alter their appearance.
+
+## Performance and lifecycle
+
+Use dedicated mutable buffers for in-progress samples with clear ownership. Keep
+per-event allocations and full-document traversals out of the input path. Bound
+render caches and spatial queries; cache finished geometry separately from live
+ink. Do not emit a copied document tree for every sample.
+
+Keep save, PDF rendering, thumbnail, and recognition work off the input thread.
+Measure writing during these tasks, not only on an empty page. Use release-like
+builds for profiling. A 120 Hz display is not a guarantee of 8.3 ms end-to-end pen
+latency; frame timings and pen-to-visible-ink latency are separate measurements.
+
+No hardware performance promise is fixed until a reproducible baseline exists.
+Record device/firmware, pen, refresh/display mode, build, document size, and workload.
+Test writing comfort, pressure curves, gesture stability, and contrast in the
+NXTPAPER modes the user actually uses.
+
+## Sources and acceptance
+
+Use the input/device checks in [testing.md](testing.md). The prototype must prove
+stable input classification, accurate pan/zoom transforms, reliable completion and
+cancellation, and a compatible stroke round trip before the editor is considered
+ready for normal note-taking.
+
+- [Ink API overview](https://developer.android.com/develop/ui/compose/touch-input/stylus-input/about-ink-api)
+- [Ink API modules](https://developer.android.com/develop/ui/compose/touch-input/stylus-input/ink-api-modules)
+- [Ink releases](https://developer.android.com/jetpack/androidx/releases/ink)
+- [Palm rejection](https://developer.android.com/develop/adaptive-apps/cookbook/stylus-palm-rejection)
+- [TCL NXTPAPER 11 Plus](https://www.tcl.com/global/en/tablets/tcl-nxtpaper-11-plus)

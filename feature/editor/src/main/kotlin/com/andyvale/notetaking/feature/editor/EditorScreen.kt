@@ -1,28 +1,26 @@
 package com.andyvale.notetaking.feature.editor
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,9 +29,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.andyvale.notetaking.core.contracts.SaveStatus
+import com.andyvale.notetaking.core.document.DocumentElement
 import com.andyvale.notetaking.core.document.DocumentFactory
 import com.andyvale.notetaking.core.document.PageBackground
 import com.andyvale.notetaking.engine.ink.CapturedStroke
@@ -41,7 +41,6 @@ import com.andyvale.notetaking.engine.ink.EraserSize
 import com.andyvale.notetaking.engine.ink.InkEditorView
 import com.andyvale.notetaking.engine.ink.InkTool
 import com.andyvale.notetaking.engine.ink.PenSize
-import kotlin.math.roundToInt
 
 @Composable
 fun EditorRoute(
@@ -55,11 +54,13 @@ fun EditorRoute(
     EditorScreen(
         state = state,
         onBack = onBack,
+        onRenameDocument = viewModel::renameDocument,
         onSelectTool = viewModel::selectTool,
         onSelectPenSize = viewModel::selectPenSize,
         onSelectEraserSize = viewModel::selectEraserSize,
         onStrokeCompleted = viewModel::addStroke,
         onStrokesErased = viewModel::eraseStrokes,
+        onStrokePartsErased = viewModel::eraseStrokeParts,
         onPreviousPage = viewModel::showPreviousPage,
         onNextPage = viewModel::showNextPage,
         onAddPage = viewModel::addPage,
@@ -69,6 +70,12 @@ fun EditorRoute(
         onChangeBackground = viewModel::changePageBackground,
         onUndo = viewModel::undo,
         onRetrySave = viewModel::retrySave,
+        onSelectPenColor = viewModel::selectPenColor,
+        onToggleFavoriteColor = viewModel::toggleFavoriteColor,
+        onRetryColorPreferences = viewModel::retryColorPreferences,
+        onApplyPaperSettings = viewModel::requestPaperSettings,
+        onConfirmPaperResize = viewModel::confirmPaperResize,
+        onDismissPaperResize = viewModel::dismissPaperResize,
     )
 }
 
@@ -92,24 +99,50 @@ fun EditorScreen(
     onRetrySave: () -> Unit,
     modifier: Modifier = Modifier,
     showInkSurface: Boolean = true,
+    onStrokePartsErased: (Map<String, List<DocumentElement.InkStroke>>) -> Boolean = { false },
+    onRenameDocument: (String) -> Unit = {},
+    onSelectPenColor: (Int) -> Unit = {},
+    onToggleFavoriteColor: (Int) -> Unit = {},
+    onRetryColorPreferences: () -> Unit = {},
+    onApplyPaperSettings: (com.andyvale.notetaking.core.document.PaperSettings, com.andyvale.notetaking.core.document.PaperSettingsTarget) -> Unit = { paper, _ -> onChangeBackground(paper.background) },
+    onConfirmPaperResize: () -> Unit = {},
+    onDismissPaperResize: () -> Unit = {},
 ) {
+    var showRename by rememberSaveable { mutableStateOf(false) }
+    var openTool by rememberSaveable { mutableStateOf<String?>(null) }
+    var showPaper by rememberSaveable { mutableStateOf(false) }
+    val backState = androidx.navigationevent.compose.rememberNavigationEventState(
+        currentInfo = androidx.navigationevent.NavigationEventInfo.None)
+    if (androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner.current != null) {
+        androidx.navigationevent.compose.NavigationBackHandler(backState,
+            isBackEnabled = openTool != null, onBackCompleted = { openTool = null })
+    }
+    val document = state.document
+    val currentPageIndex = document?.pages?.indexOfFirst { it.id == state.currentPageId }
+        ?.takeIf { it >= 0 } ?: 0
+    val currentPage = document?.pages?.getOrNull(currentPageIndex)
+    val dismissTool by androidx.compose.runtime.rememberUpdatedState<() -> Unit>({ openTool = null })
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            EditorToolbar(
-                title = state.document?.title ?: stringResource(R.string.editor_default_title),
-                selectedTool = state.selectedTool,
-                penSize = state.penSize,
-                eraserSize = state.eraserSize,
-                saveStatus = state.saveStatus,
-                durableRevision = state.durableRevision,
-                onBack = onBack,
-                onSelectTool = onSelectTool,
-                onSelectPenSize = onSelectPenSize,
-                onSelectEraserSize = onSelectEraserSize,
+            CompactEditorToolbar(
+                state = state, pageIndex = currentPageIndex, openTool = openTool,
+                onOpenTool = { openTool = it },
+                onBack = { openTool = null; onBack() },
+                onRename = { openTool = null; showRename = true },
+                onSelectTool = onSelectTool, onSelectPenSize = onSelectPenSize,
+                onSelectEraserSize = onSelectEraserSize, onSelectPenColor = onSelectPenColor,
+                onToggleFavoriteColor = onToggleFavoriteColor,
+                onRetryColors = onRetryColorPreferences,
+                onPreviousPage = { openTool = null; onPreviousPage() },
+                onNextPage = { openTool = null; onNextPage() },
+                onAddPage = { openTool = null; onAddPage() },
+                onDeletePage = { openTool = null; onDeletePage() },
+                onPaper = { openTool = null; showPaper = true },
+                onUndo = { openTool = null; onUndo() },
             )
             state.message?.let { message ->
                 Row(
@@ -131,35 +164,25 @@ fun EditorScreen(
                     }
                 }
             }
-            val document = state.document
-            val currentPageIndex = document?.pages
-                ?.indexOfFirst { it.id == state.currentPageId }
-                ?.takeIf { it >= 0 }
-                ?: 0
-            if (document != null) {
-                PageControls(
-                    pageNumber = currentPageIndex + 1,
-                    pageCount = document.pages.size,
-                    background = document.pages[currentPageIndex].background,
-                    canUndo = state.canUndo,
-                    onPreviousPage = onPreviousPage,
-                    onNextPage = onNextPage,
-                    onAddPage = onAddPage,
-                    onDeletePage = onDeletePage,
-                    onChangeBackground = onChangeBackground,
-                    onUndo = onUndo,
-                )
-            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .testTag("editor_canvas")
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                if (event.changes.any { it.pressed && !it.previousPressed }) dismissTool()
+                            }
+                        }
+                    }
                     .background(Color(0xFFE8E8E8)),
                 contentAlignment = Alignment.Center,
             ) {
                 val page = document?.pages?.getOrNull(currentPageIndex)
                 when {
-                    state.isLoading -> CircularProgressIndicator()
+                    state.isLoading || state.penColors.isLoading -> CircularProgressIndicator()
                     page == null -> Text(stringResource(R.string.editor_unavailable))
                     showInkSurface -> AndroidView(
                         factory = { context -> InkEditorView(context) },
@@ -169,7 +192,12 @@ fun EditorScreen(
                         update = { view ->
                             view.tool = state.selectedTool
                             view.penSize = state.penSize
+                            view.penColorArgb = state.penColors.colors.selectedArgb
                             view.eraserSize = state.eraserSize
+                            view.regularEraserSize = state.regularEraserSize
+                            view.eraserTool = state.eraserTool
+                            view.onStrokePartsErased = onStrokePartsErased
+                            view.onUndo = { if (state.canUndo) onUndo() }
                             view.onStrokeCompleted = onStrokeCompleted
                             view.onStrokesErased = onStrokesErased
                             view.setPage(page)
@@ -184,6 +212,36 @@ fun EditorScreen(
                 }
             }
         }
+    }
+
+    if (showPaper && currentPage != null) {
+        PaperSettingsDialog(currentPage, document?.newPagePreset, onDismiss = { showPaper = false }, onApply = { settings, target ->
+            showPaper = false
+            onApplyPaperSettings(settings, target)
+        })
+    }
+    if (state.pendingPaperChange != null) {
+        AlertDialog(onDismissRequest = onDismissPaperResize,
+            title = { Text(stringResource(R.string.editor_resize_warning_title)) },
+            text = { Text(stringResource(R.string.editor_resize_warning_message)) },
+            confirmButton = { TextButton(onConfirmPaperResize, modifier = Modifier.testTag("confirm_paper_resize")) {
+                Text(stringResource(R.string.editor_resize_confirm))
+            } },
+            dismissButton = { TextButton(onDismissPaperResize) { Text(stringResource(R.string.editor_cancel_action)) } })
+    }
+    if (showRename) {
+        var name by rememberSaveable { mutableStateOf(state.document?.title.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { showRename = false },
+            title = { Text(stringResource(R.string.editor_rename_title)) },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it.take(200) },
+                singleLine = true, label = { Text(stringResource(R.string.editor_name_label)) }) },
+            confirmButton = { TextButton(enabled = name.trim().isNotEmpty(), onClick = {
+                showRename = false
+                onRenameDocument(name)
+            }, modifier = Modifier.testTag("confirm_rename_note")) { Text(stringResource(R.string.editor_rename_action)) } },
+            dismissButton = { TextButton(onClick = { showRename = false }) { Text(stringResource(R.string.editor_cancel_action)) } },
+        )
     }
 
     state.pendingPageDeletion?.let { deletion ->
@@ -203,196 +261,6 @@ fun EditorScreen(
                     Text(stringResource(R.string.editor_cancel_action))
                 }
             },
-        )
-    }
-}
-
-@Composable
-private fun PageControls(
-    pageNumber: Int,
-    pageCount: Int,
-    background: PageBackground,
-    canUndo: Boolean,
-    onPreviousPage: () -> Unit,
-    onNextPage: () -> Unit,
-    onAddPage: () -> Unit,
-    onDeletePage: () -> Unit,
-    onChangeBackground: (PageBackground) -> Unit,
-    onUndo: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = onPreviousPage, enabled = pageNumber > 1) {
-                Text(stringResource(R.string.editor_previous_page_action))
-            }
-            Text(
-                stringResource(R.string.editor_page_status, pageNumber, pageCount),
-                modifier = Modifier.testTag("page_status"),
-            )
-            TextButton(onClick = onNextPage, enabled = pageNumber < pageCount) {
-                Text(stringResource(R.string.editor_next_page_action))
-            }
-            Button(
-                onClick = onAddPage,
-                modifier = Modifier.testTag("add_page"),
-            ) {
-                Text(stringResource(R.string.editor_add_page_action))
-            }
-            OutlinedButton(
-                onClick = onUndo,
-                enabled = canUndo,
-                modifier = Modifier.testTag("undo"),
-            ) {
-                Text(stringResource(R.string.editor_undo_action))
-            }
-            TextButton(
-                onClick = onDeletePage,
-                enabled = pageCount > 1,
-                modifier = Modifier.testTag("delete_page"),
-            ) {
-                Text(stringResource(R.string.editor_delete_page_action))
-            }
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(stringResource(R.string.editor_background_label))
-            FilterChip(
-                selected = background == PageBackground.Blank,
-                onClick = { onChangeBackground(PageBackground.Blank) },
-                label = { Text(stringResource(R.string.editor_background_blank)) },
-            )
-            FilterChip(
-                selected = background is PageBackground.Ruled,
-                onClick = { onChangeBackground(PageBackground.Ruled()) },
-                label = { Text(stringResource(R.string.editor_background_ruled)) },
-            )
-            FilterChip(
-                selected = background is PageBackground.SquareGrid,
-                onClick = { onChangeBackground(PageBackground.SquareGrid()) },
-                label = { Text(stringResource(R.string.editor_background_grid)) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun EditorToolbar(
-    title: String,
-    selectedTool: InkTool,
-    penSize: PenSize,
-    eraserSize: EraserSize,
-    saveStatus: SaveStatus,
-    durableRevision: Long,
-    onBack: () -> Unit,
-    onSelectTool: (InkTool) -> Unit,
-    onSelectPenSize: (PenSize) -> Unit,
-    onSelectEraserSize: (EraserSize) -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = onBack) { Text(stringResource(R.string.editor_back_action)) }
-            Column {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = when (saveStatus) {
-                        SaveStatus.SAVED -> stringResource(
-                            R.string.editor_saved_status,
-                            durableRevision,
-                        )
-                        SaveStatus.SAVING -> stringResource(R.string.editor_saving_status)
-                        SaveStatus.FAILED -> stringResource(R.string.editor_failed_status)
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = when (saveStatus) {
-                        SaveStatus.FAILED -> MaterialTheme.colorScheme.error
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.testTag("save_status"),
-                )
-            }
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            ContinuousToolSizeSelector(
-                toolName = stringResource(R.string.editor_pen_tool),
-                toolSelected = selectedTool == InkTool.PEN,
-                sizeLabel = stringResource(R.string.editor_pen_size_value, penSize.value),
-                size = penSize.value,
-                onSelectTool = { onSelectTool(InkTool.PEN) },
-                onSelectSize = { onSelectPenSize(PenSize(it)) },
-                toolTag = "pen_tool",
-                sliderTag = "pen_size_slider",
-            )
-            ContinuousToolSizeSelector(
-                toolName = stringResource(R.string.editor_stroke_eraser_tool),
-                toolSelected = selectedTool == InkTool.STROKE_ERASER,
-                sizeLabel = stringResource(
-                    R.string.editor_eraser_size_value,
-                    eraserSize.value,
-                ),
-                size = eraserSize.value,
-                onSelectTool = { onSelectTool(InkTool.STROKE_ERASER) },
-                onSelectSize = { onSelectEraserSize(EraserSize(it)) },
-                toolTag = "eraser_tool",
-                sliderTag = "eraser_size_slider",
-            )
-        }
-    }
-}
-
-@Composable
-private fun ContinuousToolSizeSelector(
-    toolName: String,
-    toolSelected: Boolean,
-    sizeLabel: String,
-    size: Int,
-    onSelectTool: () -> Unit,
-    onSelectSize: (Int) -> Unit,
-    toolTag: String,
-    sliderTag: String,
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        FilterChip(
-            selected = toolSelected,
-            onClick = onSelectTool,
-            label = { Text(toolName) },
-            modifier = Modifier.testTag(toolTag),
-        )
-        Text(sizeLabel, style = MaterialTheme.typography.labelMedium)
-        Slider(
-            value = size.toFloat(),
-            onValueChange = { onSelectSize(it.roundToInt()) },
-            valueRange = 0f..100f,
-            steps = 99,
-            modifier = Modifier
-                .width(160.dp)
-                .testTag(sliderTag),
         )
     }
 }

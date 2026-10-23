@@ -44,6 +44,7 @@ dependencies {
     implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.navigationevent.compose)
     implementation(libs.hilt.android)
     implementation(libs.kotlinx.coroutines.android)
 

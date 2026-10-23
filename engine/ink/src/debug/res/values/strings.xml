@@ -1,0 +1,15 @@
+<resources>
+    <string name="palm_calibration_title">Touch calibration (debug)</string>
+    <string name="palm_calibration_instructions">On the blank area below, record at least five separate finger contacts, then five palm contacts. Use your normal gesture fingers, light and firm contact, and both orientations. Keep the pen away. No notes are opened or changed. Lift every contact before switching modes.</string>
+    <string name="palm_calibration_fingers">Record fingers</string>
+    <string name="palm_calibration_palms">Record palms</string>
+    <string name="palm_calibration_save">Use measured profile</string>
+    <string name="palm_calibration_clear">Clear profile</string>
+    <string name="palm_calibration_area">Blank touch calibration area</string>
+    <string name="palm_calibration_status">Mode: %1$s · fingers: %2$d · palms: %3$d\nLargest finger: %4$.1f · smallest palm: %5$.1f</string>
+    <string name="palm_calibration_saved">Measured profile saved. Reopen the note editor, then test undo, pinch, and pan with your palm down.</string>
+    <string name="palm_calibration_invalid">Profile not saved. Need five contacts of each type on one device, nonzero sizes, and a clear gap between finger and palm sizes. Overlapping measurements cannot safely identify palms.</string>
+    <string name="palm_calibration_cleared">Profiles cleared. Reopen the editor to use system rejection and pen context only.</string>
+    <string name="palm_calibration_same_device">Use the same touchscreen for all calibration contacts.</string>
+    <string name="palm_calibration_lift">Lift all contacts before changing mode or saving.</string>
+</resources>

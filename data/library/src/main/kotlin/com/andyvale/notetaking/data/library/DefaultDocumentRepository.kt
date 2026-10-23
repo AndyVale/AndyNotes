@@ -14,6 +14,7 @@ import com.andyvale.notetaking.core.contracts.LibraryState
 import com.andyvale.notetaking.core.contracts.OpenDocumentOutcome
 import com.andyvale.notetaking.core.contracts.SaveStatus
 import com.andyvale.notetaking.core.document.CommandResult
+import com.andyvale.notetaking.core.document.canMoveFolder
 import com.andyvale.notetaking.core.document.DocumentCommand
 import com.andyvale.notetaking.core.document.DocumentFactory
 import com.andyvale.notetaking.core.document.DocumentSummary
@@ -175,6 +176,47 @@ internal class DefaultDocumentRepository @Inject constructor(
             LibraryMutationOutcome.Failed("The folder could not be saved.")
         }
     }
+
+    override suspend fun renameFolder(folderId: String, name: String): LibraryMutationOutcome =
+        repositoryMutex.withLock {
+            val safeName = normalizeLibraryName(name)
+                ?: return@withLock LibraryMutationOutcome.Failed("Folder names must contain 1 to 200 visible characters.")
+            val folder = index.folders.firstOrNull { it.id == folderId }
+                ?: return@withLock LibraryMutationOutcome.Failed("The folder no longer exists.")
+            if (folder.name == safeName) return@withLock LibraryMutationOutcome.Completed
+            try {
+                persistIndex { current -> current.copy(folders = current.folders.map {
+                    if (it.id == folderId) it.copy(name = safeName) else it
+                }) }
+                publishLibrary()
+                LibraryMutationOutcome.Completed
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                LibraryMutationOutcome.Failed("The folder could not be renamed.")
+            }
+        }
+
+    override suspend fun moveFolder(folderId: String, targetFolderId: String?): LibraryMutationOutcome =
+        repositoryMutex.withLock {
+            if (!index.folders.canMoveFolder(folderId, targetFolderId)) {
+                return@withLock LibraryMutationOutcome.Failed("Choose a destination outside the folder and its subfolders.")
+            }
+            if (index.folders.first { it.id == folderId }.parentId == targetFolderId) {
+                return@withLock LibraryMutationOutcome.Completed
+            }
+            try {
+                persistIndex { current -> current.copy(folders = current.folders.map {
+                    if (it.id == folderId) it.copy(parentId = targetFolderId) else it
+                }) }
+                publishLibrary()
+                LibraryMutationOutcome.Completed
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                LibraryMutationOutcome.Failed("The folder could not be moved.")
+            }
+        }
 
     override suspend fun renameDocument(
         documentId: String,

@@ -20,6 +20,9 @@ import com.andyvale.notetaking.core.document.InkBrush
 import com.andyvale.notetaking.core.document.InkBrushFamily
 import com.andyvale.notetaking.core.document.NoteDocument
 import com.andyvale.notetaking.core.document.PageBackground
+import com.andyvale.notetaking.core.document.PaperSettings
+import com.andyvale.notetaking.core.document.PaperSettingsTarget
+import com.andyvale.notetaking.core.document.paperSettings
 import com.andyvale.notetaking.core.document.StrokeSample
 import com.andyvale.notetaking.core.document.applyCommand
 import com.andyvale.notetaking.engine.ink.EraserSize
@@ -56,6 +59,57 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun futurePaperPresetSurvivesNewViewModelAndUndoRestoresChangesAtomically() = runTest(dispatcher.scheduler) {
+        val session = FakeDocumentSession(blankDocument())
+        val repository = FakeRepository(session)
+        val vm = EditorViewModel("document", repository, SequenceIds(), FakeColorPreferences())
+        runCurrent()
+        val preset = PaperSettings(300f, 400f, PageBackground.SquareGrid())
+        vm.requestPaperSettings(preset, PaperSettingsTarget.FUTURE_PAGES)
+        runCurrent()
+        assertEquals(blankDocument().pages, vm.uiState.value.document?.pages)
+        val reopened = EditorViewModel("document", repository, SequenceIds(), FakeColorPreferences())
+        runCurrent()
+        reopened.addPage()
+        runCurrent()
+        assertEquals(preset, reopened.currentPageForTest().paperSettings())
+        assertEquals(1, reopened.currentPageForTest().layers.size)
+        val all = PaperSettings(500f, 600f, PageBackground.Ruled())
+        reopened.requestPaperSettings(all, PaperSettingsTarget.ALL_PAGES)
+        runCurrent()
+        assertTrue(reopened.uiState.value.document!!.pages.all { it.paperSettings() == all })
+        assertEquals(preset, reopened.uiState.value.document?.newPagePreset)
+        reopened.undo()
+        runCurrent()
+        assertEquals(preset, reopened.currentPageForTest().paperSettings())
+        assertEquals(blankDocument().pages[0], reopened.uiState.value.document?.pages?.first())
+    }
+
+    @Test
+    fun shrinkingInkRequiresConfirmationAndCancellationMakesNoEdit() = runTest(dispatcher.scheduler) {
+        val blank = blankDocument()
+        val ink = stroke().copy(samples = listOf(StrokeSample(500f, 700f, 0, pressure = 0.5f)))
+        val document = blank.copy(pages = listOf(blank.pages.single().copy(layers =
+            listOf(blank.pages.single().layers.single().copy(elements = listOf(ink))))))
+        val vm = EditorViewModel("document", FakeRepository(FakeDocumentSession(document)), SequenceIds(), FakeColorPreferences())
+        runCurrent()
+        val small = PaperSettings(300f, 400f, PageBackground.Blank)
+        vm.requestPaperSettings(small, PaperSettingsTarget.CURRENT_PAGE)
+        assertNotNull(vm.uiState.value.pendingPaperChange)
+        assertEquals(document, vm.uiState.value.document)
+        vm.dismissPaperResize()
+        assertEquals(document, vm.uiState.value.document)
+        vm.requestPaperSettings(small, PaperSettingsTarget.CURRENT_PAGE)
+        vm.confirmPaperResize()
+        runCurrent()
+        assertEquals(small, vm.currentPageForTest().paperSettings())
+        assertEquals(listOf(ink), vm.currentPageForTest().layers.single().elements)
+        vm.undo()
+        runCurrent()
+        assertEquals(document.pages, vm.uiState.value.document?.pages)
+    }
+
+    @Test
     fun pageActions_inheritPaperDeleteBlankAndUndo() = runTest(dispatcher.scheduler) {
         val document = blankDocument().copy(
             pages = listOf(
@@ -63,7 +117,7 @@ class EditorViewModelTest {
             ),
         )
         val session = FakeDocumentSession(document)
-        val viewModel = EditorViewModel("document", FakeRepository(session), SequenceIds())
+        val viewModel = EditorViewModel("document", FakeRepository(session), SequenceIds(), FakeColorPreferences())
         runCurrent()
 
         viewModel.addPage()
@@ -115,7 +169,7 @@ class EditorViewModelTest {
             val viewModel = EditorViewModel(
                 "document",
                 FakeRepository(FakeDocumentSession(document)),
-                SequenceIds(),
+                SequenceIds(), FakeColorPreferences(),
             )
             runCurrent()
 
@@ -137,7 +191,7 @@ class EditorViewModelTest {
             val viewModel = EditorViewModel(
                 "document",
                 FakeRepository(FakeDocumentSession(blankDocument())),
-                SequenceIds(),
+                SequenceIds(), FakeColorPreferences(),
             )
             runCurrent()
 
@@ -150,6 +204,37 @@ class EditorViewModelTest {
             assertEquals(EraserSize(10), viewModel.uiState.value.eraserSize)
             assertEquals(PenSize(75), viewModel.uiState.value.penSize)
         }
+
+    @Test
+    fun eraserModes_retainSeparateSizesAcrossPenSelection() = runTest(dispatcher.scheduler) {
+        val vm = EditorViewModel("document", FakeRepository(FakeDocumentSession(blankDocument())), SequenceIds(), FakeColorPreferences())
+        runCurrent()
+        vm.selectEraserSize(EraserSize(20))
+        vm.selectTool(InkTool.REGULAR_ERASER)
+        vm.selectEraserSize(EraserSize(42))
+        vm.selectTool(InkTool.PEN)
+        assertEquals(InkTool.REGULAR_ERASER, vm.uiState.value.eraserTool)
+        vm.selectTool(InkTool.STROKE_ERASER)
+        assertEquals(EraserSize(20), vm.uiState.value.eraserSize)
+        assertEquals(EraserSize(42), vm.uiState.value.regularEraserSize)
+    }
+
+    @Test
+    fun regularErase_isOneUndoableEditWithNewPieceIdentities() = runTest(dispatcher.scheduler) {
+        val original = stroke()
+        val initial = (blankDocument().applyCommand(DocumentCommand.AddStroke("add", "page", "layer", original), 2) as CommandResult.Applied).document
+        val vm = EditorViewModel("document", FakeRepository(FakeDocumentSession(initial)), SequenceIds(), FakeColorPreferences())
+        runCurrent()
+        assertTrue(vm.eraseStrokeParts(mapOf(original.id to listOf(original, original))))
+        runCurrent()
+        val pieces = vm.currentPageForTest().layers.single().elements
+        assertEquals(2, pieces.size)
+        assertEquals(2, pieces.map { it.id }.distinct().size)
+        assertTrue(pieces.none { it.id == original.id })
+        vm.undo()
+        runCurrent()
+        assertEquals(initial.pages, vm.uiState.value.document?.pages)
+    }
 
     private fun EditorViewModel.currentPageForTest() = uiState.value.document!!.pages
         .first { it.id == uiState.value.currentPageId }
@@ -214,6 +299,9 @@ private class FakeRepository(private val session: DocumentSession) : DocumentRep
     override suspend fun openDocument(documentId: String) = OpenDocumentOutcome.Opened(session)
     override suspend fun createFolder(name: String, parentFolderId: String?) =
         LibraryMutationOutcome.Failed("not needed")
+    override suspend fun renameFolder(folderId: String, name: String) = LibraryMutationOutcome.Completed
+    override suspend fun moveFolder(folderId: String, targetFolderId: String?) = LibraryMutationOutcome.Completed
+
     override suspend fun renameDocument(documentId: String, title: String) =
         LibraryMutationOutcome.Failed("not needed")
     override suspend fun moveDocument(documentId: String, targetFolderId: String?) =
@@ -227,4 +315,11 @@ private class FakeRepository(private val session: DocumentSession) : DocumentRep
 private class SequenceIds : IdentityGenerator {
     private var next = 0
     override fun nextIdentity(): String = "generated-${next++}"
+}
+
+private class FakeColorPreferences : com.andyvale.notetaking.core.contracts.EditorPreferencesRepository {
+    override val penColors = MutableStateFlow(com.andyvale.notetaking.core.contracts.PenColorState())
+    override fun selectPenColor(argb: Int) { penColors.value = penColors.value.copy(colors = penColors.value.colors.select(argb)) }
+    override fun toggleFavoriteColor(argb: Int) { penColors.value = penColors.value.copy(colors = penColors.value.colors.toggleFavorite(argb)) }
+    override fun retrySave() = Unit
 }

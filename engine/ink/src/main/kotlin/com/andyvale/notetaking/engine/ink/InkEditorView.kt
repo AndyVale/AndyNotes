@@ -23,7 +23,6 @@ import androidx.input.motionprediction.MotionEventPredictor
 import com.andyvale.notetaking.core.document.DocumentElement
 import com.andyvale.notetaking.core.document.NotePage
 import com.andyvale.notetaking.core.document.PageBackground
-import com.andyvale.notetaking.core.document.intersectsEraser
 
 /**
  * Owns the high-frequency MotionEvent and wet-ink path. Only completed edits leave this view.
@@ -49,7 +48,60 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             field = value
             refreshHoverPreview()
         }
+    var penColorArgb: Int = Color.BLACK
+        set(value) {
+            val opaque = value or Color.BLACK
+            if (field == opaque) return
+            field = opaque
+            penBrush = createPenBrush(penSize)
+            refreshHoverPreview()
+        }
+    var regularEraserSize: EraserSize = EraserSize.DEFAULT
+        set(value) { field = value; refreshHoverPreview() }
+    var eraserTool: InkTool = InkTool.STROKE_ERASER
+        set(value) { field = value; refreshHoverPreview() }
+    /** True accepts one completed edit; the owner must publish the resulting page via [setPage]. */
+    var onStrokePartsErased: (Map<String, List<DocumentElement.InkStroke>>) -> Boolean = { false }
+    private var eraserWorker = EraserWorker()
+    private var eraserGesture: EraserWorker.Gesture? = null
+    private var pendingPreview: EraserPreview? = null
+    private var eraserFrameScheduled = false
+    private var awaitingEraserPage: NotePage? = null
+    private val deferredInput = java.util.ArrayDeque<MotionEvent>()
+    private var committingEraser = false
+    private val eraserFrame = object : Runnable {
+        override fun run() {
+            eraserFrameScheduled = false
+            pendingPreview?.let { committedView.setEraserPreview(it); pendingPreview = null }
+            eraserGesture?.takeUnless { it.finished }?.requestPreview()
+            if (eraserGesture != null && awaitingEraserPage == null) scheduleEraserFrame()
+        }
+    }
+    internal val eraserPendingForTesting: Boolean get() = eraserGesture != null || awaitingEraserPage != null
+    internal var onEraserPreviewDrawnForTesting: (() -> Unit)? = null
+    internal val committedChunkCountForTesting: Int get() = committedView.chunkCount
+    private fun scheduleEraserFrame() {
+        if (!eraserFrameScheduled) { eraserFrameScheduled = true; postOnAnimation(eraserFrame) }
+    }
+    private fun recycleDeferredInput() { while (deferredInput.isNotEmpty()) deferredInput.removeFirst().recycle() }
+    private fun resumeDeferredInput() {
+        post {
+            while (deferredInput.isNotEmpty() && eraserGesture?.finished != true && awaitingEraserPage == null) {
+                val next = deferredInput.removeFirst()
+                try { dispatchTouchEvent(next) } finally { next.recycle() }
+            }
+        }
+    }
+    private var activeRegularEraser = false
+    private var activeEraserRadius = EraserSize.DEFAULT.radiusPoints
+    var onUndo: () -> Unit = {}
+    private val undoDetector = TwoFingerUndoDetector(
+        ViewConfiguration.get(context),
+        isOnCanvas = { x, y -> mapToDocument(x, y) },
+        onUndo = { onUndo() },
+    )
     var onStrokeCompleted: (CapturedStroke) -> Boolean = { false }
+    /** True accepts one completed edit; the owner must publish the resulting page via [setPage]. */
     var onStrokesErased: (Set<String>) -> Boolean = { false }
 
     private val committedView = CommittedInkView(context)
@@ -59,8 +111,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private val documentToView = Matrix()
     private val viewToDocument = Matrix()
     private val mappedPoint = FloatArray(2)
-    private val eraserStrokeIds = LinkedHashSet<String>()
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
+    private var activeDeviceId: Int? = null
     private var activeStrokeId: InProgressStrokeId? = null
     private var activeMode: ActiveMode? = null
     private var previousEraserX = 0f
@@ -74,6 +126,19 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private var baseTop = 0f
     private var lastScaleFocusX = 0f
     private var lastScaleFocusY = 0f
+    private var gestureViewport: FloatArray? = null
+    private val palmProfiles = PalmSizeProfiles(context)
+    private val fingerFilter = FingerContactFilter(
+        onEvent = ::handleFingerEvent,
+        onCancel = { event, rollback ->
+            undoDetector.reset()
+            cancelFingerNavigation(event)
+            if (rollback) restoreGestureViewport()
+            gestureViewport = null
+        },
+        profileForDevice = palmProfiles::forDevice,
+    )
+    private val touchDiagnostics = TouchContactDiagnostics(context)
     private var hoverX = 0f
     private var hoverY = 0f
     private var hoverToolType = MotionEvent.TOOL_TYPE_UNKNOWN
@@ -117,7 +182,10 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
                 return true
             }
         },
-    )
+    ).apply {
+        isQuickScaleEnabled = false
+        isStylusScaleEnabled = false
+    }
 
     private var penBrush: Brush = createPenBrush(penSize)
 
@@ -148,6 +216,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 
     init {
         clipChildren = false
+        committedView.onPreviewDrawn = { onEraserPreviewDrawnForTesting?.invoke() }
         contentDescription = context.getString(R.string.ink_surface_description)
         addView(
             committedView,
@@ -166,7 +235,21 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
 
     fun setPage(page: NotePage) {
-        if (this.page?.id != page.id) resetViewport()
+        if (this.page === page) return
+        val wasWaiting = awaitingEraserPage != null
+        awaitingEraserPage = null
+        if (!committingEraser) {
+            eraserGesture?.cancel(); eraserGesture = null; pendingPreview = null
+            if (!wasWaiting) recycleDeferredInput()
+        }
+        if (activeMode != null) cancelInteraction(null)
+        if (this.page?.id != page.id) {
+            undoDetector.reset()
+            fingerFilter.reset()
+            cancelFingerNavigation()
+            gestureViewport = null
+            resetViewport()
+        }
         this.page = page
         contentDescription = context.getString(
             when (page.background) {
@@ -175,42 +258,68 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
                 is PageBackground.SquareGrid -> R.string.ink_surface_grid_description
             },
         )
+        if (!workerDetached) eraserWorker.prepare(page)
         committedView.setPage(page)
         updateTransforms(width, height)
+        if (wasWaiting) resumeDeferredInput()
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
+        resetInputForWindowTransition()
         updateTransforms(width, height)
     }
 
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) resetInputForWindowTransition()
+    }
+
+    private fun resetInputForWindowTransition() {
+        undoDetector.reset()
+        fingerFilter.reset()
+        cancelFingerNavigation()
+        restoreGestureViewport()
+        gestureViewport = null
+        cancelInteraction(null)
+        clearHoverPreview()
+    }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) clearHoverPreview()
+        if (eraserGesture?.finished == true || awaitingEraserPage != null) {
+            deferredInput.addLast(MotionEvent.obtain(event))
+            return true
+        }
+        touchDiagnostics.record(event)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            clearHoverPreview()
+            parent?.requestDisallowInterceptTouchEvent(true)
+        }
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            parent?.requestDisallowInterceptTouchEvent(false)
+        }
         val actionToolType = event.getToolType(event.actionIndex)
+        fingerFilter.onTouchEvent(event, penActive = activeMode != null)
         if (activeMode == null &&
             (event.actionMasked == MotionEvent.ACTION_DOWN ||
                 event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) &&
             (actionToolType == MotionEvent.TOOL_TYPE_STYLUS ||
                 actionToolType == MotionEvent.TOOL_TYPE_ERASER)
         ) {
+            undoDetector.reset()
             cancelFingerNavigation(event)
             motionPredictor.record(event)
             return startInteraction(event)
         }
-        if (activeMode == null && event.containsOnlyFingerPointers()) {
-            if (event.pointerCount > 2) {
-                if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
-                    cancelFingerNavigation(event)
-                }
-                return true
-            }
-            scaleGestureDetector.onTouchEvent(event)
-            twoFingerPanTracker.onTouchEvent(
-                event = event,
-                scalingInProgress = scaleGestureDetector.isInProgress,
-            )
-            return true
-        }
+        if (activeMode == null) return true
+        // Separate pen/touch devices can reuse the same pointer IDs. An unrelated touch
+        // cancellation or UP must not finish or cancel the active pen/eraser operation.
+        if (event.deviceId != activeDeviceId) return true
+        val activeIndex = event.findPointerIndex(activePointerId)
+        val activeType = if (activeIndex >= 0) event.getToolType(activeIndex) else MotionEvent.TOOL_TYPE_UNKNOWN
+        if (event.actionMasked != MotionEvent.ACTION_CANCEL &&
+            activeType != MotionEvent.TOOL_TYPE_STYLUS && activeType != MotionEvent.TOOL_TYPE_ERASER
+        ) return true
         if (activeMode != null) motionPredictor.record(event)
         return when (event.actionMasked) {
             MotionEvent.ACTION_MOVE -> updateInteraction(event)
@@ -263,11 +372,31 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         inProgressView.removeFinishedStrokes(strokes.keys)
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (workerDetached) {
+            eraserWorker = EraserWorker()
+            inProgressView.addFinishedStrokesListener(this)
+            workerDetached = false
+            page?.let(eraserWorker::prepare)
+        }
+    }
+    private var workerDetached = false
+
     override fun onDetachedFromWindow() {
+        undoDetector.reset()
+        fingerFilter.reset()
+        cancelFingerNavigation()
+        gestureViewport = null
         cancelInteraction(null)
         clearHoverPreview()
         twoFingerPanTracker.cancel()
         inProgressView.removeFinishedStrokesListener(this)
+        eraserWorker.close()
+        workerDetached = true
+        recycleDeferredInput()
+        removeCallbacks(eraserFrame)
+        eraserFrameScheduled = false
         super.onDetachedFromWindow()
     }
 
@@ -282,10 +411,44 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         }
 
         activePointerId = event.getPointerId(pointerIndex)
+        activeDeviceId = event.deviceId
         clearHoverPreview()
         requestUnbufferedDispatch(event)
-        return if (tool == InkTool.STROKE_ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER) {
+        return if (tool != InkTool.PEN || toolType == MotionEvent.TOOL_TYPE_ERASER) {
+            activeRegularEraser = tool == InkTool.REGULAR_ERASER ||
+                (tool == InkTool.PEN && eraserTool == InkTool.REGULAR_ERASER)
+            activeEraserRadius = if (activeRegularEraser) regularEraserSize.radiusPoints else eraserSize.radiusPoints
             activeMode = ActiveMode.ERASER
+            val sourcePage = requireNotNull(page)
+            lateinit var gesture: EraserWorker.Gesture
+            gesture = eraserWorker.begin(sourcePage, activeRegularEraser, activeEraserRadius,
+                onPreview = { preview ->
+                    if (eraserGesture === gesture && page === sourcePage) {
+                        pendingPreview = preview; scheduleEraserFrame()
+                    }
+                }, onFinished = { preview ->
+                    if (eraserGesture === gesture && page === sourcePage) {
+                        pendingPreview = null
+                        committedView.setEraserPreview(preview)
+                        committingEraser = true
+                        val accepted = try {
+                            android.os.Trace.beginSection("Eraser.commit")
+                            when {
+                                preview.replacements.isNotEmpty() -> onStrokePartsErased(preview.replacements)
+                                preview.hidden.isNotEmpty() -> onStrokesErased(preview.hidden)
+                                else -> false
+                            }
+                        } finally { android.os.Trace.endSection(); committingEraser = false }
+                        eraserGesture = null
+                        if (accepted && page === sourcePage) awaitingEraserPage = sourcePage
+                        else {
+                            if (!accepted) committedView.setEraserPreview(EraserPreview(emptySet(), emptyMap(), emptyMap()))
+                            resumeDeferredInput()
+                        }
+                    }
+                })
+            eraserGesture = gesture
+            scheduleEraserFrame()
             previousEraserX = mappedPoint[0]
             previousEraserY = mappedPoint[1]
             eraseSegment(previousEraserX, previousEraserY, previousEraserX, previousEraserY)
@@ -327,6 +490,10 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 
     private fun finishInteraction(event: MotionEvent): Boolean {
         val mode = activeMode ?: return false
+        if (event.flags and MotionEvent.FLAG_CANCELED != 0) {
+            cancelInteraction(event)
+            return true
+        }
         when (mode) {
             ActiveMode.PEN -> activeStrokeId?.let { strokeId ->
                 inProgressView.finishStroke(event, activePointerId, strokeId)
@@ -334,10 +501,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             ActiveMode.ERASER -> {
                 val pointerIndex = event.findPointerIndex(activePointerId)
                 if (pointerIndex >= 0) updateEraser(event, pointerIndex)
-                val erased = eraserStrokeIds.toSet()
-                if (erased.isNotEmpty() && !onStrokesErased(erased)) {
-                    committedView.setHiddenStrokeIds(emptySet())
-                }
+                eraserGesture?.finish()
             }
         }
         clearInteractionState()
@@ -357,15 +521,20 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 
     private fun cancelInteraction(event: MotionEvent?) {
         activeStrokeId?.let { strokeId -> inProgressView.cancelStroke(strokeId, event) }
-        committedView.setHiddenStrokeIds(emptySet())
+        if (!committingEraser) {
+            eraserGesture?.cancel(); eraserGesture = null; pendingPreview = null
+            awaitingEraserPage = null
+            recycleDeferredInput()
+        }
+        committedView.setEraserPreview(EraserPreview(emptySet(), emptyMap(), emptyMap()))
         clearInteractionState()
     }
 
     private fun clearInteractionState() {
         activePointerId = MotionEvent.INVALID_POINTER_ID
+        activeDeviceId = null
         activeStrokeId = null
         activeMode = null
-        eraserStrokeIds.clear()
     }
 
     private fun updateEraser(event: MotionEvent, pointerIndex: Int) {
@@ -388,19 +557,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
 
     private fun eraseSegment(fromX: Float, fromY: Float, toX: Float, toY: Float) {
-        committedView.domainStrokes.forEach { stroke ->
-            if (stroke.id !in eraserStrokeIds && stroke.intersectsEraser(
-                    fromXPoints = fromX,
-                    fromYPoints = fromY,
-                    toXPoints = toX,
-                    toYPoints = toY,
-                    eraserRadiusPoints = eraserSize.radiusPoints,
-                )
-            ) {
-                eraserStrokeIds += stroke.id
-            }
-        }
-        committedView.setHiddenStrokeIds(eraserStrokeIds)
+        eraserGesture?.add(listOf(EraserSweep(fromX, fromY, toX, toY)))
     }
 
     private fun mapToDocument(viewX: Float, viewY: Float): Boolean {
@@ -466,8 +623,35 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         )
     }
 
-    private fun cancelFingerNavigation(event: MotionEvent) {
-        val cancelEvent = MotionEvent.obtain(event)
+    private fun handleFingerEvent(event: MotionEvent, allowUndo: Boolean) {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            gestureViewport = floatArrayOf(viewportScale, viewportPanX, viewportPanY)
+        }
+        if (!allowUndo) undoDetector.reset()
+        if (allowUndo && undoDetector.onTouchEvent(event)) {
+            cancelFingerNavigation(event)
+            restoreGestureViewport()
+        } else if (event.pointerCount <= 2) {
+            scaleGestureDetector.onTouchEvent(event)
+            twoFingerPanTracker.onTouchEvent(event, scaleGestureDetector.isInProgress)
+        } else {
+            cancelFingerNavigation(event)
+            restoreGestureViewport()
+        }
+        if (event.actionMasked == MotionEvent.ACTION_UP) gestureViewport = null
+    }
+
+    private fun restoreGestureViewport() {
+        val previous = gestureViewport ?: return
+        viewportScale = previous[0]
+        viewportPanX = previous[1]
+        viewportPanY = previous[2]
+        updateTransforms(width, height)
+    }
+
+    private fun cancelFingerNavigation(event: MotionEvent? = null) {
+        val cancelEvent = if (event != null) MotionEvent.obtain(event)
+            else MotionEvent.obtain(0, 0, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
         try {
             cancelEvent.action = MotionEvent.ACTION_CANCEL
             scaleGestureDetector.onTouchEvent(cancelEvent)
@@ -485,7 +669,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 
     private fun createPenBrush(size: PenSize): Brush = PressurePenBrush.create(
         sizePoints = size.points,
-        colorArgb = PEN_COLOR_ARGB,
+        colorArgb = penColorArgb,
         epsilonPoints = PEN_EPSILON_POINTS,
     )
 
@@ -495,18 +679,18 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             return
         }
         val documentScale = baseScale * viewportScale
-        if (hoverToolType == MotionEvent.TOOL_TYPE_ERASER || tool == InkTool.STROKE_ERASER) {
+        if (hoverToolType == MotionEvent.TOOL_TYPE_ERASER || tool != InkTool.PEN) {
             hoverPreviewView.showEraser(
                 x = hoverX,
                 y = hoverY,
-                radius = eraserSize.radiusPoints * documentScale,
+                radius = (if (tool == InkTool.REGULAR_ERASER || (tool == InkTool.PEN && eraserTool == InkTool.REGULAR_ERASER)) regularEraserSize else eraserSize).radiusPoints * documentScale,
             )
         } else {
             hoverPreviewView.showPen(
                 x = hoverX,
                 y = hoverY,
                 radius = penSize.points * documentScale / 2f,
-                color = PEN_COLOR_ARGB,
+                color = penColorArgb,
             )
         }
     }
@@ -527,7 +711,6 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         const val PAGE_MARGIN_DP = 12f
         const val MIN_VIEWPORT_SCALE = 1f
         const val MAX_VIEWPORT_SCALE = 5f
-        const val PEN_COLOR_ARGB = Color.BLACK
     }
 }
 
@@ -576,13 +759,14 @@ private class HoverPreviewView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        android.os.Trace.beginSection("Ink.hoverDraw")
+        try {
         super.onDraw(canvas)
         if (isPreviewVisible) canvas.drawCircle(centerX, centerY, radius, previewPaint)
+
+        } finally { android.os.Trace.endSection() }
     }
 }
-
-private fun MotionEvent.containsOnlyFingerPointers(): Boolean =
-    (0 until pointerCount).all { getToolType(it) == MotionEvent.TOOL_TYPE_FINGER }
 
 private fun Float.constrainToViewport(
     pageStart: Float,
@@ -685,36 +869,72 @@ private class CommittedInkView(context: Context) : View(context) {
     private val documentToView = Matrix()
     private val cache = mutableMapOf<String, CachedStroke>()
     private var renderedStrokes: List<CachedStroke> = emptyList()
+    private var chunks: List<RenderChunk> = emptyList()
+    val chunkCount: Int get() = chunks.size
+    private var nextGroup = 0
     private var pendingStrokes: List<Stroke> = emptyList()
+    private var partialPreview: Map<String, List<Stroke>> = emptyMap()
     private var hiddenStrokeIds: Set<String> = emptySet()
+    private val preparedFragments = java.util.IdentityHashMap<List<com.andyvale.notetaking.core.document.StrokeSample>, Pair<Stroke, Int>>()
+    var onPreviewDrawn: (() -> Unit)? = null
+    private var previewNeedsDraw = false
     private var page: NotePage? = null
-
-    val domainStrokes: List<DocumentElement.InkStroke>
-        get() = renderedStrokes.map { it.domain }
 
     init {
         setBackgroundColor(Color.rgb(238, 238, 238))
-        setLayerType(LAYER_TYPE_HARDWARE, null)
+        // Individual committed chunks already cache display lists. A full-view hardware
+        // layer forces a costly offscreen-layer flush whenever any chunk changes.
     }
 
     fun setPage(page: NotePage) {
+        if (this.page?.id != page.id) { cache.clear(); nextGroup = 0 }
         this.page = page
+        val oldChunks = java.util.IdentityHashMap<CachedStroke, RenderChunk>()
+        chunks.forEach { oldChunks[it.strokes.first()] = it }
         val domainStrokes = page.layers.flatMap { layer ->
             layer.elements.filterIsInstance<DocumentElement.InkStroke>()
         }
-        renderedStrokes = domainStrokes.map { domain ->
-            cache[domain.id]
-                ?.takeIf { it.domain === domain }
-                ?: CachedStroke(domain, domain.toSdkStroke()).also { cache[domain.id] = it }
+        val updatedStrokes = ArrayList<CachedStroke>(domainStrokes.size)
+        var previousGroup: Int? = null
+        var groupCount = 0
+        for (domain in domainStrokes) {
+            val cached = cache[domain.id]?.takeIf { it.domain === domain }
+            val rendered = cached ?: run {
+                val prepared = preparedFragments[domain.samples]
+                val group = prepared?.second ?: if (previousGroup != null && groupCount < 32) previousGroup else nextGroup++
+                CachedStroke(domain, prepared?.first ?: domain.toSdkStroke(), requireNotNull(group))
+                    .also { cache[domain.id] = it }
+            }
+            if (rendered.group == previousGroup) groupCount++ else { previousGroup = rendered.group; groupCount = 1 }
+            updatedStrokes += rendered
         }
+        renderedStrokes = updatedStrokes
+        val updatedChunks = ArrayList<RenderChunk>()
+        var first = 0
+        while (first < renderedStrokes.size) {
+            var end = first + 1
+            while (end < renderedStrokes.size && end-first < 32 && renderedStrokes[end].group == renderedStrokes[first].group) end++
+            val strokes = renderedStrokes.subList(first, end).toList()
+            val previous = oldChunks[strokes.first()]
+            updatedChunks += previous?.takeIf { old -> old.strokes.size == strokes.size && strokes.indices.all { old.strokes[it] === strokes[it] } }
+                ?: RenderChunk(strokes)
+            first = end
+        }
+        val retainedChunks = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<RenderChunk, Boolean>())
+        retainedChunks.addAll(updatedChunks)
+        chunks.filterNot { it in retainedChunks }.forEach { it.node.discardDisplayList() }
+        chunks = updatedChunks
         val liveIds = domainStrokes.mapTo(HashSet()) { it.id }
         cache.keys.retainAll(liveIds)
         pendingStrokes = emptyList()
         hiddenStrokeIds = emptySet()
+        partialPreview = emptyMap()
+        preparedFragments.clear()
         invalidate()
     }
 
     fun setTransform(page: NotePage, transform: Matrix) {
+        if (documentToView != transform) chunks.forEach { it.dirty = true }
         documentToView.set(transform)
         val corners = floatArrayOf(0f, 0f, page.widthPoints, page.heightPoints)
         documentToView.mapPoints(corners)
@@ -727,38 +947,127 @@ private class CommittedInkView(context: Context) : View(context) {
         invalidate()
     }
 
-    fun setHiddenStrokeIds(strokeIds: Set<String>) {
-        hiddenStrokeIds = strokeIds.toSet()
+    fun setEraserPreview(preview: EraserPreview) {
+        if (hiddenStrokeIds == preview.hidden && partialPreview === preview.meshes) return
+        val changedIds = HashSet<String>()
+        hiddenStrokeIds.forEach { if (it !in preview.hidden) changedIds += it }
+        preview.hidden.forEach { if (it !in hiddenStrokeIds) changedIds += it }
+        partialPreview.forEach { (id, pieces) -> if (preview.meshes[id] !== pieces) changedIds += id }
+        preview.meshes.forEach { (id, pieces) -> if (partialPreview[id] !== pieces) changedIds += id }
+        val changedGroups = changedIds.mapNotNullTo(HashSet()) { cache[it]?.group }
+        chunks.forEach { if (it.strokes.first().group in changedGroups) it.dirty = true }
+        hiddenStrokeIds = preview.hidden
+        partialPreview = preview.meshes
+        preparedFragments.clear()
+        preview.replacements.forEach { (id, pieces) -> pieces.forEachIndexed { i, piece ->
+            preparedFragments[piece.samples] = preview.meshes.getValue(id)[i] to (cache[id]?.group ?: nextGroup++)
+        } }
+        previewNeedsDraw = true
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        canvas.drawRect(pageRect, pagePaint)
-        page?.let { currentPage ->
+        android.os.Trace.beginSection("Ink.committedDraw")
+        try {
+            super.onDraw(canvas)
+            canvas.drawRect(pageRect, pagePaint)
+            page?.let { currentPage ->
+                canvas.withSave {
+                    clipRect(pageRect)
+                    concat(documentToView)
+                    drawPaperBackground(this, currentPage)
+                }
+            }
+            canvas.drawRect(pageRect, pageBorderPaint)
             canvas.withSave {
                 clipRect(pageRect)
-                concat(documentToView)
-                drawPaperBackground(this, currentPage)
+                if (isHardwareAccelerated) {
+                    // Small tight layers reduce GPU/Vulkan work for unchanged ink. Bound their
+                    // combined area to two viewports; widely scattered chunks stay display-list only.
+                    val viewportArea = width.toLong()*height
+                    var remainingLayerPixels = viewportArea*2
+                    chunks.forEach { chunk ->
+                        val bounds = RectF(chunk.documentBounds)
+                        documentToView.mapRect(bounds)
+                        bounds.inset(-1f,-1f)
+                        if (!bounds.intersect(0f,0f,width.toFloat(),height.toFloat())) {
+                            if (chunk.layer) {
+                                chunk.node.setUseCompositingLayer(false,null)
+                                chunk.layer = false
+                            }
+                            chunk.node.discardDisplayList()
+                            chunk.dirty = true
+                            return@forEach
+                        }
+                        val left = kotlin.math.floor(bounds.left).toInt()
+                        val top = kotlin.math.floor(bounds.top).toInt()
+                        val right = kotlin.math.ceil(bounds.right).toInt()
+                        val bottom = kotlin.math.ceil(bounds.bottom).toInt()
+                        val area = (right-left).toLong()*(bottom-top)
+                        val cacheLayer = area <= viewportArea/8 && area <= remainingLayerPixels
+                        if (cacheLayer) remainingLayerPixels -= area
+                        if (chunk.layer != cacheLayer) {
+                            chunk.node.setUseCompositingLayer(cacheLayer,null)
+                            chunk.layer = cacheLayer
+                        }
+                        if (chunk.dirty || !chunk.node.hasDisplayList() || chunk.node.left != left || chunk.node.top != top ||
+                            chunk.node.right != right || chunk.node.bottom != bottom) {
+                            chunk.node.setPosition(left,top,right,bottom)
+                            val recording = chunk.node.beginRecording(right-left,bottom-top)
+                            try {
+                                recording.translate(-left.toFloat(),-top.toFloat())
+                                drawStrokes(recording, chunk.strokes)
+                            } finally { chunk.node.endRecording() }
+                            chunk.dirty = false
+                        }
+                        drawRenderNode(chunk.node)
+                    }
+                    if (pendingStrokes.isNotEmpty()) drawStrokes(this, emptyList())
+                } else drawStrokes(this, renderedStrokes)
             }
-        }
-        canvas.drawRect(pageRect, pageBorderPaint)
-        canvas.withSave {
-            clipRect(pageRect)
-            viewRenderer.drawWithStrokes(this) { drawCanvas, scope ->
-                drawCanvas.concat(documentToView)
-                renderedStrokes.forEach { rendered ->
-                    if (rendered.domain.id !in hiddenStrokeIds) scope.drawStroke(rendered.sdk)
+        } finally { android.os.Trace.endSection() }
+        if (previewNeedsDraw) { previewNeedsDraw = false; onPreviewDrawn?.invoke() }
+    }
+
+    private fun drawStrokes(canvas: Canvas, strokes: List<CachedStroke>) {
+        viewRenderer.drawWithStrokes(canvas) { drawCanvas, scope ->
+            drawCanvas.concat(documentToView)
+            strokes.forEach { rendered ->
+                if (rendered.domain.id !in hiddenStrokeIds) {
+                    val pieces = partialPreview[rendered.domain.id]
+                    if (pieces == null) scope.drawStroke(rendered.sdk) else pieces.forEach(scope::drawStroke)
                 }
-                pendingStrokes.forEach(scope::drawStroke)
+            }
+            // Pending wet-to-dry handoff is drawn once, outside the cached committed chunks.
+            if (strokes === renderedStrokes || strokes.isEmpty()) pendingStrokes.forEach(scope::drawStroke)
+        }
+    }
+    private class RenderChunk(val strokes: List<CachedStroke>) {
+        val node = android.graphics.RenderNode("ink-chunk")
+        var dirty = true
+        var layer = false
+        val documentBounds = RectF().apply {
+            var initialized = false
+            strokes.forEach { stroke ->
+                val padding = stroke.domain.brush.sizePoints + stroke.domain.brush.epsilonPoints
+                stroke.domain.samples.forEach { sample ->
+                    if (!initialized) {
+                        set(sample.xPoints-padding,sample.yPoints-padding,sample.xPoints+padding,sample.yPoints+padding)
+                        initialized = true
+                    } else union(sample.xPoints-padding,sample.yPoints-padding,sample.xPoints+padding,sample.yPoints+padding)
+                }
             }
         }
     }
-
     private data class CachedStroke(
         val domain: DocumentElement.InkStroke,
         val sdk: Stroke,
+        val group: Int,
     )
+    override fun onDetachedFromWindow() {
+        chunks.forEach { it.node.discardDisplayList(); it.dirty = true }
+        super.onDetachedFromWindow()
+    }
 
     private fun drawPaperBackground(canvas: Canvas, page: NotePage) {
         when (val background = page.background) {

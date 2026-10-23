@@ -94,6 +94,14 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    fun renameFolder(folderId: String, name: String) {
+        runMutation { repository.renameFolder(folderId, name) }
+    }
+
+    fun moveFolder(folderId: String, targetFolderId: String?) {
+        runMutation { repository.moveFolder(folderId, targetFolderId) }
+    }
+
     fun renameDocument(documentId: String, title: String) {
         runMutation { repository.renameDocument(documentId, title) }
     }

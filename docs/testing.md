@@ -1,0 +1,545 @@
+# Testing strategy and acceptance
+
+Status: the foundation plus basic blank-note, stylus, whole-stroke eraser, and
+private-save test harnesses exist. Xournal++/PDF compatibility, process-death,
+physical-stylus/palm, broader performance coverage, and CI coverage remain planned and
+must be added with the capabilities they verify.
+
+Read [AGENTS.md](../AGENTS.md) and use the local
+[testing-setup skill](../.agents/skills/testing/testing-setup/SKILL.md), including
+the references relevant to the chosen test stack. Use the
+[Android CLI skill](../.agents/skills/devtools/android-cli/SKILL.md) for tooling and
+device interaction. Apply
+[Android profiler](../.agents/skills/profilers/android-profiler/SKILL.md) and
+[Compose performance](../.agents/skills/jetpack-compose/jetpack-compose-performance/SKILL.md)
+for measured performance investigations, and the
+[intent](../.agents/skills/security/android-intent-security/SKILL.md) and
+[permissions](../.agents/skills/security/android-permissions-security/SKILL.md)
+security skills for external-boundary tests. This documentation does not authorize
+installing a test stack before implementation starts.
+
+## Implemented test stack
+
+The project currently has:
+
+- JUnit4 and Kotlin serialization coverage for the saveable Navigation 3 key.
+- Pure JVM tests for blank A4/layer invariants, ordered document commands,
+  revision changes, duplicate identities, and whole-stroke eraser geometry.
+- Coroutine/Robolectric tests for ordered saving, bounded failure behavior,
+  retry, revision retention, corrupt-snapshot fallback/replacement, and refusing
+  to overwrite an unsupported newer storage schema.
+- Robolectric Compose tests for library/editor behavior and tool selection, using
+  the stable Compose test-v2 rules.
+- Hilt's test application/runner plus instrumented Compose tests for launch and
+  Navigation 3 state restoration, note creation, backing out, and reopening.
+- Instrumented tests for actual private-file storage and for synthetic Android
+  finger, stylus, and eraser MotionEvents through the AndroidX Ink surface.
+- JaCoCo 0.8.15 HTML/XML reports. Coverage is diagnostic, not a release target.
+
+The library and editor have 400×500 dp and 900×1000 dp Compose previews. Automated
+screenshot baselines are not configured: with stable AGP 9.4.1, the available
+standalone screenshot plugin path is experimental and deprecated, while AGP test
+suites require the 9.5 alpha line. The project was not moved to an alpha build
+tool solely for screenshots. Revisit this when the test-suite path is stable or
+when an approved UI milestone justifies the temporary tooling tradeoff.
+
+## Priorities and test placement
+
+The highest risks are lost edits, incompatible exports, wrong coordinates, and
+unreliable pen/palm handling. Test those before polishing secondary screens.
+Prefer fast deterministic tests for pure rules, integration tests for real
+boundaries, and a small set of complete user journeys. Test outcomes rather than
+private helper calls, and prefer fakes over extensive mocking.
+
+| Area | Planned location and approach |
+| --- | --- |
+| Document geometry and commands | `core/document/src/test`: local JVM tests with deterministic fixtures and generated command sequences. |
+| Repositories and persistence | `data/library/src/test` for logic/failure fakes; `src/androidTest` for actual Android storage/database behavior. |
+| XOPP codec | `format/xopp/src/test` with desktop-generated fixtures and semantic checks; desktop reopen/edit acceptance recorded separately. |
+| Import/export orchestration | `data/transfer/src/test` plus `src/androidTest` for document providers, descriptors, and cancellation. |
+| Screen state and behavior | Feature `src/test` for ViewModels and supported local UI tests; `src/androidTest` where platform integration is required. |
+| Ink/PDF integration | Engine tests for mappings plus device tests for rendering, pointer events, resource cleanup, and lifecycle. |
+| Complete user journeys | App instrumented tests, with physical-device checks for stylus and system behavior that cannot be simulated faithfully. |
+| Performance | A benchmark module when a runnable editor exists, plus documented physical pen-latency measurements. |
+
+Keep fixtures with the boundary they test. Create a shared testing module only
+when there is actual reuse. Do not put private lecture notes, exports, recognized
+text, or device diagnostics containing user data in the repository.
+
+## Test stack defaults
+
+At bootstrap, inspect the actual build and use compatible stable dependencies.
+The local testing skill provides the starting defaults: JUnit4, Compose testing
+for Compose screens, and Robolectric for supported local Android/UI behavior.
+Add coroutine test utilities for deterministic asynchronous tests. Use Espresso
+only where View interaction needs it. Hilt integration tests follow its test
+application/runner and replacement
+binding guidance; plain core tests should not require Android DI startup.
+
+Use instrumented tests for the real SQLite implementation if Room is chosen,
+file descriptors, system pickers, permissions, and lifecycle behavior. Fakes must
+not be the only evidence for a persistence or Android security claim. Add UI
+Automator only for journeys that cross system UI. A mocking dependency is optional.
+
+Choose screenshot tooling against the actual AGP version and the skill's matching
+instructions. Do not upgrade to an alpha build tool solely to enable a testing
+example, or combine incompatible screenshot setups. Device screenshots are useful
+for system insets and the Ink/PDF surface when host rendering cannot reproduce it.
+Record baseline paths and review/update commands once a framework exists.
+
+Coverage reports can identify missing cases, but coverage percentage is not a
+release criterion by itself. A save-failure regression test is more valuable than
+tests that merely repeat every getter or verify implementation call order.
+
+## Library UI and navigation acceptance
+
+See [library navigation](library-navigation.md) for icon, rename, drag/drop, and
+parent-entry behavior and the manual acceptance checklist. Local tests exercise
+folder mutation failure and reopen, cycle rejection, independent title actions,
+parent navigation in an empty folder, and drop acceptance. App tests address icons
+by semantic name and scope destructive checks to their own newly created notes.
+
+On 23 October 2026, document/library/editor/repository local tests, all lint checks,
+debug assembly, and all seven app tests passed on the TCL 9469X (Android 16),
+including native note/folder drags into a folder and back through `..`. Manual
+tablet drags and phone-emulator icon/label checks passed; a phone cold relaunch
+retained hierarchy and names. Android Studio sync/build passed. CLI previews
+remained unavailable because of a generated-resource resolution error; broader
+large-text, dark-theme, stylus, and large-library checks remain unverified. See
+[the verification record](library-navigation.md#verification-record--23-october-2026).
+
+The compact creation-header revision also passed library tests/lint, debug
+assembly, and all seven tablet app tests on 23 October 2026. Existing library
+behavior tests verify the root information action and its absence inside folders;
+the phone header was visually checked in the emulator.
+
+## Compact editor toolbar and colors — first milestone
+
+See [editor toolbar](editor-toolbar.md) for current implemented behavior. This
+section records the first toolbar revision; the paper-settings revision is below.
+Color-queue tests cover opaque conversion, bounded
+unique recents, stable favorite order, and unpinning. Preference-store tests cover
+restart persistence, corrupt-record feedback without automatic overwrite, and
+failed-write retry. Editor tests cover hidden sliders, independent eraser modes,
+custom color validation, pinning, outside-contact dismissal, repeated menu-button
+toggle, and reachable wrapped controls at 360 dp with 1.5× text.
+
+The real app-window test opens the pen popup, uses Back to dismiss it without
+leaving the note, reopens it, and injects a stylus stroke. Revision 1 must become
+durable from that same first contact, with the menu closed. The Ink device test
+also verifies that a captured stroke retains the selected blue brush color.
+
+On 23 October 2026, 59 local tests passed across contracts (2), library storage
+(28), editor (9), and Ink (20). All 11 Ink device tests and all nine app tests
+passed on the TCL 9469X (Android 16), including the existing library/navigation,
+save/reopen, page undo, and app-window two-finger undo checks. Ink/app lint and
+debug assembly passed; lint retains existing page-message plural-candidate and
+Gradle-update advisory warnings. Tablet portrait/landscape and a phone API 37
+emulator layout were checked visually. Original tablet rotation lock was restored.
+All installs used `adb install -r` and direct instrumentation, preserving notes.
+Large text has local layout coverage; manual physical-pen feel, dark-theme visual
+review, and repeated Android Studio sync remain unverified for this milestone.
+The color-preference file does not change the note snapshot schema. The later
+paper-settings revision below introduces snapshot schema 3.
+
+## Paper settings, tool icons, and palette limits — review revision
+
+On 23 October 2026, 86 local tests passed: document (20), contracts (3), library
+storage (30), editor (13), and Ink (20). App/Ink lint, debug assembly, and both
+instrumentation APK assemblies passed. All 10 app-window tests and all 11 Ink
+device tests passed on the TCL 9469X (Android 16), using in-place installs and
+direct instrumentation to preserve existing notes.
+
+Paper tests cover A5 landscape selection, custom millimeter dimensions and
+invalid input, each of This page / Future pages / All pages, atomic undo, retained
+ink when shrinking, and warning cancellation. The app-window test applies each
+target, undoes an all-pages change, reopens the note, and verifies that a newly
+added page still uses its saved preset. Storage tests verify schema-3 preset
+round trips and schema-2 documents without a preset. Older builds that only
+support schema 2 cannot reopen notes saved by this revision; see
+[storage compatibility](storage-and-formats.md).
+
+Tool tests verify stable toolbar positions when switching eraser mode and
+independent eraser sizes. Palette tests cover four recent colors, twelve pinned
+colors, unpinning at capacity, and loading older eight-recent profiles while
+preserving existing pins. The complete paper dialog was visually checked on the
+landscape tablet and phone API 37 emulator. Physical handwriting feel, dark-theme
+visual review, and a fresh Android Studio sync were not repeated. To try it in
+Android Studio, open the repository root, run `app`, open a note, and tap the gear
+beside Add page; choose a format or Custom and one of the three apply buttons.
+
+## Indexed eraser responsiveness — review milestone
+
+The [eraser performance report](eraser-performance.md) records the generated
+1,000/5,000-stroke fixture, Perfetto evidence, release-variant fixture command,
+measurement semantics, and limits. The local checks now pass 91 tests: document
+25, contracts 3, storage 30, editor 13, and Ink 20. App/Ink lint and debug assembly
+pass, with the existing Gradle-version advisory. The production app-window suite
+passes all 11 cases, including both erasers, atomic undo, and reopening. All 16
+Ink device cases and the isolated performance case pass. Ink device coverage adds ordered consecutive gestures, stale/rejected worker results, and
+hardware-rendered cut/restore pixels. Physical pen acceptance and fresh IDE sync
+are still unverified; synthetic events do not establish them.
+
+## Two-finger undo acceptance
+
+The local `TwoFingerUndoDetectorTest` covers staggered contacts, matching counts,
+one undo per pair, movement, excess fingers, cancellation, holds, off-canvas
+contacts, stylus contamination, timeouts, distant taps, and reset. Connected Ink
+checks verify callback count and unchanged viewport alongside existing pan/zoom
+checks. The app-window regression injects actual Android pointer events 120 ms
+apart and verifies page undo through the editor callback. Three-finger contacts
+on the TCL window are canceled by the system; the test verifies that the resulting
+cancellation leaves the page unchanged before verifying two-finger undo.
+
+The initial direct-to-view synthetic three-finger test bypassed the system routing
+that caused the physical-device failure. It was insufficient acceptance evidence.
+The new window-level test guards that missing integration boundary. Temporary
+event-count diagnostics were removed; no note contents or coordinates are logged.
+On 23 October 2026, the local Ink/editor suites, lint for both modules, debug
+assembly, the connected Ink suite, and the targeted app-window regression passed
+on the TCL 9469X running Android 16. The final build was installed in place without
+clearing the library. Physical finger/palm comfort remains a manual acceptance check. Existing undo
+command/session coverage applies to strokes, both erasers, and page changes.
+
+## Palm rejection and calibration
+
+`FingerContactFilterTest` covers a held excluded palm across repeated chords,
+measured versus unknown palms, independent pen/touch devices with reused pointer
+IDs, pointer index changes, per-pointer rejection, growing contacts, lifecycle
+reset, global cancellation, and preserved MOVE history. Invalid or overlapping
+measurements cannot create a size profile. The Ink device suite additionally
+checks repeated undo/pinch/pan with a held contact, viewport rollback without
+document undo, and eraser completion despite unrelated palm cancellation.
+
+Run local regression checks with `./gradlew :engine:ink:testDebugUnitTest
+:feature:editor:testDebugUnitTest`, then Ink/app lint and debug assembly. Device
+tests must preserve the existing app installation: install updated APKs with
+`adb install -r`, then run the instrumentation runner directly. Do not uninstall
+or clear the main app to run tests against a tablet containing real notes.
+
+The debug build includes a blank calibration activity, absent from release:
+
+```sh
+adb shell am start -n com.andyvale.notetaking/com.andyvale.notetaking.engine.ink.PalmCalibrationActivity
+```
+
+1. Keep the pen away. Choose **Record fingers** and place/lift the fingers normally
+   used for gestures in the blank area, at least five contacts. Include light and
+   firm contact and both orientations; completed measurements survive rotation.
+2. Lift all contacts, choose **Record palms**, then rest/lift the palm naturally
+   at least five times. Collect the same range of pressure/orientation. Do not
+   label intentional fingers as palms. System-canceled palm contacts may supply
+   measurements; palms dropped before delivery cannot.
+3. Choose **Use measured profile**. Zero/missing sizes, fewer than five contacts
+   of either class, or insufficient separation refuse saving. Calibration retains
+   only bounded contact-size peaks and a device descriptor, never positions or
+   note content. Profile preferences persist across restarts; reopening the editor
+   loads them. **Clear profile** removes profiles without changing notes.
+4. Return to a note and test a palm held down before, during, and after writing.
+   Lift the pen, then perform repeated two-finger double-taps, pinch, and pan with
+   fresh fingers while leaving the palm down. Also test with the pen entirely
+   away. Confirm no unintended ink, erasing, undo, or viewport jumps. Compare
+   ordinary fingers without the palm, including the largest/firmest finger contact.
+5. Reject the profile if normal fingers stop working or palm movement navigates.
+   Clear/recalibrate; do not weaken thresholds just to pass. Missing delivery or
+   whole-stream system cancellation remains a device limitation to report.
+
+Optional debug metadata logging (off by default) helps distinguish delivery from
+recognition problems:
+
+```sh
+adb shell setprop log.tag.NoteTouch DEBUG
+adb logcat -s NoteTouch:D '*:S'
+# After the diagnostic session:
+adb shell setprop log.tag.NoteTouch INFO
+```
+
+Use it only during blank-surface diagnostics. Logs contain action/index/flags,
+elapsed time, pointer IDs/tool types, contact dimensions, and pressure; no
+coordinates, document identities, content, or paths. MOVE output is rate limited.
+Release builds do not emit this diagnostic metadata. These are diagnostic
+measurements, not a latency benchmark or evidence of physical palm acceptance.
+
+On 23 October 2026, 20 Ink and seven editor local tests passed, along with all
+11 Ink instrumented tests and the targeted app-window undo regression on the
+TCL 9469X (Android 16). Ink/app lint, debug assembly, and Ink release assembly
+passed; Ink lint reported no issues. The release manifest has no calibration
+activity. The debug calibration screen was checked visually on the tablet and
+the app was updated in place. The firmware reported framework palm rejection
+disabled and contact-size resolution zero; no input settings were changed.
+No physical calibration profile or physical palm acceptance is claimed until
+the user completes the procedure above. Android Studio sync was not repeated
+for this change; no build dependency or module configuration changed.
+
+## Regular eraser acceptance
+
+Regression coverage includes sparse-stroke clipping, tap and swept erasing, misses,
+complete deletion, repeated cuts, interpolated cut boundaries, replacement identity
+validation, independent eraser positions, label/slider mode switching, undo, and
+snapshot round trips. The Ink device suite includes a regular-eraser tap that splits
+a sparse stroke and a canceled gesture that must not commit.
+
+On 23 October 2026 the document, Ink, editor, and library local tests, all Android
+lint checks, debug assembly, and the complete Ink connected suite passed on the
+TCL 9469X running Android 16. Android Studio reported the root project READY, and its editor preview was rendered
+and visually checked for the eraser icon and button layout. No manual physical pen
+acceptance or fresh IDE sync was performed for this change.
+
+For manual review, open the root project in Android Studio and run `app`. Write a
+long stroke over grid paper, set stroke eraser to 20, switch using the eraser icon,
+set regular eraser to 42, and toggle both ways to check independent positions.
+Cross the stroke in regular mode, verify only the crossed region disappears, undo,
+and reopen after saving to inspect the retained pieces. Test palm contact,
+pressure-varying strokes, zoom, hardware eraser, and cancellation on the actual pen.
+
+## Document and geometry invariants
+
+Tool-size regression tests in `engine:ink` cover both endpoints, pen position 40
+at 1.45 pt, eraser position 40 at 7.7 pt radius, invalid positions, and strictly
+increasing size increments across all 100 steps. Run with
+`./gradlew :engine:ink:testDebugUnitTest`. For manual acceptance, compare writing
+and whole-stroke erasing at positions 0, 40, and 100 on the reference tablet,
+and check fine adjustment below 40. Physical slider comfort remains a manual check.
+
+On 23 October 2026, `:engine:ink:testDebugUnitTest`,
+`:feature:editor:testDebugUnitTest`, lint for both modules, and
+`:app:assembleDebug` passed for the nonlinear slider change. Relative documentation
+file links and `git diff --check` passed. Android Studio sync, device launch, and
+physical pen/eraser comfort were not rechecked for this change.
+
+Test mixed page dimensions, page insertion/removal/order, ordered layers, element
+identity, and asset references. A single `+` action creates exactly one page with
+the defaults in [decisions.md](decisions.md). Imported dimensions remain intact.
+
+Verify viewport/document transform inverses, zoom/pan, density changes, PDF crop
+and rotation, selection bounds, and eraser intersections. Include tiny/large valid
+coordinates and boundary cases. Reject non-finite or otherwise invalid geometry
+at import boundaries before it reaches rendering.
+
+Exercise command sequences: draw, select, move, resize, partially erase, delete,
+undo, and redo. Undo must restore the intended content and ordering; copying must
+allocate appropriate new identities. Visual stacking order must not be mistaken
+for capture order. Generated sequences can test invariants across combinations,
+using fixed recorded seeds to reproduce failures.
+
+## Autosave, recovery, and migration
+
+Use fault injection around writes, flush/commit boundaries, asset publication,
+snapshot replacement, and acknowledgement. Test truncated recovery tails, corrupt
+snapshots, disk-full conditions, canceled operations, slow storage, and exceptions.
+
+Required assertions include:
+
+- A revision shown as saved survives reopen under the documented durability
+  contract; a failed or queued write is never shown as saved.
+- Recovery returns a valid committed state without duplicated or reordered edits.
+  A damaged newest snapshot does not destroy the previous recoverable one.
+- No committed document refers to a missing unpublished asset. Orphan cleanup
+  respects current documents, retained revisions, and active export snapshots.
+- Save backlog remains bounded; failure feedback is actionable, and continued
+  writing cannot silently accumulate unlimited unsafe edits.
+- Rotation and navigation do not cancel the owner of a required save operation.
+- Migration verifies a copy before replacement. Test old-format fixtures,
+  interrupted migration, unsupported newer versions, and documented downgrade
+  behavior without overwriting unreadable data.
+
+Activity recreation is not process death. Include actual process termination and
+restart tests at selected save stages, plus controlled storage-failure tests.
+Process-kill tests alone also do not establish sudden-power-loss durability; the
+commit protocol must define its storage guarantees. Measure the window of edits
+that can still be pending, and never claim that an unfinished stroke was saved.
+
+## Xournal++ and PDF compatibility
+
+Use fixtures created in **Xournal++ 1.3.8**, not only files produced by our own
+serializer. Record fixture provenance, version, relevant feature, and expected
+behavior. Use synthetic or explicitly redistributable documents.
+
+Include mixed page sizes, each paper background, multiple ordered layers,
+fixed/variable-width strokes, pressure variation, highlighter overlap, image
+placement/transparency, PDF backgrounds, rotated/cropped pages, and relative
+attachments. Add unsupported elements/attributes, missing assets, malformed files,
+and encrypted/password-protected inputs to verify honest handling.
+
+For supported content, test both directions:
+
+1. Desktop-authored project -> Android import/edit/export -> desktop reopen/edit.
+2. Android-authored project -> desktop open/edit/save -> Android reimport.
+
+Compare semantic structure and visually rendered output. Compressed-byte equality
+is not a useful general round-trip requirement. Define geometry tolerances and
+visual thresholds before accepting results, and review changes that affect them.
+Repeat round trips to detect accumulating coordinate, width, or image degradation.
+Untouched imported content deserves a distinct preservation check.
+
+For complete exports, move the folder/ZIP to a new location and remove access to
+all original assets. Open the notes in desktop Xournal++ and restore the project
+into a fresh app library. Include duplicate names, Unicode names, nested folders,
+shared assets, partial provider failures, and canceled exports. Verify accurate
+completion/omission reports rather than only file existence.
+
+For PDF output, inspect print-scale appearance, dimensions, page order, clipping,
+rotation, transparency, and text/vector retention where promised. Existing links,
+annotations, forms, and passwords need explicit support or rejection cases. A PDF
+that opens successfully may still have lost searchable text or misaligned ink.
+
+Maintain the feature matrix required by [storage-and-formats.md](storage-and-formats.md).
+Passing our own parser is not proof of desktop compatibility. Update the fixed
+desktop baseline deliberately and rerun affected fixtures when its version changes.
+
+## Import and access-boundary tests
+
+Test archive traversal, absolute paths, unsafe links, duplicate/ambiguous entries,
+XML external entities, excessive compression, huge dimensions, invalid numbers,
+truncated streams, missing dependencies, and unsupported schema versions. Verify
+size/work limits before large allocation, bounded cleanup, cancellation, and an
+unchanged existing library after rejected imports. Add bounded fuzzing of codecs
+once their deterministic tests and resource limits exist.
+
+Exercise forged/reused intents, inaccessible/revoked URIs, provider crashes,
+non-seekable sources, and denied grants. Verify exported components and narrowly
+scoped sharing grants using a separate test caller where needed. Demonstrate that
+imports cannot read arbitrary private paths or trigger automatic network fetches.
+
+Check logging, backup rules, temporary files, and PDF worker isolation against
+[security.md](security.md). Normal same-UID process separation must not be reported
+as a security sandbox. Run resource exhaustion tests in controlled test environments.
+
+## UI, accessibility, and physical input
+
+At this stage, verify that the simple UI makes features usable and exposes their
+states clearly. Panel/widget placement is provisional; visual checks protect
+readability and interaction without treating the initial layout as a final design.
+
+Behavior tests cover course/folder/document operations, tool selection, undo/redo,
+page addition, missing assets, save errors, import/export progress, cancellation,
+and restoration. Prefer accessible semantic selectors. Verify Back/navigation and
+external entry points using the applicable
+[Navigation 3](../.agents/skills/navigation/navigation-3/SKILL.md) and
+[navigation-event](../.agents/skills/navigation/navigation-event/SKILL.md) skills.
+
+Use the [adaptive](../.agents/skills/jetpack-compose/adaptive/SKILL.md) and
+[edge-to-edge](../.agents/skills/system/edge-to-edge/SKILL.md) skills for layout
+checks. Start screenshot coverage with the testing skill's width/height matrix:
+400, 610, and 900 dp widths crossed with 400, 500, and 1000 dp heights. Include
+supported themes, 1.5 font scale, loading/error states, tool selection, and empty
+library states. Verify labels, contrast, touch targets, and keyboard/system-bar
+overlap. Dark UI must not change exported paper colors.
+
+Review screenshot differences visually; never regenerate all references simply to
+turn a failed test green. Screenshots complement behavior checks rather than
+proving interaction or pen responsiveness.
+
+On the **TCL NXTPAPER 11 Plus and its actual pen**, verify:
+
+- Stylus-only default: finger contact does not draw; intentional pan/zoom works.
+- Palm-before-pen, palm-during-pen, lift/recontact, multiple fingers, and cancellation
+  neither create stray ink nor unexpectedly move the page.
+- Pressure, reported buttons/eraser modes, rapid strokes, tiny marks, slow curves,
+  and the live-to-committed stroke handoff behave consistently.
+- Drawing after zoom/rotation and over cropped PDFs stays aligned, including
+  subsequent selection, erasing, export, and reopen.
+- Rotation, resize, multi-window, app switching, and device lock handle active
+  input and completed edits according to the lifecycle contract.
+
+Record installed OS/firmware, pen, app build, display mode, and results. Emulator
+pointer injection is useful for event handling but cannot certify hardware palm
+rejection or perceived pen latency.
+
+## Performance verification
+
+Profile release-like builds with representative short and long notes, dense ink,
+image-heavy pages, and large PDFs. Record fixture sizes, strokes/pages/assets,
+device state, and repeatable workloads. Establish budgets from those measurements
+before making responsiveness or document-size promises.
+
+Measure startup/open time, frame timing while writing/panning, memory/cache growth,
+save lag, export duration, and behavior under concurrent PDF rendering or indexing.
+Use Macrobenchmark/profiling where applicable; measure physical pen-to-visible-ink
+latency separately. Display refresh rate and frame duration are not substitutes
+for that measurement. A new slowdown should lead to a focused trace and comparison,
+not broad speculative optimization.
+
+## Later search and vault acceptance
+
+Recognition tests use representative ground truth and report query-level recall,
+irrelevant matches, and correct page/region navigation. Separate native ink,
+imported ink, PDF text, scans/photos, and math results. Cover missing models,
+cancellation, edited/deleted content, stale completions, and rebuilding an index.
+Recognition failure must not affect editing or exported source fidelity.
+
+Vault tests cover credential/biometric availability, wrong/canceled authentication,
+key invalidation, ciphertext tampering, lock during queued saves, recognition and
+export, and unlock-session changes. Verify that locked content cannot appear in
+search, previews, ordinary caches, processing temporary files, logs, or platform
+backups. Deliberately prepared decrypted exports follow their separate authorized
+handoff and cleanup policy; a source lock cannot recall an already exported copy.
+Test destination selection before unlock, interrupted export cleanup, and explicit
+omission reporting. Authentication UI tests alone do not verify encryption.
+
+## Execution and completion evidence
+
+Documentation-only changes still require relative-link/anchor checks, agreement
+across guides, and whitespace checks. Include newly created files in whitespace
+review because `git diff --check` alone does not inspect untracked files.
+
+### Foundation commands and reports
+
+Use a JDK 17 or newer Gradle runtime. The verified machine used Android Studio's
+bundled JBR 25 and the Gradle Wrapper from the repository root.
+
+| Purpose | Command | Output/report |
+| --- | --- | --- |
+| Local JVM/JUnit/Robolectric tests | `./gradlew test testDebugUnitTest` | Per-module `build/reports/tests/` directories |
+| Android lint | `./gradlew lintDebug` | `app/build/reports/lint-results-debug.html` |
+| Debug APK | `./gradlew assembleDebug` | `app/build/outputs/apk/debug/app-debug.apk` |
+| JVM test coverage | `./gradlew jacocoDebugTestReport` | `app/build/reports/jacoco/jacocoDebugTestReport/html/index.html` |
+| Device/emulator tests | `./gradlew connectedDebugAndroidTest` | `app/build/reports/androidTests/connected/debug/index.html` |
+
+On 21 October 2026 all five tasks passed; the local tests, lint, and assembly were
+run together in one Gradle invocation. The complete connected suite passed on the
+local API 37 emulator and the TCL 9469X running Android 16. It covers Hilt-backed
+launch, nested-folder navigation and system Back, activity recreation, real
+private-file and hierarchy-index persistence, and synthetic finger, stylus, and
+eraser input. Android Studio 2026.2.1 reported the root Gradle project ready and
+rendered the updated library Compose preview. The assembled APK was installed and
+launched on the emulator; accessibility-tree and visual inspection covered nested
+folder creation, title editing, moving a note, count-based non-empty deletion,
+recursive cleanup, and persistence after a cold relaunch.
+
+No screenshot-validation or benchmark task exists yet. Connected automation ran
+on the physical TCL NXTPAPER 11 Plus, but no manual physical-device launch or pen
+acceptance was performed in this milestone. Stylus pressure, palm rejection,
+side-button behavior, latency, and exact firmware details remain unverified. There
+is no CI pipeline yet.
+
+Once implemented, the normal change gate is the relevant local tests, lint/build
+checks, and affected integration checks. Run physical input acceptance for input
+changes and releases; desktop round trips for format changes; recovery/migration
+tests for persistence changes. Longer fuzzing, large-library, and device matrices
+can run on a scheduled validation path. Broaden testing when failures or changed
+boundaries justify it.
+
+The first usable release must demonstrate five complete journeys:
+
+1. Create a course/note, write, add pages, edit/undo, close, and reopen with content
+   intact and saved-state feedback matching actual durability.
+2. Import a PDF and image, remove original access, and continue annotating reliably.
+3. Export an editable course, move it, edit it in baseline Xournal++, and reimport
+   without silently losing supported content or dependencies.
+4. Export a document PDF and verify appearance and the documented fidelity limits.
+5. Recover after an interrupted save and restore a complete export into a fresh
+   library; failures must preserve recoverable data and report what happened.
+
+For each change, report exactly which checks ran, their outcomes, and material
+gaps. Record desktop/manual acceptance separately from automated test results.
+Keep each meaningful commit's relevant tests and documentation together, following
+the [commit rules](../AGENTS.md#git-and-reversible-changes).
+
+## References
+
+- [Android testing strategies](https://developer.android.com/training/testing/fundamentals/strategies)
+- [Hilt testing](https://developer.android.com/training/dependency-injection/hilt-testing)
+- [Compose testing](https://developer.android.com/develop/ui/compose/testing)
+- [Macrobenchmark](https://developer.android.com/topic/performance/benchmarking/macrobenchmark-overview)
+- [Xournal++ reference release](https://github.com/xournalpp/xournalpp/releases/tag/v1.3.8)

@@ -91,6 +91,11 @@ interface DocumentRepository {
 
     suspend fun createFolder(name: String, parentFolderId: String?): LibraryMutationOutcome
 
+    suspend fun renameFolder(folderId: String, name: String): LibraryMutationOutcome
+
+    /** Moves the entire subtree; rejects self/descendant destinations atomically. */
+    suspend fun moveFolder(folderId: String, targetFolderId: String?): LibraryMutationOutcome
+
     suspend fun renameDocument(documentId: String, title: String): LibraryMutationOutcome
 
     suspend fun moveDocument(documentId: String, targetFolderId: String?): LibraryMutationOutcome
