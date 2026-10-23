@@ -2,12 +2,18 @@ package com.andyvale.notetaking.feature.editor
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -99,15 +105,28 @@ internal fun PaperSettingsDialog(page: NotePage, future: PaperSettings?, onDismi
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.editor_background_label), style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(R.string.editor_background_blank, R.string.editor_background_ruled, R.string.editor_background_grid)
-                            .forEachIndexed { index, label ->
-                                FilterChip(background == index, { background = index }, label = { Text(stringResource(label)) })
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        listOf(R.string.editor_background_blank,R.string.editor_background_ruled,R.string.editor_background_grid)
+                            .forEachIndexed { index,label ->
+                                Surface(shape=MaterialTheme.shapes.medium,
+                                    color=if(background==index) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier=Modifier.weight(1f).testTag("paper_style_$index")
+                                        .selectable(selected=background==index,role=Role.RadioButton,onClick={ background=index })) {
+                                    Column(Modifier.padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                                        Text(stringResource(label),style=MaterialTheme.typography.labelLarge)
+                                        val style=when(index) { 1->PageBackground.Ruled(); 2->PageBackground.SquareGrid(); else->PageBackground.Blank }
+                                        PaperPreview(PaperSettings(210f,297f,style),Modifier.size(48.dp,64.dp))
+                                    }
+                                }
                             }
                     }
-                    Box {
-                        OutlinedButton(onClick = { formatMenu = true }, modifier = Modifier.testTag("paper_format")) {
-                            Text(stringResource(preset.label))
+                    Box(Modifier.fillMaxWidth()) {
+                        val sizeLabel=stringResource(R.string.editor_page_size_label)
+                        val expanded=stringResource(if(formatMenu) R.string.editor_expanded else R.string.editor_collapsed)
+                        OutlinedButton(onClick = { formatMenu = true }, modifier = Modifier.fillMaxWidth()
+                            .testTag("paper_format").semantics { stateDescription=expanded }) {
+                            Text("$sizeLabel: ${stringResource(preset.label)}",modifier=Modifier.weight(1f))
+                            Icon(painterResource(R.drawable.ic_expand_more),contentDescription=null,modifier=Modifier.size(24.dp))
                         }
                         DropdownMenu(formatMenu, { formatMenu = false }) {
                             PaperPreset.entries.forEach { option ->

@@ -165,7 +165,7 @@ colors, unpinning at capacity, and loading older eight-recent profiles while
 preserving existing pins. The complete paper dialog was visually checked on the
 landscape tablet and phone API 37 emulator. Physical handwriting feel, dark-theme
 visual review, and a fresh Android Studio sync were not repeated. To try it in
-Android Studio, open the repository root, run `app`, open a note, and tap the gear
+Android Studio, open the repository root, run `app`, open a note, and tap the paper preview
 beside Add page; choose a format or Custom and one of the three apply buttons.
 
 ## Indexed eraser responsiveness — review milestone
@@ -179,6 +179,34 @@ passes all 11 cases, including both erasers, atomic undo, and reopening. All 16
 Ink device cases and the isolated performance case pass. Ink device coverage adds ordered consecutive gestures, stale/rejected worker results, and
 hardware-rendered cut/restore pixels. Physical pen acceptance and fresh IDE sync
 are still unverified; synthetic events do not establish them.
+
+## Editor preview, long-press tools, and rename stability — review revision
+
+On 23 October 2026 the relevant local suites passed 96 tests: document 25,
+contracts 3, storage 30, editor 18, and Ink 20. App lint and debug/app-test assembly
+passed. All 12 app-window tests passed on the landscape TCL 9469X (Android 16).
+The test runner and Android CLI inspection service both need Android's exclusive
+UI automation connection; stop `com.android.cli.interact.instrumentation` before
+running instrumentation, and do not inspect that device concurrently.
+
+New checks cover normal taps selecting without menus, long presses selecting and
+opening settings with an accessible long-click action, repeated holds leaving the
+menu open, whole-sheet style-tile taps, format expanded/collapsed state, exact
+next-page descriptions with preset/inheritance changes, and unchanged button and
+toolbar bounds. The existing 360 dp / 1.5× text test still verifies wrapped controls.
+Window-level Back dismissal and first-contact stylus writing now use long presses.
+The existing future-preset/app-added-page tests retain all three apply targets.
+
+Baseline tablet inspection found the focused rename field shifting from y=240 to
+y=276 after typing with the docked keyboard already visible (36 pixels). The new
+window-level test keeps that field at y=200 for every typed sample, verifies the
+IME is present, and retains the draft through activity recreation. Cursor edits,
+nonblank validation, outside cancellation, and blank-space taps inside the dialog
+have local tests. Tablet landscape and phone API 37 paper dialogs were visually
+reviewed, including the landscape squared future-page preview. Notes were
+preserved through in-place installs. Fresh IDE sync, physical pen comfort, and a
+broader keyboard/device matrix were not repeated; this is not a claim that every
+OEM keyboard has been tested.
 
 ## Two-finger undo acceptance
 

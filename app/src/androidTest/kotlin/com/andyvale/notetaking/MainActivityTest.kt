@@ -1,5 +1,6 @@
 package com.andyvale.notetaking
 
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
@@ -9,6 +10,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
@@ -258,7 +261,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("apply_paper_ALL_PAGES").performClick()
         composeRule.onNodeWithTag("undo").performClick()
         composeRule.onNodeWithTag("paper_settings").performClick()
-        composeRule.onNodeWithText("A5").assertIsDisplayed()
+        composeRule.onNodeWithText("Page size: A5").assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").performClick()
         composeRule.waitUntil(10_000) { composeRule.onAllNodesWithText("Saved · revision 5").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("Back").performClick()
@@ -267,18 +270,18 @@ class MainActivityTest {
         composeRule.onNode(icon).performClick()
         composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("ink_surface").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithTag("paper_settings").performClick()
-        composeRule.onNodeWithText("A4").assertIsDisplayed()
+        composeRule.onNodeWithText("Page size: A4").assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").performClick()
         composeRule.onNodeWithTag("add_page").performClick()
         composeRule.onNodeWithText("2/3").assertIsDisplayed()
         composeRule.onNodeWithTag("paper_settings").performClick()
-        composeRule.onNodeWithText("A5").assertIsDisplayed()
+        composeRule.onNodeWithText("Page size: A5").assertIsDisplayed()
         composeRule.onNodeWithTag("paper_format").performClick()
         composeRule.onNodeWithTag("paper_format_A6").performClick()
         composeRule.onNodeWithTag("apply_paper_CURRENT_PAGE").performClick()
         composeRule.onNodeWithTag("previous_page").performClick()
         composeRule.onNodeWithTag("paper_settings").performClick()
-        composeRule.onNodeWithText("A4").assertIsDisplayed()
+        composeRule.onNodeWithText("Page size: A4").assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").performClick()
     }
 
@@ -286,13 +289,13 @@ class MainActivityTest {
     fun windowPenMenuDismissesAndFirstStylusStrokeSaves() {
         composeRule.onNodeWithText("New Note").performClick()
         composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("ink_surface").fetchSemanticsNodes().isNotEmpty() }
-        composeRule.onNodeWithTag("pen_tool").performClick()
+        composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
         composeRule.onNodeWithTag("tool_menu").assertIsDisplayed()
         // Back closes a tool menu rather than navigating out of the note.
         InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
             android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("tool_menu").fetchSemanticsNodes().isEmpty() }
-        composeRule.onNodeWithTag("pen_tool").performClick()
+        composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
         composeRule.onNodeWithTag("tool_menu").assertIsDisplayed()
         val center = composeRule.onNodeWithTag("ink_surface").fetchSemanticsNode().boundsInWindow.center
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
@@ -347,10 +350,10 @@ class MainActivityTest {
             send(MotionEvent.ACTION_UP,if(line) 150f else 0f)
         }
         gesture(true); saved(2)
-        composeRule.onNodeWithTag("eraser_tool").performClick()
+        composeRule.onNodeWithTag("eraser_tool").performTouchInput { longClick() }
         gesture(false); saved(3)
         composeRule.onNodeWithTag("undo").performClick(); saved(4)
-        composeRule.onNodeWithTag("eraser_tool").performClick()
+        composeRule.onNodeWithTag("eraser_tool").performTouchInput { longClick() }
         composeRule.onNodeWithTag("regular_eraser_mode").performClick()
         gesture(false); saved(5)
         composeRule.onNodeWithTag("undo").performClick(); saved(6)
@@ -360,6 +363,50 @@ class MainActivityTest {
         composeRule.onNodeWithContentDescription("Open note $name").performClick()
         saved(7)
         composeRule.onNodeWithText("1/1").assertIsDisplayed()
+    }
+
+    @Test
+    fun renameWithDockedKeyboardKeepsFieldStillAndRetainsDraftOnRecreation() {
+        composeRule.onNodeWithText("New Note").performClick()
+        composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("ink_surface").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("editor_title").performClick()
+        composeRule.onNodeWithTag("rename_note_field").performClick()
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val automation=instrumentation.uiAutomation
+        val originalFlags=automation.serviceInfo.flags
+        automation.serviceInfo=automation.serviceInfo.apply {
+            flags=flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        try {
+            composeRule.waitUntil(5_000) { automation.windows.any { it.type==android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD } }
+            automation.waitForIdle(300,5_000)
+            fun fieldBounds(): android.graphics.Rect {
+                fun find(node: android.view.accessibility.AccessibilityNodeInfo?): android.graphics.Rect? {
+                    if(node==null) return null
+                    if(node.isEditable && node.isFocused) return android.graphics.Rect().also(node::getBoundsInScreen)
+                    for(i in 0 until node.childCount) find(node.getChild(i))?.let { return it }
+                    return null
+                }
+                return requireNotNull(find(automation.rootInActiveWindow)) { "Focused rename field missing" }
+            }
+            val samples=mutableListOf(fieldBounds())
+            for(letter in "landscapecheck") {
+                composeRule.onNodeWithTag("rename_note_field").performTextInput(letter.toString())
+                SystemClock.sleep(40)
+                samples+=fieldBounds()
+            }
+            check(samples.maxOf { it.top }-samples.minOf { it.top }<=2) { "Rename field moved while typing: $samples" }
+            check(samples.maxOf { it.height() }-samples.minOf { it.height() }<=2) { "Rename field height changed" }
+            instrumentation.sendStatus(0,android.os.Bundle().apply {
+                putString("stream","Rename field top range: ${samples.minOf { it.top }}–${samples.maxOf { it.top }} px; keyboard visible\n")
+            })
+            composeRule.activityRule.scenario.recreate()
+            composeRule.onNodeWithTag("rename_note_field").assertTextContains("landscapecheck",substring=true)
+            composeRule.onNodeWithText("Cancel").performClick()
+            composeRule.onNodeWithTag("editor_title").assertTextContains("Untitled note")
+        } finally {
+            automation.serviceInfo=automation.serviceInfo.apply { flags=originalFlags }
+        }
     }
 
     private fun dragIcon(source: SemanticsMatcher, target: SemanticsMatcher) {

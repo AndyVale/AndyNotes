@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconToggleButton
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import com.andyvale.notetaking.core.document.paperSettings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -89,7 +91,8 @@ internal fun CompactEditorToolbar(
             itemVerticalAlignment = Alignment.CenterVertically) {
             ToolMenuButton("pen_tool", stringResource(R.string.editor_pen_tool), R.drawable.ic_pen,
                 selected = state.selectedTool == InkTool.PEN, expanded = openTool == "pen",
-                onClick = { onSelectTool(InkTool.PEN); onOpenTool(if (openTool == "pen") null else "pen") }) {
+                onClick = { onSelectTool(InkTool.PEN); onOpenTool(null) },
+                onLongClick = { onSelectTool(InkTool.PEN); onOpenTool("pen") }) {
                 ToolSizeSlider(state.penSize.value, stringResource(R.string.editor_pen_size_value, state.penSize.value),
                     "pen_size_slider") { onSelectPenSize(PenSize(it)) }
                 PenColorMenu(state.penColors, onSelectPenColor, onToggleFavoriteColor, onRetryColors)
@@ -98,7 +101,8 @@ internal fun CompactEditorToolbar(
                 R.string.editor_regular_eraser_tool else R.string.editor_stroke_eraser_tool),
                 R.drawable.ic_eraser, selected = state.selectedTool == InkTool.STROKE_ERASER ||
                     state.selectedTool == InkTool.REGULAR_ERASER, expanded = openTool == "eraser",
-                onClick = { onSelectTool(state.eraserTool); onOpenTool(if (openTool == "eraser") null else "eraser") }) {
+                onClick = { onSelectTool(state.eraserTool); onOpenTool(null) },
+                onLongClick = { onSelectTool(state.eraserTool); onOpenTool("eraser") }) {
                 Text(stringResource(R.string.editor_eraser_mode), style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(state.eraserTool == InkTool.STROKE_ERASER,
@@ -126,7 +130,9 @@ internal fun CompactEditorToolbar(
             }
             Row {
                 ToolbarIcon(R.drawable.ic_page_add, R.string.editor_add_page_action, "add_page", count > 0, onAddPage, false)
-                ToolbarIcon(R.drawable.ic_paper_settings, R.string.editor_paper_settings, "paper_settings", count > 0, onPaper)
+                val current=state.document?.pages?.getOrNull(pageIndex)
+                val nextPaper=state.document?.newPagePreset ?: current?.paperSettings()
+                NextPageButton(nextPaper,onPaper)
                 ToolbarIcon(R.drawable.ic_page_delete, R.string.editor_delete_page_action, "delete_page", count > 1, onDeletePage, false)
             }
         }
@@ -156,14 +162,18 @@ private fun ToolbarIcon(icon: Int, label: Int, tag: String, enabled: Boolean, on
 
 @Composable
 internal fun ToolMenuButton(tag: String, name: String, icon: Int, selected: Boolean, expanded: Boolean,
-    onClick: () -> Unit, content: @Composable () -> Unit) {
+    onClick: () -> Unit, onLongClick: () -> Unit, content: @Composable () -> Unit) {
     Box {
-        IconToggleButton(checked = selected, onCheckedChange = { onClick() },
-            modifier = Modifier.size(48.dp).semantics { this.selected = selected }.testTag(tag),
-            colors = IconButtonDefaults.iconToggleButtonColors(
-                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
-            Icon(painterResource(icon), contentDescription = name, modifier = Modifier.size(24.dp))
+        Surface(shape=CircleShape,
+            color=if(selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+            contentColor=if(selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier=Modifier.size(48.dp).testTag(tag)
+                .combinedClickable(role=Role.Button,onClick=onClick,onLongClick=onLongClick,
+                    onLongClickLabel=stringResource(R.string.editor_open_tool_settings))
+                .semantics { this.selected=selected; contentDescription=name }) {
+            Box(contentAlignment=Alignment.Center) {
+                Icon(painterResource(icon),contentDescription=null,modifier=Modifier.size(24.dp))
+            }
         }
         if (expanded) {
             val density = LocalDensity.current

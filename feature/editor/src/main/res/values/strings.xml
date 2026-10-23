@@ -71,4 +71,9 @@
     <string name="editor_color_hex">Hex color (RRGGBB)</string>
     <string name="editor_colors_loading">Loading colors…</string>
     <string name="editor_colors_save_failed">Color choices could not be saved. Retry to remember them.</string>
+    <string name="editor_next_paper_description">Paper settings. Next page: %1$s, %2$s × %3$s mm</string>
+    <string name="editor_open_tool_settings">Open settings</string>
+    <string name="editor_page_size_label">Page size</string>
+    <string name="editor_expanded">Expanded</string>
+    <string name="editor_collapsed">Collapsed</string>
 </resources>

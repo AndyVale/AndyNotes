@@ -15,9 +15,11 @@ icons. The add/delete sheet icons use a green plus and red cross in their center
 Deletion confirmation for written pages and the at-least-one-page rule remain.
 
 Pen and Eraser use fixed 48 dp icon buttons with accessible names and selected
-backgrounds. Their bounds and neighboring controls stay fixed across eraser modes. Sliders are hidden until
-the button is clicked. Clicking selects the tool and toggles its anchored menu;
-opening another tool closes the previous menu. The eraser menu contains explicit **Stroke / Regular** text choices and the size
+backgrounds. Their bounds and neighboring controls stay fixed across eraser modes.
+A normal tap selects the tool and closes any settings menu. Long-pressing selects
+the tool and opens its anchored settings; holding an already open tool keeps it
+open. Each tool exposes an accessible “Open settings” long-click action. Sliders
+remain hidden until a long press; opening another tool closes the previous menu. The eraser menu contains explicit **Stroke / Regular** text choices and the size
 for that mode; stroke and regular erasers retain independent
 sizes. Existing nonlinear size mappings are unchanged.
 
@@ -51,7 +53,18 @@ session-only, as before.
 
 ## Full paper settings — 23 October 2026
 
-The gear beside Add opens a centered dialog with Blank/Ruled/Squares, formats
+A fixed 48 dp preview button sits between Add and Delete, with a miniature sheet
+and a small gear badge. It shows the paper pattern, physical proportions, and
+orientation that Add will use: the note's future preset, otherwise the current
+page's settings. Accessible text includes the pattern and exact dimensions in mm.
+Preset changes, page navigation, and undo refresh it without changing toolbar
+height or neighboring button bounds. Previews are lightweight vector drawings;
+the grid uses square cells, and even custom aspect ratios retain their proportions.
+
+Tapping the preview opens the centered paper dialog. Blank/Ruled/Squares each have
+a label above a sample sheet; the whole tile selects that style. Page size is an
+outlined full-width dropdown with a chevron and expanded/collapsed semantics.
+The dialog starts from the current page and supports formats
 A3/A4/A5/A6/Letter/Legal, portrait/landscape, and Custom size. Custom width/height
 are entered in millimeters and accept 1–2000 mm to bound background-rendering
 work. Existing/imported dimensions outside that range are retained unless edited.
@@ -73,6 +86,16 @@ Cancel makes no change; confirmation preserves the content outside the new page
 for later enlargement. A stale confirmation is checked again against the current
 revision. Current/all/preset changes are each one command/revision/undo entry and
 use the normal background durable writer. See [snapshot compatibility](storage-and-formats.md).
+
+## Stable note renaming
+
+The open note's title opens a top-aligned dialog with one safe-drawing/keyboard
+inset owner. Its position does not depend on the remaining height above the IME.
+The single-line field keeps cursor and composition state and survives activity
+recreation; names remain limited to 200 characters with a nonblank confirmation.
+Cancel, Back, and tapping the backdrop discard the draft. Tapping blank space
+inside the dialog does not dismiss it. Short windows can scroll the dialog content.
+No title command is issued while typing; only confirmation submits the rename.
 
 ## Next agreed feature
 

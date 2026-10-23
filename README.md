@@ -39,12 +39,16 @@ requirements. Design baseline: 20 October 2026; latest eraser verification:
   Completed eraser gestures can be undone. A two-finger double-tap on the canvas
   performs one session undo, including page edits; the Undo button remains available.
 - A compact wrapping editor toolbar with sheet add/delete icons, arrow page
-  navigation, and tool settings hidden in anchored menus. Pen colors include
+  navigation, and tool settings opened by long press; normal taps select tools.
+  A fixed-size next-page preview with a gear badge shows the paper Add will use.
+  Pen colors include
   custom colors, up to 12 stable pinned favorites, and four recent choices remembered
   across notes/restarts. Pen/eraser icon buttons retain fixed positions across modes.
   The centered paper dialog provides standard/custom dimensions, orientation, and
   This page/Future pages/All pages targets, with a persistent per-note preset and
-  a warning before shrinking would hide handwriting.
+  a warning before shrinking would hide handwriting. Clickable paper tiles and a
+  labeled size dropdown clarify the choices. Open-note renaming stays top-aligned
+  with the keyboard visible and preserves the draft/cursor while editing.
   See [editor toolbar](docs/editor-toolbar.md).
 - A shared contact filter for undo, pinch zoom, and pan. Contacts suppressed during
   pen use remain excluded until they lift, allowing fresh gesture fingers after

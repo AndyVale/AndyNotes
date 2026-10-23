@@ -18,6 +18,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
@@ -114,7 +115,7 @@ class EditorScreenTest {
             }
         }
         composeRule.onNodeWithTag("pen_size_slider").assertDoesNotExist()
-        composeRule.onNodeWithTag("pen_tool").performClick()
+        composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
         composeRule.onNodeWithTag("color_1565C0").performClick()
         composeRule.onNodeWithTag("toggle_favorite_color").performClick()
         assertEquals(listOf(0xFF1565C0.toInt()), state.value.penColors.colors.favorites)
@@ -127,7 +128,9 @@ class EditorScreenTest {
         assertEquals(listOf(0xFF1565C0.toInt()), state.value.penColors.colors.favorites)
         composeRule.onNodeWithTag("editor_canvas").performTouchInput { click(bottomCenter) }
         composeRule.onNodeWithTag("tool_menu").assertDoesNotExist()
-        composeRule.onNodeWithTag("pen_tool").performClick()
+        composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
+        composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
+        composeRule.onNodeWithTag("tool_menu").assertIsDisplayed()
         composeRule.onNodeWithTag("pen_tool").performClick()
         composeRule.onNodeWithTag("tool_menu").assertDoesNotExist()
     }
@@ -150,7 +153,7 @@ class EditorScreenTest {
         }
         composeRule.onNodeWithContentDescription("Stroke eraser").assertIsDisplayed()
         composeRule.onNodeWithTag("eraser_size_slider").assertDoesNotExist()
-        composeRule.onNodeWithTag("eraser_tool").performClick()
+        composeRule.onNodeWithTag("eraser_tool").performTouchInput { longClick() }
         composeRule.onNodeWithText("Eraser size: 20").assertIsDisplayed()
         val toolbarTags = listOf("pen_tool", "eraser_tool", "undo", "previous_page", "next_page", "add_page", "paper_settings", "delete_page")
         val positions = toolbarTags.associateWith { composeRule.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
@@ -212,12 +215,12 @@ class EditorScreenTest {
         composeRule.onNodeWithText("Saved · revision 4").assertIsDisplayed()
         composeRule.onNodeWithTag("pen_tool").assertIsSelected()
         composeRule.onNodeWithTag("pen_size_slider").assertDoesNotExist()
-        composeRule.onNodeWithTag("pen_tool").performClick()
+        composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
         composeRule.onNodeWithText("Pen size: 21").assertIsDisplayed()
         composeRule.onNodeWithTag("pen_size_slider").performSemanticsAction(
             SemanticsActions.SetProgress,
         ) { setProgress -> setProgress(75f) }
-        composeRule.onNodeWithTag("eraser_tool").performClick()
+        composeRule.onNodeWithTag("eraser_tool").performTouchInput { longClick() }
         composeRule.onNodeWithTag("eraser_size_slider").performSemanticsAction(
             SemanticsActions.SetProgress,
         ) { setProgress -> setProgress(10f) }

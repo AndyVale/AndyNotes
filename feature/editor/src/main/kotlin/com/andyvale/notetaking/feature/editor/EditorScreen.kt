@@ -20,7 +20,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -230,18 +229,10 @@ fun EditorScreen(
             dismissButton = { TextButton(onDismissPaperResize) { Text(stringResource(R.string.editor_cancel_action)) } })
     }
     if (showRename) {
-        var name by rememberSaveable { mutableStateOf(state.document?.title.orEmpty()) }
-        AlertDialog(
-            onDismissRequest = { showRename = false },
-            title = { Text(stringResource(R.string.editor_rename_title)) },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it.take(200) },
-                singleLine = true, label = { Text(stringResource(R.string.editor_name_label)) }) },
-            confirmButton = { TextButton(enabled = name.trim().isNotEmpty(), onClick = {
-                showRename = false
-                onRenameDocument(name)
-            }, modifier = Modifier.testTag("confirm_rename_note")) { Text(stringResource(R.string.editor_rename_action)) } },
-            dismissButton = { TextButton(onClick = { showRename = false }) { Text(stringResource(R.string.editor_cancel_action)) } },
-        )
+        RenameNoteDialog(state.document?.title.orEmpty(),onDismiss={ showRename=false },onConfirm={ name ->
+            showRename=false
+            onRenameDocument(name)
+        })
     }
 
     state.pendingPageDeletion?.let { deletion ->

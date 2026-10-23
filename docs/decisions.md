@@ -211,3 +211,20 @@ stable Ink 1.0.0, current capsule semantics, one command/undo entry per gesture,
 and the current snapshot schema. See [measured evidence](eraser-performance.md).
 Paper preview tiles, long-press settings, and stable landscape renaming remain the
 next planned milestone, not implemented by this performance change.
+
+### Editor controls revision — 23 October 2026
+
+The user approved the eraser milestone and requested the remaining editor UI
+changes. The gear is now a fixed 48 dp next-paper preview between Add and Delete,
+with a small gear badge. It uses exactly the existing future-preset/inheritance
+rule; the dialog still edits a draft initialized from the current page. Paper
+style tiles include clickable sheet samples, and the format control has a label
+and dropdown affordance. Taps select tools and close settings; long presses select
+and open settings without toggling an already open menu closed.
+
+Note renaming uses top placement and one inset owner to avoid IME-driven
+recentering. TextFieldValue preserves cursor/composition and saveable drafts.
+Baseline tablet typing moved the old focused field 36 pixels; the new docked-IME
+regression held its top at 200 pixels through typing. See [test evidence](testing.md).
+This is a UI-only change with no document or preference schema migration. Library
+multi-selection remains the next separately reviewed milestone.
