@@ -64,13 +64,46 @@ class InkEditorViewDeviceTest {
                     true
                 }
 
-                view.eraserSize = EraserSize.SMALL
+                view.eraserSize = EraserSize(0)
                 dispatchStylusTap(view, viewCenterX, viewCenterY, pressure = 1f)
                 assertTrue("High pressure must not enlarge the eraser.", erasedIds.isEmpty())
 
-                view.eraserSize = EraserSize.LARGE
+                view.eraserSize = EraserSize(100)
                 dispatchStylusTap(view, viewCenterX, viewCenterY, pressure = 1f)
                 assertEquals(setOf(nearbyStroke.id), erasedIds)
+            }
+        }
+    }
+
+    @Test
+    fun stylusHoverShowsContinuousPenAndEraserPreviews() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            awaitInkSurfaceLayout(scenario)
+            scenario.onActivity { activity ->
+                val view = activity.inkView
+                view.setPage(blankPage())
+                val centerX = view.width / 2f
+                val centerY = view.height / 2f
+
+                view.penSize = PenSize(0)
+                dispatchHover(view, MotionEvent.ACTION_HOVER_ENTER, centerX, centerY)
+                assertTrue(view.isHoverPreviewVisibleForTesting)
+                assertTrue(!view.isEraserHoverPreviewForTesting)
+                val minimumPenRadius = view.hoverPreviewRadiusForTesting
+
+                view.penSize = PenSize(100)
+                assertTrue(view.hoverPreviewRadiusForTesting > minimumPenRadius)
+
+                view.tool = InkTool.STROKE_ERASER
+                view.eraserSize = EraserSize(0)
+                assertTrue(view.isEraserHoverPreviewForTesting)
+                val minimumEraserRadius = view.hoverPreviewRadiusForTesting
+
+                view.eraserSize = EraserSize(100)
+                assertTrue(view.hoverPreviewRadiusForTesting > minimumEraserRadius)
+
+                dispatchHover(view, MotionEvent.ACTION_HOVER_EXIT, centerX, centerY)
+                assertTrue(!view.isHoverPreviewVisibleForTesting)
             }
         }
     }
@@ -84,7 +117,7 @@ class InkEditorViewDeviceTest {
             scenario.onActivity { activity ->
                 val page = blankPage()
                 activity.inkView.setPage(page)
-                activity.inkView.penSize = PenSize.LARGE
+                activity.inkView.penSize = PenSize(75)
                 activity.inkView.onStrokeCompleted = { stroke ->
                     captured.set(stroke)
                     penLatch.countDown()
@@ -131,7 +164,7 @@ class InkEditorViewDeviceTest {
             assertTrue("Stylus stroke was not completed.", penLatch.await(5, TimeUnit.SECONDS))
             assertNotNull(captured.get())
             assertTrue(captured.get().samples.isNotEmpty())
-            assertEquals(PenSize.LARGE.points, captured.get().brush.sizePoints, 0f)
+            assertEquals(PenSize(75).points, captured.get().brush.sizePoints, 0f)
             assertTrue(captured.get().samples.any { it.pressure == 0.7f })
             val capturedDomainStroke = DocumentElement.InkStroke(
                 id = "stroke",
@@ -284,7 +317,7 @@ class InkEditorViewDeviceTest {
         brush = InkBrush(
             family = InkBrushFamily.PRESSURE_PEN,
             colorArgb = 0xFF000000,
-            sizePoints = PenSize.MEDIUM.points,
+            sizePoints = PenSize.DEFAULT.points,
             epsilonPoints = 0.1f,
         ),
         samples = listOf(
@@ -300,7 +333,7 @@ class InkEditorViewDeviceTest {
         brush = InkBrush(
             family = InkBrushFamily.PRESSURE_PEN,
             colorArgb = 0xFF000000,
-            sizePoints = PenSize.SMALL.points,
+            sizePoints = PenSize(0).points,
             epsilonPoints = 0.1f,
         ),
         samples = listOf(StrokeSample(xPoints, yPoints, 0, pressure = 0.5f)),
@@ -337,6 +370,26 @@ class InkEditorViewDeviceTest {
         } finally {
             down.recycle()
             up.recycle()
+        }
+    }
+
+    private fun dispatchHover(
+        view: InkEditorView,
+        action: Int,
+        x: Float,
+        y: Float,
+    ) {
+        val hoverEvent = event(
+            action = action,
+            stylus = true,
+            x = x,
+            y = y,
+            pressure = 0f,
+        )
+        try {
+            assertTrue(view.dispatchHoverEventForTesting(hoverEvent))
+        } finally {
+            hoverEvent.recycle()
         }
     }
 

@@ -6,9 +6,8 @@
     <string name="editor_back_action">Back</string>
     <string name="editor_pen_tool">Pen</string>
     <string name="editor_stroke_eraser_tool">Stroke eraser</string>
-    <string name="editor_size_small">Small</string>
-    <string name="editor_size_medium">Medium</string>
-    <string name="editor_size_large">Large</string>
+    <string name="editor_pen_size_value">Pen size: %1$d</string>
+    <string name="editor_eraser_size_value">Eraser size: %1$d</string>
     <string name="editor_previous_page_action">Previous</string>
     <string name="editor_next_page_action">Next</string>
     <string name="editor_page_status">Page %1$d of %2$d</string>

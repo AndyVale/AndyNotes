@@ -31,18 +31,30 @@ import com.andyvale.notetaking.core.document.intersectsEraser
  */
 class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesFinishedListener {
     var tool: InkTool = InkTool.PEN
-    var penSize: PenSize = PenSize.MEDIUM
+        set(value) {
+            if (field == value) return
+            field = value
+            refreshHoverPreview()
+        }
+    var penSize: PenSize = PenSize.DEFAULT
         set(value) {
             if (field == value) return
             field = value
             penBrush = createPenBrush(value)
+            refreshHoverPreview()
         }
-    var eraserSize: EraserSize = EraserSize.MEDIUM
+    var eraserSize: EraserSize = EraserSize.DEFAULT
+        set(value) {
+            if (field == value) return
+            field = value
+            refreshHoverPreview()
+        }
     var onStrokeCompleted: (CapturedStroke) -> Boolean = { false }
     var onStrokesErased: (Set<String>) -> Boolean = { false }
 
     private val committedView = CommittedInkView(context)
     private val inProgressView = InProgressStrokesView(context)
+    private val hoverPreviewView = HoverPreviewView(context)
     private val motionPredictor = MotionEventPredictor.newInstance(this)
     private val documentToView = Matrix()
     private val viewToDocument = Matrix()
@@ -62,6 +74,10 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private var baseTop = 0f
     private var lastScaleFocusX = 0f
     private var lastScaleFocusY = 0f
+    private var hoverX = 0f
+    private var hoverY = 0f
+    private var hoverToolType = MotionEvent.TOOL_TYPE_UNKNOWN
+    private var isStylusHoverActive = false
     private val twoFingerPanTracker = TwoFingerPanTracker(
         viewConfiguration = ViewConfiguration.get(context),
         onPan = { deltaX, deltaY ->
@@ -111,6 +127,18 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     internal val viewportPanForTesting: Pair<Float, Float>
         get() = viewportPanX to viewportPanY
 
+    internal val isHoverPreviewVisibleForTesting: Boolean
+        get() = hoverPreviewView.isPreviewVisible
+
+    internal val isEraserHoverPreviewForTesting: Boolean
+        get() = hoverPreviewView.isEraser
+
+    internal val hoverPreviewRadiusForTesting: Float
+        get() = hoverPreviewView.radius
+
+    internal fun dispatchHoverEventForTesting(event: MotionEvent): Boolean =
+        dispatchHoverEvent(event)
+
     internal fun documentPointForTesting(viewX: Float, viewY: Float): Pair<Float, Float> {
         mappedPoint[0] = viewX
         mappedPoint[1] = viewY
@@ -127,6 +155,10 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         )
         addView(
             inProgressView,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
+        )
+        addView(
+            hoverPreviewView,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
         )
         inProgressView.addFinishedStrokesListener(this)
@@ -153,6 +185,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) clearHoverPreview()
         val actionToolType = event.getToolType(event.actionIndex)
         if (activeMode == null &&
             (event.actionMasked == MotionEvent.ACTION_DOWN ||
@@ -191,6 +224,36 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         }
     }
 
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        val pointerIndex = event.actionIndex
+        val toolType = if (pointerIndex in 0 until event.pointerCount) {
+            event.getToolType(pointerIndex)
+        } else {
+            MotionEvent.TOOL_TYPE_UNKNOWN
+        }
+        if (toolType != MotionEvent.TOOL_TYPE_STYLUS &&
+            toolType != MotionEvent.TOOL_TYPE_ERASER
+        ) {
+            if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) clearHoverPreview()
+            return super.dispatchHoverEvent(event)
+        }
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER,
+            MotionEvent.ACTION_HOVER_MOVE,
+            -> {
+                hoverX = event.getX(pointerIndex)
+                hoverY = event.getY(pointerIndex)
+                hoverToolType = toolType
+                isStylusHoverActive = true
+                refreshHoverPreview()
+            }
+            MotionEvent.ACTION_HOVER_EXIT,
+            MotionEvent.ACTION_CANCEL,
+            -> clearHoverPreview()
+        }
+        return true
+    }
+
     override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
         strokes.forEach { (_, stroke) ->
             if (onStrokeCompleted(stroke.toCapturedStroke())) {
@@ -202,6 +265,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 
     override fun onDetachedFromWindow() {
         cancelInteraction(null)
+        clearHoverPreview()
         twoFingerPanTracker.cancel()
         inProgressView.removeFinishedStrokesListener(this)
         super.onDetachedFromWindow()
@@ -218,6 +282,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         }
 
         activePointerId = event.getPointerId(pointerIndex)
+        clearHoverPreview()
         requestUnbufferedDispatch(event)
         return if (tool == InkTool.STROKE_ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER) {
             activeMode = ActiveMode.ERASER
@@ -379,6 +444,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         check(documentToView.invert(viewToDocument)) { "Page transform must be invertible." }
         inProgressView.motionEventToViewTransform = Matrix()
         committedView.setTransform(currentPage, documentToView)
+        refreshHoverPreview()
     }
 
     private fun constrainViewport(page: NotePage, width: Int, height: Int) {
@@ -419,9 +485,37 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 
     private fun createPenBrush(size: PenSize): Brush = PressurePenBrush.create(
         sizePoints = size.points,
-        colorArgb = Color.BLACK,
+        colorArgb = PEN_COLOR_ARGB,
         epsilonPoints = PEN_EPSILON_POINTS,
     )
+
+    private fun refreshHoverPreview() {
+        if (!isStylusHoverActive || !mapToDocument(hoverX, hoverY)) {
+            hoverPreviewView.hide()
+            return
+        }
+        val documentScale = baseScale * viewportScale
+        if (hoverToolType == MotionEvent.TOOL_TYPE_ERASER || tool == InkTool.STROKE_ERASER) {
+            hoverPreviewView.showEraser(
+                x = hoverX,
+                y = hoverY,
+                radius = eraserSize.radiusPoints * documentScale,
+            )
+        } else {
+            hoverPreviewView.showPen(
+                x = hoverX,
+                y = hoverY,
+                radius = penSize.points * documentScale / 2f,
+                color = PEN_COLOR_ARGB,
+            )
+        }
+    }
+
+    private fun clearHoverPreview() {
+        isStylusHoverActive = false
+        hoverToolType = MotionEvent.TOOL_TYPE_UNKNOWN
+        hoverPreviewView.hide()
+    }
 
     private enum class ActiveMode {
         PEN,
@@ -433,6 +527,57 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         const val PAGE_MARGIN_DP = 12f
         const val MIN_VIEWPORT_SCALE = 1f
         const val MAX_VIEWPORT_SCALE = 5f
+        const val PEN_COLOR_ARGB = Color.BLACK
+    }
+}
+
+private class HoverPreviewView(context: Context) : View(context) {
+    private val previewPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var centerX = 0f
+    private var centerY = 0f
+    var radius = 0f
+        private set
+    var isEraser = false
+        private set
+    var isPreviewVisible = false
+        private set
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    fun showPen(x: Float, y: Float, radius: Float, color: Int) {
+        centerX = x
+        centerY = y
+        this.radius = radius
+        isEraser = false
+        isPreviewVisible = true
+        previewPaint.color = color
+        previewPaint.style = Paint.Style.FILL
+        invalidate()
+    }
+
+    fun showEraser(x: Float, y: Float, radius: Float) {
+        centerX = x
+        centerY = y
+        this.radius = radius
+        isEraser = true
+        isPreviewVisible = true
+        previewPaint.color = Color.DKGRAY
+        previewPaint.style = Paint.Style.STROKE
+        previewPaint.strokeWidth = resources.displayMetrics.density.coerceAtLeast(1f)
+        invalidate()
+    }
+
+    fun hide() {
+        if (!isPreviewVisible) return
+        isPreviewVisible = false
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (isPreviewVisible) canvas.drawCircle(centerX, centerY, radius, previewPaint)
     }
 }
 

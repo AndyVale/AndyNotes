@@ -5,16 +5,41 @@ enum class InkTool {
     STROKE_ERASER,
 }
 
-enum class PenSize(val points: Float) {
-    SMALL(1.5f),
-    MEDIUM(2.5f),
-    LARGE(4f),
+@JvmInline
+value class PenSize(val value: Int) {
+    init {
+        require(value in MIN_VALUE..MAX_VALUE)
+    }
+
+    val points: Float
+        get() = MIN_POINTS + value * (MAX_POINTS - MIN_POINTS) / MAX_VALUE
+
+    companion object {
+        const val MIN_VALUE = 0
+        const val MAX_VALUE = 100
+        val DEFAULT = PenSize(21)
+        private const val MIN_POINTS = 0.5f
+        private const val MAX_POINTS = 10f
+    }
 }
 
-enum class EraserSize(val radiusPoints: Float) {
-    SMALL(6f),
-    MEDIUM(12f),
-    LARGE(20f),
+@JvmInline
+value class EraserSize(val value: Int) {
+    init {
+        require(value in MIN_VALUE..MAX_VALUE)
+    }
+
+    val radiusPoints: Float
+        get() = MIN_RADIUS_POINTS + value *
+            (MAX_RADIUS_POINTS - MIN_RADIUS_POINTS) / MAX_VALUE
+
+    companion object {
+        const val MIN_VALUE = 0
+        const val MAX_VALUE = 100
+        val DEFAULT = EraserSize(26)
+        private const val MIN_RADIUS_POINTS = 2f
+        private const val MAX_RADIUS_POINTS = 40f
+    }
 }
 
 data class CapturedStroke(

@@ -4,10 +4,12 @@ import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import com.andyvale.notetaking.core.contracts.SaveStatus
 import com.andyvale.notetaking.core.document.DocumentFactory
 import com.andyvale.notetaking.engine.ink.EraserSize
@@ -29,8 +31,8 @@ class EditorScreenTest {
     @Test
     fun toolbar_reportsDurabilityAndChangesSelectedTool() {
         var selectedTool = InkTool.PEN
-        var selectedPenSize = PenSize.MEDIUM
-        var selectedEraserSize = EraserSize.MEDIUM
+        var selectedPenSize = PenSize.DEFAULT
+        var selectedEraserSize = EraserSize.DEFAULT
         var addPageCount = 0
         var undoCount = 0
         composeRule.setContent {
@@ -70,19 +72,23 @@ class EditorScreenTest {
         }
 
         composeRule.onNodeWithText("Saved · revision 4").assertIsDisplayed()
-        composeRule.onNodeWithText("Pen").assertIsSelected()
-        composeRule.onNodeWithTag("pen_size_medium").assertIsSelected()
-        composeRule.onNodeWithTag("pen_size_large").performClick()
-        composeRule.onNodeWithText("Stroke eraser").performClick()
-        composeRule.onNodeWithTag("eraser_size_small").performClick()
+        composeRule.onNodeWithTag("pen_tool").assertIsSelected()
+        composeRule.onNodeWithText("Pen size: 21").assertIsDisplayed()
+        composeRule.onNodeWithTag("pen_size_slider").performSemanticsAction(
+            SemanticsActions.SetProgress,
+        ) { setProgress -> setProgress(75f) }
+        composeRule.onNodeWithTag("eraser_tool").performClick()
+        composeRule.onNodeWithTag("eraser_size_slider").performSemanticsAction(
+            SemanticsActions.SetProgress,
+        ) { setProgress -> setProgress(10f) }
         composeRule.onNodeWithText("Page 1 of 1").assertIsDisplayed()
         composeRule.onNodeWithText("Blank").assertIsSelected()
         composeRule.onNodeWithTag("add_page").performClick()
         composeRule.onNodeWithTag("undo").performClick()
 
         assertEquals(InkTool.STROKE_ERASER, selectedTool)
-        assertEquals(PenSize.LARGE, selectedPenSize)
-        assertEquals(EraserSize.SMALL, selectedEraserSize)
+        assertEquals(PenSize(75), selectedPenSize)
+        assertEquals(EraserSize(10), selectedEraserSize)
         assertEquals(1, addPageCount)
         assertEquals(1, undoCount)
     }

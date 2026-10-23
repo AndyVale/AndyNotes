@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -17,6 +18,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +41,7 @@ import com.andyvale.notetaking.engine.ink.EraserSize
 import com.andyvale.notetaking.engine.ink.InkEditorView
 import com.andyvale.notetaking.engine.ink.InkTool
 import com.andyvale.notetaking.engine.ink.PenSize
+import kotlin.math.roundToInt
 
 @Composable
 fun EditorRoute(
@@ -336,40 +339,43 @@ private fun EditorToolbar(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            ToolSizeSelector(
+            ContinuousToolSizeSelector(
                 toolName = stringResource(R.string.editor_pen_tool),
                 toolSelected = selectedTool == InkTool.PEN,
-                selectedSize = penSize,
-                sizes = PenSize.entries,
+                sizeLabel = stringResource(R.string.editor_pen_size_value, penSize.value),
+                size = penSize.value,
                 onSelectTool = { onSelectTool(InkTool.PEN) },
-                onSelectSize = onSelectPenSize,
+                onSelectSize = { onSelectPenSize(PenSize(it)) },
                 toolTag = "pen_tool",
-                sizeTagPrefix = "pen_size",
+                sliderTag = "pen_size_slider",
             )
-            ToolSizeSelector(
+            ContinuousToolSizeSelector(
                 toolName = stringResource(R.string.editor_stroke_eraser_tool),
                 toolSelected = selectedTool == InkTool.STROKE_ERASER,
-                selectedSize = eraserSize,
-                sizes = EraserSize.entries,
+                sizeLabel = stringResource(
+                    R.string.editor_eraser_size_value,
+                    eraserSize.value,
+                ),
+                size = eraserSize.value,
                 onSelectTool = { onSelectTool(InkTool.STROKE_ERASER) },
-                onSelectSize = onSelectEraserSize,
+                onSelectSize = { onSelectEraserSize(EraserSize(it)) },
                 toolTag = "eraser_tool",
-                sizeTagPrefix = "eraser_size",
+                sliderTag = "eraser_size_slider",
             )
         }
     }
 }
 
 @Composable
-private fun <T : Enum<T>> ToolSizeSelector(
+private fun ContinuousToolSizeSelector(
     toolName: String,
     toolSelected: Boolean,
-    selectedSize: T,
-    sizes: List<T>,
+    sizeLabel: String,
+    size: Int,
     onSelectTool: () -> Unit,
-    onSelectSize: (T) -> Unit,
+    onSelectSize: (Int) -> Unit,
     toolTag: String,
-    sizeTagPrefix: String,
+    sliderTag: String,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         FilterChip(
@@ -378,25 +384,17 @@ private fun <T : Enum<T>> ToolSizeSelector(
             label = { Text(toolName) },
             modifier = Modifier.testTag(toolTag),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            sizes.forEach { size ->
-                FilterChip(
-                    selected = selectedSize == size,
-                    onClick = { onSelectSize(size) },
-                    label = { Text(size.displayLabel()) },
-                    modifier = Modifier.testTag("${sizeTagPrefix}_${size.name.lowercase()}"),
-                )
-            }
-        }
+        Text(sizeLabel, style = MaterialTheme.typography.labelMedium)
+        Slider(
+            value = size.toFloat(),
+            onValueChange = { onSelectSize(it.roundToInt()) },
+            valueRange = 0f..100f,
+            steps = 99,
+            modifier = Modifier
+                .width(160.dp)
+                .testTag(sliderTag),
+        )
     }
-}
-
-@Composable
-private fun Enum<*>.displayLabel(): String = when (name) {
-    "SMALL" -> stringResource(R.string.editor_size_small)
-    "MEDIUM" -> stringResource(R.string.editor_size_medium)
-    "LARGE" -> stringResource(R.string.editor_size_large)
-    else -> name
 }
 
 @Preview(name = "Editor phone", widthDp = 400, heightDp = 500, showBackground = true)

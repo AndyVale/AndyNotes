@@ -36,8 +36,8 @@ data class EditorUiState(
     val durableRevision: Long = 0,
     val saveStatus: SaveStatus = SaveStatus.SAVED,
     val selectedTool: InkTool = InkTool.PEN,
-    val penSize: PenSize = PenSize.MEDIUM,
-    val eraserSize: EraserSize = EraserSize.MEDIUM,
+    val penSize: PenSize = PenSize.DEFAULT,
+    val eraserSize: EraserSize = EraserSize.DEFAULT,
     val currentPageId: String? = null,
     val canUndo: Boolean = false,
     val pendingPageDeletion: PageDeletionConfirmation? = null,
@@ -95,12 +95,14 @@ class EditorViewModel @AssistedInject constructor(
 
     fun selectPenSize(size: PenSize) {
         mutableUiState.update {
+            if (it.penSize == size && it.selectedTool == InkTool.PEN) return@update it
             it.copy(selectedTool = InkTool.PEN, penSize = size, message = null)
         }
     }
 
     fun selectEraserSize(size: EraserSize) {
         mutableUiState.update {
+            if (it.eraserSize == size && it.selectedTool == InkTool.STROKE_ERASER) return@update it
             it.copy(selectedTool = InkTool.STROKE_ERASER, eraserSize = size, message = null)
         }
     }

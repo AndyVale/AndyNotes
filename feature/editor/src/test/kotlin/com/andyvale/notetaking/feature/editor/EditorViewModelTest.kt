@@ -141,14 +141,14 @@ class EditorViewModelTest {
             )
             runCurrent()
 
-            viewModel.selectPenSize(PenSize.LARGE)
+            viewModel.selectPenSize(PenSize(75))
             assertEquals(InkTool.PEN, viewModel.uiState.value.selectedTool)
-            assertEquals(PenSize.LARGE, viewModel.uiState.value.penSize)
+            assertEquals(PenSize(75), viewModel.uiState.value.penSize)
 
-            viewModel.selectEraserSize(EraserSize.SMALL)
+            viewModel.selectEraserSize(EraserSize(10))
             assertEquals(InkTool.STROKE_ERASER, viewModel.uiState.value.selectedTool)
-            assertEquals(EraserSize.SMALL, viewModel.uiState.value.eraserSize)
-            assertEquals(PenSize.LARGE, viewModel.uiState.value.penSize)
+            assertEquals(EraserSize(10), viewModel.uiState.value.eraserSize)
+            assertEquals(PenSize(75), viewModel.uiState.value.penSize)
         }
 
     private fun EditorViewModel.currentPageForTest() = uiState.value.document!!.pages
