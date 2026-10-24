@@ -1,0 +1,25 @@
+{
+  "tag": "chromium/8111",
+  "assets": [
+    {
+      "name": "pdfium-android-arm.tgz",
+      "url": "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8111/pdfium-android-arm.tgz",
+      "sha256": "fc6a54e286a46a52e45d5bd52803f59f3b86dfcff73ba8f458939872f5466de3"
+    },
+    {
+      "name": "pdfium-android-arm64.tgz",
+      "url": "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8111/pdfium-android-arm64.tgz",
+      "sha256": "727cb2645ece75d28d0b72f2ec05b82858ca3bfb6712cd333ffc248807016e2c"
+    },
+    {
+      "name": "pdfium-android-x64.tgz",
+      "url": "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8111/pdfium-android-x64.tgz",
+      "sha256": "e2c31cffe42ee3a34e2b9d6c6c254ddf5da1541ce2d82216171e9354c86f0a7c"
+    },
+    {
+      "name": "pdfium-android-x86.tgz",
+      "url": "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8111/pdfium-android-x86.tgz",
+      "sha256": "7bb3c95e17450a077658a8128ba074dfdc040249d6f33c5d065d2146b3a82621"
+    }
+  ]
+}

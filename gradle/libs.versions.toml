@@ -13,7 +13,7 @@ coroutines = "1.11.0"
 hilt = "2.60.1"
 hiltAndroidx = "1.4.0"
 ink = "1.0.0"
-pdfium = "2.0.3"
+pdfium = "8111"
 qpdf = "12.4.2"
 libjpegTurbo = "3.2.0"
 ndk = "29.0.14206865"
@@ -28,7 +28,6 @@ espresso = "3.7.0"
 jacoco = "0.8.15"
 
 [libraries]
-pdfium-core = { module = "io.legere:pdfiumandroid-core", version.ref = "pdfium" }
 androidx-activity = { module = "androidx.activity:activity", version.ref = "activity" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core" }

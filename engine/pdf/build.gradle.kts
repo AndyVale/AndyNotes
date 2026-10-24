@@ -7,7 +7,7 @@ abstract class PreparePdfNative @javax.inject.Inject constructor(
     private val archives: org.gradle.api.file.ArchiveOperations,
     private val files: org.gradle.api.file.FileSystemOperations,
 ) : DefaultTask() {
-    @get:InputFile abstract val distribution: RegularFileProperty
+    @get:InputFile abstract val pdfiumDownloads: RegularFileProperty
     @get:InputDirectory abstract val headers: DirectoryProperty
     @get:InputFile abstract val headerChecksums: RegularFileProperty
     @get:Input abstract val qpdfVersion: Property<String>
@@ -26,9 +26,6 @@ abstract class PreparePdfNative @javax.inject.Inject constructor(
         val checksums = groovy.json.JsonSlurper().parse(headerChecksums.get().asFile) as Map<*, *>
         check(headers.get().asFile.listFiles().orEmpty().filter { it.extension == "h" }.map { it.name }.toSet() == checksums.keys)
         checksums.forEach { (name, hash) -> verified(headers.file(name.toString()).get().asFile, hash.toString()) }
-        val aar = distribution.get().asFile
-        verified(aar, "f80b8d2166f226e0ed0a50b7014cea91e297952c5e0ac158f10ff62c74d7e318")
-        files.copy { from(archives.zipTree(aar)); include("jni/**/libpdfium.so"); into(root.resolve("pdfium")) }
         fun source(name: String, url: String, hash: String) {
             val archive = downloads.file("$name.tar.gz").get().asFile
             if (!archive.exists()) {
@@ -50,16 +47,39 @@ abstract class PreparePdfNative @javax.inject.Inject constructor(
                 into(root.resolve(name))
             }
         }
+        val manifest = groovy.json.JsonSlurper().parse(pdfiumDownloads.get().asFile) as Map<*, *>
+        val abiNames = mapOf("arm" to "armeabi-v7a", "arm64" to "arm64-v8a", "x86" to "x86", "x64" to "x86_64")
+        (manifest["assets"] as List<*>).forEach { item ->
+            val entry = item as Map<*, *>
+            val name = entry["name"].toString().removePrefix("pdfium-android-").removeSuffix(".tgz")
+            val archive = downloads.file("pdfium-$name.tgz").get().asFile
+            if (!archive.exists()) {
+                archive.parentFile.mkdirs()
+                val pending = File(archive.path + ".pending")
+                try {
+                    URI(entry["url"].toString()).toURL().openConnection().apply {
+                        connectTimeout=30000; readTimeout=30000
+                    }.getInputStream().use { input -> pending.outputStream().use { input.copyTo(it) } }
+                    verified(pending,entry["sha256"].toString())
+                    check(pending.renameTo(archive))
+                } finally { pending.delete() }
+            }
+            verified(archive, entry["sha256"].toString())
+            files.copy {
+                from(archives.tarTree(archive)); include("lib/libpdfium.so")
+                eachFile { path = "jni/${abiNames.getValue(name)}/libpdfium.so" }
+                includeEmptyDirs=false; into(root.resolve("pdfium"))
+            }
+        }
         source("qpdf", "https://github.com/qpdf/qpdf/releases/download/v${qpdfVersion.get()}/qpdf-${qpdfVersion.get()}.tar.gz",
             "8a58af5b6141319287c1883bec8bd1bd545b7567b7fc5e6ce5d25a1c85f36397")
         source("jpeg", "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/${jpegVersion.get()}/libjpeg-turbo-${jpegVersion.get()}.tar.gz",
             "6f30092cef9fb839779646608f4ee14ae3cbac989c47fa05e841b0841f09878e")
     }
 }
-val pdfiumDistribution = configurations.create("pdfiumDistribution") { isTransitive = false }
 val nativeDeps = layout.buildDirectory.dir("nativeDeps")
 val preparePdfNative = tasks.register<PreparePdfNative>("preparePdfNative") {
-    distribution.set(layout.file(providers.provider { pdfiumDistribution.singleFile }))
+    pdfiumDownloads.set(layout.projectDirectory.file("third_party/pdfium-downloads.json"))
     headers.set(layout.projectDirectory.dir("third_party/pdfium/include"))
     headerChecksums.set(layout.projectDirectory.file("third_party/pdfium/header-checksums.json"))
     qpdfVersion.set(libs.versions.qpdf)
@@ -99,7 +119,7 @@ tasks.configureEach {
         name.contains("merge", true) && name.endsWith("JniLibFolders")) dependsOn(preparePdfNative)
 }
 dependencies {
-    add(pdfiumDistribution.name, libs.pdfium.core)
+    api(project(":core:contracts"))
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.core)

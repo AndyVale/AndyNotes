@@ -1,4 +1,5 @@
 clang_use_chrome_plugins = false
+default_min_sdk_version = 23
 is_component_build = false
 is_debug = false
 pdf_enable_v8 = false
@@ -8,3 +9,4 @@ pdf_use_partition_alloc = false
 target_cpu = "arm64"
 target_os = "android"
 treat_warnings_as_errors = false
+use_mold = false

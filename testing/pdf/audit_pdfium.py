@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Audit the exact upstream AAR without loading it. Output is reviewable JSON."""
+"""Audit pinned PDFium release archives without loading native code."""
 import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
 import struct
-from zipfile import ZipFile
+import tarfile
 
-EXPECTED_AAR = 'f80b8d2166f226e0ed0a50b7014cea91e297952c5e0ac158f10ff62c74d7e318'
 REQUIRED = ['FPDF_LoadMemDocument64', 'FPDF_RenderPageBitmap', 'FPDFText_GetUnicode',
             'FPDFText_GetCharBox', 'FPDF_CreateNewDocument', 'FPDFPage_New',
             'FPDFPageObj_CreateNewPath', 'FPDFPath_MoveTo', 'FPDFPath_LineTo',
@@ -53,16 +52,18 @@ def inspect_elf(data):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('aar', type=Path)
+    parser.add_argument('archive_directory', type=Path)
     args = parser.parse_args()
-    assert sha256(args.aar.read_bytes()).hexdigest() == EXPECTED_AAR, 'wrong AAR'
-    report = {'artifact': 'io.legere:pdfiumandroid-core:2.0.3', 'sha256': EXPECTED_AAR,
-              'upstream_tag_commit': '92e6e42e2b886eb238a03b3574507b3d926e5cb5', 'abis': {}}
-    with ZipFile(args.aar) as archive:
-        for name in archive.namelist():
-            if name.endswith('/libpdfium.so'):
-                data = archive.read(name)
-                report['abis'][name.split('/')[1]] = {'sha256': sha256(data).hexdigest(), **inspect_elf(data)}
+    manifest=json.loads((Path(__file__).resolve().parents[2]/'engine/pdf/third_party/pdfium-downloads.json').read_text())
+    report={'tag':manifest['tag'],'abis':{}}
+    abis={'arm':'armeabi-v7a','arm64':'arm64-v8a','x86':'x86','x64':'x86_64'}
+    for entry in manifest['assets']:
+        path=args.archive_directory/entry['name']
+        assert sha256(path.read_bytes()).hexdigest()==entry['sha256'], 'archive checksum mismatch'
+        with tarfile.open(path) as archive:
+            data=archive.extractfile('lib/libpdfium.so').read()
+        name=entry['name'].removeprefix('pdfium-android-').removesuffix('.tgz')
+        report['abis'][abis[name]]={'archive_sha256':entry['sha256'],'sha256':sha256(data).hexdigest(),**inspect_elf(data)}
     assert set(report['abis']) == {'arm64-v8a','armeabi-v7a','x86','x86_64'}
     assert all(not item['missing_public_symbols'] for item in report['abis'].values())
     print(json.dumps(report, indent=2))
