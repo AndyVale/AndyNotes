@@ -1,0 +1,203 @@
+package com.andyvale.notetaking.engine.pdf
+
+import android.graphics.BitmapFactory
+import android.os.ParcelFileDescriptor
+import android.os.Process
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import com.andyvale.notetaking.core.document.DocumentElement
+import com.andyvale.notetaking.core.document.InkBrush
+import com.andyvale.notetaking.core.document.InkBrushFamily
+import com.andyvale.notetaking.core.document.StrokeSample
+import com.andyvale.notetaking.engine.ink.prepareInkVectorOutlines
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.security.MessageDigest
+import kotlin.math.roundToInt
+
+class PdfBackendDeviceTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val root = File(context.cacheDir, "pdf-proof").apply { mkdirs() }
+
+    private companion object { val measurements = Any() }
+
+    private fun fixture(name: String): File = File(root, name).also { file ->
+        instrumentation.context.assets.open(name).use { input -> file.outputStream().use(input::copyTo) }
+    }
+    private fun numbers(file: File): DoubleArray = DataInputStream(file.inputStream()).use { input ->
+        val count = input.readInt(); require(count in 0..100000)
+        DoubleArray(count) { input.readDouble() }.also { assertEquals(-1,input.read()) }
+    }
+    private suspend fun call(
+        backend: PdfBackend, op: PdfOperation, source: File, output: File,
+        request: File? = null, page: Int = 0, width: Int = 1000, height: Int = 1000,
+    ): PdfWorkerReport = withContext(Dispatchers.IO) {
+        ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).use { input ->
+            ParcelFileDescriptor.open(output, ParcelFileDescriptor.MODE_CREATE or
+                ParcelFileDescriptor.MODE_TRUNCATE or ParcelFileDescriptor.MODE_READ_WRITE).use { destination ->
+                request?.let { ParcelFileDescriptor.open(it,ParcelFileDescriptor.MODE_READ_ONLY) }.use { overlay ->
+                    val start = android.os.SystemClock.elapsedRealtime()
+                    backend.run(op,input,destination,overlay,page,width,height).also { report ->
+                        val measurement=org.json.JSONObject().put("operation",op.name)
+                            .put("fixture",source.name).put("page",page).put("status",report.status)
+                            .put("workerMillis",report.elapsedMillis)
+                            .put("roundTripMillis",android.os.SystemClock.elapsedRealtime()-start)
+                        synchronized(measurements) {
+                            File(root,"timings.jsonl").appendText(measurement.toString()+"\n")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun metadataPreservesFractionsCropRotationAndUserUnitAndRejectsUnsafeInputs() = runBlocking {
+        PdfBackend(context).use { backend ->
+            val output=File(root,"metadata.bin")
+            val source=fixture("static.pdf")
+            val report=call(backend,PdfOperation.INSPECT,source,output)
+            assertEquals("OK",report.status)
+            assertNotEquals(Process.myPid(),report.pid)
+            assertNotEquals(Process.myUid(),report.uid)
+            val metadata=numbers(output)
+            assertEquals(5*12,metadata.size)
+            assertEquals(595.2756,metadata[2],0.0001)
+            for ((index, rotation) in listOf(0,90,180,270).withIndex()) {
+                val offset=(index+1)*12
+                assertEquals(rotation.toDouble(),metadata[offset+8],0.0)
+                assertEquals(12.5,metadata[offset+4],0.0)
+            }
+            assertEquals("OK",call(backend,PdfOperation.INSPECT,fixture("user-unit.pdf"),output).status)
+            val units=numbers(output)
+            assertEquals(2.5,units[9],0.0)
+            assertEquals(676.25,units[10],0.00001)
+            assertEquals(911.5625,units[11],0.00001)
+            assertEquals(units[10],units[23],0.0)
+            assertEquals(units[11],units[22],0.0)
+            for ((name,status) in listOf("encrypted.pdf" to "ENCRYPTED",
+                "encrypted-empty-password.pdf" to "ENCRYPTED", "form.pdf" to "FORMS",
+                "malformed.pdf" to "INVALID", "truncated.pdf" to "INVALID", "oversized.pdf" to "LIMIT")) {
+                assertEquals(name,status,call(backend,PdfOperation.INSPECT,fixture(name),output).status)
+            }
+        }
+    }
+
+    @Test fun textReturnsUnicodeScalarsAndDocumentBoundsWhileScansRemainTextless() = runBlocking {
+        PdfBackend(context).use { backend ->
+            val output=File(root,"text.bin")
+            assertEquals("OK",call(backend,PdfOperation.TEXT,fixture("static.pdf"),output).status)
+            val chars=numbers(output)
+            val text=buildString { for (i in chars.indices step 5) appendCodePoint(chars[i].toInt()) }
+            assertTrue(text,text.contains("Selectable PDF text remains text."))
+            assertTrue(text,text.contains("Café Ελληνικά Кириллица"))
+            assertTrue(text,text.contains("😀"))
+            assertTrue(chars.asList().chunked(5).all { it[1]<=it[3] && it[2]<=it[4] })
+            assertEquals("OK",call(backend,PdfOperation.TEXT,fixture("scan.pdf"),output).status)
+            assertEquals(0,numbers(output).size)
+        }
+    }
+
+    @Test fun copyOriginalPagesAndRealInkOutlinesKeepsTextAndSourceBytesAcrossRepeatedExports() = runBlocking {
+        PdfBackend(context).use { backend ->
+            for (name in listOf("static.pdf","user-unit.pdf","scan.pdf","crowded.pdf")) {
+                val source=fixture(name)
+                val hash=MessageDigest.getInstance("SHA-256").digest(source.readBytes())
+                val metadataFile=File(root,"$name.metadata")
+                assertEquals("OK",call(backend,PdfOperation.INSPECT,source,metadataFile).status)
+                val metadata=numbers(metadataFile)
+                val count=metadata.size/12
+                val request=File(root,"$name.request")
+                val sourceStroke=DocumentElement.InkStroke(
+                    id="synthetic",brush=InkBrush(InkBrushFamily.PRESSURE_PEN,0x804B32BAL,12f,0.1f),
+                    samples=listOf(StrokeSample(70f,180f,0,0.1f),StrokeSample(120f,200f,20,0.7f),
+                        StrokeSample(170f,180f,40,1f)),captureOrder=0,
+                )
+                val shapes=withContext(Dispatchers.Default) { prepareInkVectorOutlines(listOf(sourceStroke)) }
+                assertTrue(shapes.isNotEmpty())
+                DataOutputStream(request.outputStream()).use { data ->
+                    data.writeInt(0x50444631); data.writeInt(count)
+                    repeat(count) {
+                        data.writeInt(shapes.size)
+                        shapes.forEach { shape ->
+                            data.writeInt(shape.colorArgb); data.writeInt(shape.contours.size)
+                            shape.contours.forEach { contour ->
+                                data.writeInt(contour.size)
+                                contour.forEach { point -> data.writeFloat(point.x); data.writeFloat(point.y) }
+                            }
+                        }
+                    }
+                }
+                for (run in 1..2) {
+                    val exported=File(root,"${name.removeSuffix(".pdf")}-export-$run.pdf")
+                    val report=call(backend,PdfOperation.EXPORT,source,exported,request)
+                    assertEquals("$name export", "OK",report.status)
+                    val read=call(backend,PdfOperation.INSPECT,exported,metadataFile)
+                    assertEquals("OK",read.status)
+                    assertNotEquals(report.pid,read.pid)
+                    assertArrayEquals(metadata,numbers(metadataFile),0.0001)
+                    val before=File(root,"before.bin"); val after=File(root,"after.bin")
+                    repeat(count) { page ->
+                        assertEquals("OK",call(backend,PdfOperation.TEXT,source,before,page=page).status)
+                        assertEquals("OK",call(backend,PdfOperation.TEXT,exported,after,page=page).status)
+                        assertArrayEquals(numbers(before),numbers(after),0.001)
+                        val width=metadata[page*12+10]; val height=metadata[page*12+11]
+                        val scale=1000.0/maxOf(width,height)
+                        val png=File(root,"${name.removeSuffix(".pdf")}-export-$run-$page.png")
+                        assertEquals("OK",call(backend,PdfOperation.RENDER,exported,png,page=page,
+                            width=(width*scale).roundToInt(),height=(height*scale).roundToInt()).status)
+                    }
+                }
+                assertArrayEquals(hash,MessageDigest.getInstance("SHA-256").digest(source.readBytes()))
+            }
+        }
+        // A real app window displays the native result, not a host-only renderer.
+        val bitmap=BitmapFactory.decodeFile(File(root,"static-export-1-0.png").path)
+        ActivityScenario.launch(PdfProofActivity::class.java).use { scenario ->
+            val drawn = java.util.concurrent.CountDownLatch(1)
+            scenario.onActivity { activity ->
+                activity.preview.setImageBitmap(bitmap)
+                activity.preview.postOnAnimation {
+                    activity.preview.postOnAnimation {
+                        activity.preview.postOnAnimation { drawn.countDown() }
+                    }
+                }
+            }
+            assertTrue("preview frame",drawn.await(5,java.util.concurrent.TimeUnit.SECONDS))
+            instrumentation.waitForIdleSync()
+            // Starting-window/launch animations can outlive ActivityScenario's idle
+            // signal. Wait for actual window quiescence before reviewing pixels.
+            instrumentation.uiAutomation.waitForIdle(500,5000)
+            val screenshot=instrumentation.uiAutomation.takeScreenshot()
+            var colored=0
+            for (y in 0 until screenshot.height step 5) for (x in 0 until screenshot.width step 5) {
+                val color=screenshot.getPixel(x,y)
+                if (android.graphics.Color.blue(color)-android.graphics.Color.red(color)>20 &&
+                    android.graphics.Color.blue(color)-android.graphics.Color.green(color)>15) colored++
+            }
+            assertTrue("synthetic PDF must be visible in real window",colored>100)
+            File(root,"proof-window.png").outputStream().use { screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+            screenshot.recycle()
+        }
+    }
+
+    @Test fun exportAndRenderingUseSeparateIsolatedWorkers() = runBlocking {
+        PdfBackend(context).use { backend ->
+            val source=fixture("crowded.pdf")
+            val request=File(root,"empty.request")
+            DataOutputStream(request.outputStream()).use { it.writeInt(0x50444631); it.writeInt(1); it.writeInt(0) }
+            val exporting=async { call(backend,PdfOperation.EXPORT,source,File(root,"concurrent.pdf"),request) }
+            val rendering=async { call(backend,PdfOperation.RENDER,source,File(root,"concurrent.png"),width=707,height=1000) }
+            val a=exporting.await(); val b=rendering.await()
+            assertEquals("OK",a.status); assertEquals("OK",b.status)
+            assertNotEquals(a.pid,b.pid); assertNotEquals(a.uid,b.uid)
+        }
+    }
+}

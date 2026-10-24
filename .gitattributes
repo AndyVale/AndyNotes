@@ -1,0 +1,5 @@
+# Preserve the exact upstream notice bundle, including its original whitespace.
+engine/pdf/third_party/licenses/PDFium-6322-NOTICES.txt whitespace=-trailing-space
+testing/pdf/fixtures/*.pdf binary
+testing/pdf/fonts/*.ttf binary
+testing/pdf/fonts/LICENSE-DejaVu.txt whitespace=-trailing-space

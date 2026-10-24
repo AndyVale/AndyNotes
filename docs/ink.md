@@ -417,3 +417,20 @@ and pen priority apply to all handles and side bands. Off-page data stays intact
 page rendering clips ink while controls dock inside the canvas.
 
 See [resize verification](testing.md#fixed-anchor-resize-review--24-october-2026).
+
+## PDF vector boundary — 24 October 2026
+
+`prepareInkVectorOutlines` is a narrow background-only export boundary over the
+same pressure brush and public cached-mesh outline APIs used by the renderer.
+It returns ordered physical-point contours plus original color/alpha; contours
+in one render group must be filled together using even–odd filling. The PDF proof
+creates vector paths from those contours, rather than screenshotting a page or
+inventing a second pressure curve. Source samples and canonical strokes are not
+modified. Real native outlines, including translucent pressure ink, were exported
+and independently rendered on API 33 and TCL; [evidence and limits](pdf-backend.md).
+
+No PDF background or Text recognizer is connected to `InkEditorView` yet. Later
+integration must use its existing viewport/clipping and shared contact filter,
+keep original PDFs immutable, suppress ink in Text mode, and cancel provisional
+text selection before navigation when a second eligible finger arrives. Physical
+palm/stylus behavior over PDF backgrounds remains unverified.

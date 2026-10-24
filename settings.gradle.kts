@@ -37,6 +37,7 @@ include(
     ":core:document",
     ":data:library",
     ":engine:ink",
+    ":engine:pdf",
     ":feature:editor",
     ":feature:library",
 )

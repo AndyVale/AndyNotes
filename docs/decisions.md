@@ -371,3 +371,31 @@ live while action/grab controls keep separate reachable space. Controls above/
 below the frame leave exposed sides draggable. Resized frame dimensions remain
 for that selection after acceptance, and are derived again on Undo/page changes.
 See [actual validation](testing.md#fixed-anchor-resize-review--24-october-2026).
+
+## PDF backend proof — 24 October 2026
+
+The user approved four review boundaries: backend/fixtures; managed import and
+backgrounds; general Text selection/copy; durable single-note export and full app
+consistency tests. Only the first is implemented for this review. The production
+app has no Import/Export UI or PDF dependency yet. All computation must remain on
+the device with open-source, permissively licensed code. No hosted service is used.
+
+The user additionally approved QPDF alongside PDFium because PDFium's public APIs
+cannot return UserUnit. Responsibilities are separate: QPDF owns exact metadata,
+static-input policy, page copying and structural combination; PDFium owns pixels,
+text/glyph bounds and vector overlay generation. Pinned QPDF 12.4.2 and JPEG 3.2.0
+are built from checksummed sources; PDFium is extracted from the exact checksummed
+PdfiumAndroidKt core 2.0.3 AAR. App-owned JNI uses public C APIs only.
+
+All four AAR native binaries were traced byte for byte to chromium/6322 from
+26 February 2024. Exact headers, build flags and complete third-party notices are
+retained. This resolves provenance, not security currency: review/update the
+native engine before enabling untrusted library import. The requested pin is not
+silently changed. Functional evidence and limits, including annotation-overlap
+stacking and actual 16 KB kernel testing still pending, are in the
+[PDF milestone review](pdf-backend.md). The broader PDF release gate remains open.
+
+General Text initially selects/copies embedded PDF text only; typed text and OCR
+remain later. Reject encrypted/password-protected files and forms/dynamic content.
+PDF import owns immutable original bytes; PDF export is viewing/printing output.
+Editable Xournal++ **import and export** remain explicit later requirements.

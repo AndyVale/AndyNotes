@@ -959,3 +959,36 @@ then reopen. The action group belongs below the frame and Delete follows Cut.
 At extreme reductions, controls retain separate interaction space; a docked grab
 pad is available. Test TalkBack and real palm/pen use on the tablet. Fresh Android
 Studio sync and actual rotation/dark-theme matrices remain manual checks.
+
+## PDF milestone 1 proof — 24 October 2026
+
+[The detailed PDF review](pdf-backend.md) records exact scope, dependency provenance,
+limits, reproduction commands, timings and remaining gates. Ten deterministic
+invented PDFs and independent geometry/text/hash expectations are checked in under
+[testing/pdf](../testing/pdf/README.md), with a licensed embedded font. Two generator
+runs were identical; the independent source-fixture verifier passed all ten inputs.
+
+`PdfBackendDeviceTest` passed four tests on the TCL API 36 tablet and four on a
+separate API 33 ARM64 phone emulator. Each device produced eight backend exports
+covering 18 pages; independent pypdf and Poppler checks passed text/content-stream,
+page/crop/rotation/UserUnit, Square-annotation, vector-ink, unaffected-pixel and
+repeated-export checks. Both actual app-window previews were visually reviewed;
+the screenshot assertion rejects blank launch frames. Original hashes remained
+unchanged. Whole-repository local tests (164), lint and debug assembly passed.
+
+The proof's ARM64/x86-64 PDFium binaries and all four bridge binaries have 16 KB
+ELF alignment; the APK passes 16 KB zip alignment. Original 32-bit PDFium binaries
+remain 4 KB aligned. API 33/TCL runtime checks cover ARM64 only; real 16 KB kernel,
+other runtime ABIs and a fresh Android Studio sync remain unverified.
+
+Measured p95 worker/whole-request milliseconds on TCL: inspect 30/283, text 69/313,
+render 174/473, export 83/378. On API 33: 3/127, 11/141, 46/180, 19/144. These are
+small cold-request fixture measurements, not sustained frame or pen latency.
+
+The actual app import → annotate/erase/transform → export → reopen/reimport flow,
+managed source ownership, mixed paper pages, Copy interaction, durable snapshots,
+source-access removal, storage failures, worker crashes and cancellation recovery
+remain acceptance work for milestones 2–4. Test original-annotation overlap and
+all admitted static annotation types before claiming export fidelity. Physical
+palm/stylus acceptance remains separate. Never report a backend fixture export
+as the finished user import/export workflow.

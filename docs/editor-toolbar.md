@@ -220,3 +220,18 @@ Cancellation, a second eligible finger, rejected edits, and stale page work
 restore originals. Tool/paper settings preserve selection. Physical comfort and
 TalkBack exploration remain manual checks. See
 [verification](testing.md#fixed-anchor-resize-review--24-october-2026).
+
+## PDF controls — planned after backend review
+
+The first PDF milestone adds a standalone backend proof only; the editor toolbar
+is unchanged. The approved subsequent controls are Import PDF in the library,
+a general Text icon after Lasso and before Undo, explicit Copy for selected PDF
+text, and Export PDF in editor overflow. Text creates no ink or document revisions;
+entering it clears stroke selection, and leaving it clears PDF text selection.
+Image-only pages need clear no-text feedback without OCR or an editable text box.
+
+Imported backgrounds/dimensions stay fixed. Paper settings will offer This page
+only for paper pages and label the mixed-document bulk target “All paper pages
+and future pages”. New pages after PDFs use the future paper preset, otherwise A4.
+These controls and behaviors are pending milestones 2–4, not implemented claims.
+See [PDF proof and delivery boundaries](pdf-backend.md).

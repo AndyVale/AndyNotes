@@ -1,0 +1,280 @@
+{
+  "schema": 1,
+  "units": "PDF default user units; physical points = units * UserUnit",
+  "font_sha256": "7da195a74c55bef988d0d48f9508bd5d849425c1770dba5d7bfc6ce9ed848954",
+  "files": {
+    "static.pdf": {
+      "sha256": "517985b7a7c0a2c57a4b77467b594c148ccd546f910ef1a77c35b90589b85ca2",
+      "bytes": 135710,
+      "pages": [
+        {
+          "media_box": [
+            0,
+            0,
+            595.2756,
+            841.8898
+          ],
+          "crop_box": [
+            0,
+            0,
+            595.2756,
+            841.8898
+          ],
+          "rotation": 0,
+          "user_unit": 1,
+          "display_points": [
+            595.2756,
+            841.8898
+          ],
+          "text_contains": [
+            "1 - Text, vectors, and transparency",
+            "Selectable PDF text remains text.",
+            "Café Ελληνικά Кириллица ﬁ ﬂ 😀",
+            "Left column",
+            "Right column"
+          ]
+        },
+        {
+          "media_box": [
+            0,
+            0,
+            420.25,
+            595.75
+          ],
+          "crop_box": [
+            12.5,
+            22.25,
+            401.125,
+            570.5
+          ],
+          "rotation": 0,
+          "user_unit": 1,
+          "display_points": [
+            388.625,
+            548.25
+          ],
+          "text_contains": [
+            "Rotation 0 - fractional crop"
+          ]
+        },
+        {
+          "media_box": [
+            0,
+            0,
+            420.25,
+            595.75
+          ],
+          "crop_box": [
+            12.5,
+            22.25,
+            401.125,
+            570.5
+          ],
+          "rotation": 90,
+          "user_unit": 1,
+          "display_points": [
+            548.25,
+            388.625
+          ],
+          "text_contains": [
+            "Rotation 90 - fractional crop"
+          ]
+        },
+        {
+          "media_box": [
+            0,
+            0,
+            420.25,
+            595.75
+          ],
+          "crop_box": [
+            12.5,
+            22.25,
+            401.125,
+            570.5
+          ],
+          "rotation": 180,
+          "user_unit": 1,
+          "display_points": [
+            388.625,
+            548.25
+          ],
+          "text_contains": [
+            "Rotation 180 - fractional crop"
+          ]
+        },
+        {
+          "media_box": [
+            0,
+            0,
+            420.25,
+            595.75
+          ],
+          "crop_box": [
+            12.5,
+            22.25,
+            401.125,
+            570.5
+          ],
+          "rotation": 270,
+          "user_unit": 1,
+          "display_points": [
+            548.25,
+            388.625
+          ],
+          "text_contains": [
+            "Rotation 270 - fractional crop"
+          ]
+        }
+      ],
+      "expected_rejection": null
+    },
+    "user-unit.pdf": {
+      "sha256": "78ad7e06a762089a555870dc6e6f80f87d56c3335de6a55a9a908b5bb58b4152",
+      "bytes": 44355,
+      "pages": [
+        {
+          "media_box": [
+            0,
+            0,
+            300.5,
+            400.25
+          ],
+          "crop_box": [
+            10.25,
+            15.5,
+            280.75,
+            380.125
+          ],
+          "rotation": 0,
+          "user_unit": 2.5,
+          "display_points": [
+            676.25,
+            911.5625
+          ],
+          "text_contains": [
+            "UserUnit 2.5"
+          ]
+        },
+        {
+          "media_box": [
+            0,
+            0,
+            300.5,
+            400.25
+          ],
+          "crop_box": [
+            10.25,
+            15.5,
+            280.75,
+            380.125
+          ],
+          "rotation": 90,
+          "user_unit": 2.5,
+          "display_points": [
+            911.5625,
+            676.25
+          ],
+          "text_contains": [
+            "UserUnit 2.5"
+          ]
+        }
+      ],
+      "expected_rejection": null
+    },
+    "scan.pdf": {
+      "sha256": "cfa085b4e2d7e16a79d0791b7b28cc3afa67615a93dc307d6118677535d737f3",
+      "bytes": 8938,
+      "pages": [
+        {
+          "media_box": [
+            0,
+            0,
+            300,
+            400
+          ],
+          "crop_box": [
+            0,
+            0,
+            300,
+            400
+          ],
+          "rotation": 0,
+          "user_unit": 1,
+          "display_points": [
+            300,
+            400
+          ],
+          "text_contains": []
+        }
+      ],
+      "expected_rejection": null
+    },
+    "crowded.pdf": {
+      "sha256": "1843141dfeac7e6c6700f40a7de8c3f0e17f870fe81af33f5f7c2cfe23cb4a3b",
+      "bytes": 64637,
+      "pages": [
+        {
+          "media_box": [
+            0,
+            0,
+            595,
+            842
+          ],
+          "crop_box": [
+            0,
+            0,
+            595,
+            842
+          ],
+          "rotation": 0,
+          "user_unit": 1,
+          "display_points": [
+            595,
+            842
+          ],
+          "text_contains": [
+            "Crowded vector page: 5000 paths"
+          ]
+        }
+      ],
+      "expected_rejection": null
+    },
+    "encrypted.pdf": {
+      "sha256": "30e890c49ef3963147bf573633cf8198adf35de457e079482fc725c67d750383",
+      "bytes": 22710,
+      "pages": [],
+      "expected_rejection": "encrypted"
+    },
+    "encrypted-empty-password.pdf": {
+      "sha256": "f5be5a09616e75720577ed9a35759d3f5f9235e43ec2841be7dfadbc762cbd27",
+      "bytes": 22710,
+      "pages": [],
+      "expected_rejection": "encrypted"
+    },
+    "form.pdf": {
+      "sha256": "660d9e1586a725dd849ebfa462ae43675500aa2eede162d40611c2f0f84c234e",
+      "bytes": 3666,
+      "pages": [],
+      "expected_rejection": "forms"
+    },
+    "oversized.pdf": {
+      "sha256": "29b9e200566c45c34cce30738b56199d363dcead17003084d14fad3db4d7ded9",
+      "bytes": 534,
+      "pages": [],
+      "expected_rejection": "limits"
+    },
+    "malformed.pdf": {
+      "sha256": "5b620555957f230502bce443d7a4070e46d93d6f843c7d3e86206ae3447efb5d",
+      "bytes": 30,
+      "pages": [],
+      "expected_rejection": "invalid"
+    },
+    "truncated.pdf": {
+      "sha256": "5ee3209c4a1356bcad5b5f8b43f950fb5e9430651d4cd4ea4894efa07b97dc45",
+      "bytes": 128,
+      "pages": [],
+      "expected_rejection": "invalid"
+    }
+  }
+}
