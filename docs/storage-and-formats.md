@@ -284,5 +284,23 @@ schema 3 remains unchanged; no storage migration or new dependency is needed.
 
 File-store tests reopen moved off-page strokes with input metadata intact;
 repository tests cover durable move/delete and separate Undo entries plus stale
-source rejection. Clipboard insertion and baked scale/rotation/mirroring are
-planned in later lasso milestones, not implemented in this revision.
+source rejection. Clipboard insertion/recoloring is implemented in milestone 2 below. Baked
+scale/rotation/mirroring remains a later milestone.
+
+### Clipboard insertion and recoloring — milestone 2
+
+`EditStrokes` now also appends ordered insertion lists into existing layers.
+Expected originals are validated for duplication, even though they are retained.
+Replacements require validated expected sources; insertion identities must be
+new across the document and capture order must be fresh within the page. Invalid
+sources, layers, identities, capture order, or stroke data reject the entire edit.
+Duplicate/Paste each create one revision/Undo entry, as do Cut and recoloring.
+Copy creates none. Empty destination layers are reused rather than adding layers.
+
+Copies and recolored ink remain ordinary versioned stroke records. Relative
+ordering, timing, pressure, tilt, orientation, interpolation flags, brush size, and
+epsilon are retained; Paste/Duplicate bake only translation plus fresh identities
+and capture order. Recolor changes only brush color. Off-page samples remain
+stored. No schema migration, mesh serialization, dependency upgrade, or clipboard
+persistence was introduced. Clipboard contents last only for the current process
+and do not get restored by document Undo or reopening.

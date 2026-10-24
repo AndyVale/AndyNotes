@@ -99,7 +99,11 @@ internal fun CompactEditorToolbar(
                 onLongClick = { onSelectTool(InkTool.PEN); onOpenTool("pen") }) {
                 ToolSizeSlider(state.penSize.value, stringResource(R.string.editor_pen_size_value, state.penSize.value),
                     "pen_size_slider") { onSelectPenSize(PenSize(it)) }
-                PenColorMenu(state.penColors, onSelectPenColor, onToggleFavoriteColor, onRetryColors)
+                val selectedColors=state.document?.pages?.firstOrNull { it.id==state.currentPageId }?.layers
+                    ?.flatMap { it.elements }?.filterIsInstance<DocumentElement.InkStroke>()
+                    ?.filter { it.id in state.selectedStrokeIds }?.map { it.brush.colorArgb.toInt() }?.toSet().orEmpty()
+                PenColorMenu(state.penColors, onSelectPenColor, onToggleFavoriteColor, onRetryColors,
+                    selectionActive=state.selectedStrokeIds.isNotEmpty(),selectionColor=selectedColors.singleOrNull())
             }
             ToolMenuButton("eraser_tool", stringResource(if (state.eraserTool == InkTool.REGULAR_ERASER)
                 R.string.editor_regular_eraser_tool else R.string.editor_stroke_eraser_tool),

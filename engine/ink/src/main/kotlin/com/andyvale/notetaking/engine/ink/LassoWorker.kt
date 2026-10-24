@@ -19,6 +19,8 @@ internal data class SelectionEdit(
     val expected: Map<String, DocumentElement.InkStroke>,
     val replacements: Map<String, DocumentElement.InkStroke?>,
     val meshes: Map<String, Stroke>,
+    val insertions: Map<String, List<DocumentElement.InkStroke>> = emptyMap(),
+    val selectAfter: Set<String>? = null,
 )
 
 internal class LassoWorker : AutoCloseable {
@@ -85,6 +87,37 @@ internal class LassoWorker : AutoCloseable {
             val meshes = replacements.mapValues { (_, stroke) -> checkActive(); stroke.toSdkStroke() }
             publish { complete(SelectionEdit(pageId, strokes.associate { it.source.id to it.source }, replacements, meshes)) }
         } catch (_: java.util.concurrent.CancellationException) { /* Invalidated page or gesture. */ }
+        catch (_: RuntimeException) { publish(failed) }
+        finally { Trace.endSection() }
+    }
+
+    fun recolor(pageId: String, strokes: List<SelectionStroke>, argb: Int,
+        complete: (SelectionEdit) -> Unit, failed: () -> Unit) = execute {
+        Trace.beginSection("Lasso.recolor")
+        try {
+            val replacements = strokes.associate { entry ->
+                checkActive()
+                entry.source.id to entry.source.copy(brush = entry.source.brush.copy(colorArgb = argb.toLong() and 0xFFFFFFFFL))
+            }
+            val meshes = replacements.mapValues { (_, stroke) -> checkActive(); stroke.toSdkStroke() }
+            publish { complete(SelectionEdit(pageId, strokes.associate { it.source.id to it.source },replacements,meshes)) }
+        } catch (_: java.util.concurrent.CancellationException) { /* Superseded by navigation/Undo. */ }
+        catch (_: RuntimeException) { publish(failed) }
+        finally { Trace.endSection() }
+    }
+
+    fun insert(pageId: String, expected: Map<String, DocumentElement.InkStroke>,
+        destinations: Map<String, List<DocumentElement.InkStroke>>, dx: Float, dy: Float,
+        complete: (SelectionEdit) -> Unit, failed: () -> Unit) = execute {
+        Trace.beginSection("Lasso.insert")
+        try {
+            val insertions = destinations.mapValues { (_, sources) -> sources.map { source ->
+                checkActive()
+                source.copy(samples = source.samples.map { it.copy(xPoints=it.xPoints+dx,yPoints=it.yPoints+dy) })
+            } }
+            val meshes=insertions.values.flatten().associate { stroke -> checkActive(); stroke.id to stroke.toSdkStroke() }
+            publish { complete(SelectionEdit(pageId,expected,emptyMap(),meshes,insertions,meshes.keys)) }
+        } catch (_: java.util.concurrent.CancellationException) { /* Superseded by navigation/Undo. */ }
         catch (_: RuntimeException) { publish(failed) }
         finally { Trace.endSection() }
     }

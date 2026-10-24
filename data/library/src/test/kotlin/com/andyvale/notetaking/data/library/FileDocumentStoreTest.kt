@@ -32,6 +32,21 @@ class FileDocumentStoreTest {
     val temporaryFolder = TemporaryFolder()
 
     @Test
+    fun insertedAndRecoloredCopiesReopenWithoutMigrationOrClipboardState() = runTest {
+        val root=temporaryFolder.newFolder("clipboard-strokes")
+        val store=FileDocumentStore(root,StandardTestDispatcher(testScheduler),directorySync={})
+        val original=addStroke(blankDocument(),"source",0)
+        val source=original.pages.single().layers.single().elements.single() as DocumentElement.InkStroke
+        val copy=source.copy(id="copy",captureOrder=1,brush=source.brush.copy(colorArgb=0xFF7A23BE),
+            samples=source.samples.map { it.copy(xPoints=it.xPoints-1000,isInterpolated=true) })
+        val inserted=(original.applyCommand(DocumentCommand.EditStrokes("paste","page",emptyMap(),emptyMap(),mapOf("layer" to listOf(copy))),30) as CommandResult.Applied).document
+        store.write(inserted)
+        val reopened=FileDocumentStore(root,StandardTestDispatcher(testScheduler),directorySync={}).load(original.id)
+        assertEquals(inserted,reopened)
+        assertEquals(listOf(source,copy),reopened!!.pages.single().layers.single().elements)
+    }
+
+    @Test
     fun movedOffPageStrokesReopenWithAllInputMetadataAndDeletionRetainsLayers() = runTest {
         val root=temporaryFolder.newFolder("selected-strokes")
         val store=FileDocumentStore(root,StandardTestDispatcher(testScheduler),directorySync={})

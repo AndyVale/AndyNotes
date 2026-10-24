@@ -62,6 +62,8 @@ fun EditorRoute(
         onSelectionChanged = viewModel::setStrokeSelection,
         onSelectionEdit = viewModel::editSelectedStrokes,
         onSelectionError = viewModel::selectionError,
+        onSelectionColorHandled = viewModel::selectionColorHandled,
+        newStrokeIdentity = viewModel::newStrokeIdentity,
         onStrokesErased = viewModel::eraseStrokes,
         onStrokePartsErased = viewModel::eraseStrokeParts,
         onPreviousPage = viewModel::showPreviousPage,
@@ -112,7 +114,9 @@ fun EditorScreen(
     onDismissPaperResize: () -> Unit = {},
     onLassoSettings: (com.andyvale.notetaking.core.document.LassoSettings) -> Unit = {},
     onSelectionChanged: (Set<String>) -> Unit = {},
-    onSelectionEdit: (String, Map<String, DocumentElement.InkStroke>, Map<String, DocumentElement.InkStroke?>) -> Boolean = { _,_,_ -> false },
+    onSelectionEdit: (String, Map<String, DocumentElement.InkStroke>, Map<String, DocumentElement.InkStroke?>,Map<String,List<DocumentElement.InkStroke>>) -> Boolean = { _,_,_,_ -> false },
+    onSelectionColorHandled: (String) -> Unit = {},
+    newStrokeIdentity: () -> String = { java.util.UUID.randomUUID().toString() },
     onSelectionError: () -> Unit = {},
 ) {
     var showRename by rememberSaveable { mutableStateOf(false) }
@@ -207,8 +211,11 @@ fun EditorScreen(
                             view.onSelectionChanged = onSelectionChanged
                             view.onSelectionEdit = onSelectionEdit
                             view.onSelectionError = onSelectionError
-                            view.setPage(page)
-                            view.setSelectedStrokeIds(state.selectedStrokeIds)
+                            view.newStrokeIdentity=newStrokeIdentity
+                            view.updatePageSelection(page,state.selectedStrokeIds)
+                            state.selectionColorRequest?.let { request ->
+                                if(view.recolorSelection(request.pageId,request.strokeIds,request.argb)) onSelectionColorHandled(request.id)
+                            }
                         },
                     )
                     else -> Box(

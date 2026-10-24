@@ -36,6 +36,8 @@ sealed interface DocumentCommand {
         val expected: Map<String, DocumentElement.InkStroke>,
         /** Null deletes; a replacement retains its source identity and stacking position. */
         val replacements: Map<String, DocumentElement.InkStroke?>,
+        /** Copies append within existing destination layers in the supplied visual order. */
+        val insertions: Map<String, List<DocumentElement.InkStroke>> = emptyMap(),
     ) : DocumentCommand
 
     data class AddPage(
@@ -153,12 +155,24 @@ fun NoteDocument.applyCommand(
         val page = pages.firstOrNull { it.id == command.pageId }
             ?: return CommandResult.Rejected("The page no longer exists.")
         val originals = page.layers.flatMap { it.elements }.associateBy { it.id }
-        if (command.expected.isEmpty() || command.expected.keys != command.replacements.keys ||
+        if ((command.replacements.isEmpty() && command.insertions.values.all { it.isEmpty() }) ||
+            !command.expected.keys.containsAll(command.replacements.keys) ||
             command.expected.any { (id, source) -> id != source.id || originals[id] != source }) {
             return CommandResult.Rejected("The selected strokes have changed. Select them again.")
         }
         if (updatedAtEpochMillis < createdAtEpochMillis) return CommandResult.Rejected("Invalid edit time.")
+        if (command.insertions.keys.any { id -> page.layers.none { it.id == id } })
+            return CommandResult.Rejected("The destination layer no longer exists.")
         try {
+            val existingIds = pages.flatMap { it.layers }.flatMap { it.elements }.mapTo(HashSet()) { it.id }
+            val captureOrders = page.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.InkStroke>()
+                .mapTo(HashSet()) { it.captureOrder }
+            val lastCaptureOrder=captureOrders.maxOrNull() ?: -1
+            command.insertions.values.flatten().forEach { stroke ->
+                stroke.requireValid()
+                require(existingIds.add(stroke.id)) { "Inserted strokes require new unique identities." }
+                require(stroke.captureOrder>lastCaptureOrder && captureOrders.add(stroke.captureOrder)) { "Inserted strokes require new capture order." }
+            }
             command.replacements.forEach { (id, replacement) -> replacement?.let {
                 require(it.id == id && it.captureOrder == command.expected.getValue(id).captureOrder) {
                     "Edits must retain stroke identity and capture order."
@@ -168,11 +182,11 @@ fun NoteDocument.applyCommand(
         } catch (failure: IllegalArgumentException) {
             return CommandResult.Rejected(failure.message ?: "Invalid stroke edit.")
         }
-        if (command.replacements.all { (id, value) -> value == originals[id] })
+        if (command.insertions.values.all { it.isEmpty() } && command.replacements.all { (id, value) -> value == originals[id] })
             return CommandResult.Rejected("The selected strokes are unchanged.")
         val layers = page.layers.map { layer -> layer.copy(elements = layer.elements.mapNotNull { element ->
             if (command.replacements.containsKey(element.id)) command.replacements[element.id] else element
-        }) }
+        } + command.insertions[layer.id].orEmpty()) }
         return CommandResult.Applied(copy(revision = revision + 1, updatedAtEpochMillis = updatedAtEpochMillis,
             pages = pages.map { if (it.id == page.id) it.copy(layers = layers) else it }))
     }

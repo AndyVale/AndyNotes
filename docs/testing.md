@@ -754,3 +754,75 @@ No measured palm profile was installed. Physical palm rejection and pen/finger
 comfort, TalkBack exploration, actual rotation/dark-theme matrices, and a fresh
 Android Studio sync remain manual checks. No clipboard, insertion, recoloring,
 scale, rotation, or mirror completion is claimed for milestone 1.
+
+## Lasso milestone 2 — 24 October 2026
+
+Implemented for review: immutable private Copy/Cut/Paste across notes/pages,
+Duplicate with fresh identities and retained source layers, and contextual stroke
+recoloring without changing pen preferences. Scaling/rotation/mirroring remain the
+separate third milestone. Milestone 1 was approved and committed as `95801d9`.
+
+Validation completed:
+
+- 149 local tests passed: document 35, contracts 3, storage 38, library 22,
+  editor 23, Ink 28. New cases cover atomic insertion, stale/missing targets,
+  unique identities/fresh capture order, immutable snapshot ownership, pen-only
+  hold timing/movement/cancellation, mixed-color UI, queued color requests,
+  preference/recent-queue preservation, Undo, and reopening ordinary copied/color
+  stroke records without a format migration.
+- All 30 native input tests passed on the TCL 9469X Android 16: six clipboard
+  scenarios, eight lasso scenarios, and 16 existing palm/undo/pan/zoom/eraser cases.
+  Clipboard checks cover Copy without edits, duplicate independence/layers/new
+  selection, Cut rejection preserving the prior clipboard, Cut/Undo, clipboard
+  use across views/notes/pages, rendered-center Paste, no extra layers or stray
+  ink, off-page Paste and docked controls, canceled/moving holds, eraser exclusion,
+  metadata/order-preserving recolor, window transitions, and successive colors.
+- All 18 app-window tests passed. The new test uses the actual selection icons,
+  custom-color dialog and keyboard, saved revisions, Cut/Undo, navigation to a
+  second note, stationary Pen hold/Paste with no dot, and reopening/reselecting
+  mixed original/copied colors. It reads the preferences contract to verify pen
+  color/favorites/recents stay exactly unchanged. The same workflow passed on the
+  API 37 phone emulator. Tests wait for selected-tool state before injecting pen
+  input; injecting before the Compose/native update can exercise the prior tool.
+- App/Ink/editor lint, debug app assembly, app-test assembly, native-test assembly,
+  and the release-library performance-fixture build passed. There were no lint
+  errors. Existing warnings remain. In-place installs retained existing app data.
+- Phone and landscape-tablet selection controls and contextual mixed-color menus
+  were visually reviewed using synthetic-note images. Duplicate has a green plus
+  badge to distinguish it from Copy. The Paste prompt was checked on the phone.
+
+### Clipboard performance fixture
+
+`ClipboardPerformanceTest`, built with
+`-PinkTestBuildType=release :engine:ink:assembleReleaseAndroidTest`, measured the
+same 128-sample, 40-column crowded-page arrangement used for eraser/lasso checks.
+It selects 25 strokes, then repeats Copy, Duplicate, recolor, and Cut ten times.
+Originals are reselected each cycle; Cut removes the new copies so page size does
+not continually grow. Output contains counts/timings only, never note contents.
+
+| Page | Copy dispatch p95 | Duplicate frame p95 | Recolor frame p95 | Edit dispatch p95 / max |
+| --- | ---: | ---: | ---: | ---: |
+| 1,000 strokes, 25 selected | 2.7 ms | 45.3 ms | 38.7 ms | 6.6 / 9.4 ms |
+| 5,000 strokes, 25 selected | 5.1 ms | 90.8 ms | 73.8 ms | 39.6 / 48.5 ms |
+
+Frame feedback includes worker meshing and native fixture command/page publication,
+ending at the frame-submission callback. It excludes durable repository I/O and
+actual display presentation. Edit dispatch includes the fixture's synchronous
+Cut command/publication; Copy freezes selected sample-list ownership on the UI
+thread, while replacement/insertion meshing stays on the ordered worker. These
+small synthetic samples do not establish whole-page copying or physical input
+latency. The 5,000-stroke results remain a measured limit, not a universal target.
+
+To review in Android Studio, run `app` and draw synthetic strokes in two colors.
+Select a group, Copy, Duplicate, and verify only the copies are selected. Open
+Pen settings, choose a custom color, and check the originals and saved pen color
+stay unchanged. Cut, Undo, and paste into another page/note by holding the pen
+still, lifting, then activating Paste. Test outside-paper placement and retrieve
+it with docked controls. Delete and Undo, reopen, and check colors/order/metadata.
+Copy creates no revision; each accepted edit creates exactly one Undo entry.
+
+Physical palm rejection, pen-hold/drag comfort, TalkBack exploration, real rotation
+and dark-theme matrices, and a fresh Android Studio sync remain manual acceptance
+checks. No measured palm profile or universal size threshold was introduced.
+Clipboard memory is lost when the process terminates; Android's system clipboard
+is never accessed. Transform controls are not part of milestone 2.

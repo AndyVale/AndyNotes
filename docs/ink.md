@@ -319,10 +319,11 @@ During movement, cached rendered strokes receive only a preview translation,
 preserving layer/element draw order. Replacement sample lists and meshes are
 prepared on the worker at release, then handed to committed rendering without
 meshing the replacements on the UI thread. View/Canvas calls stay on the UI thread.
-Page publication, Undo, cancellation, focus/size transitions, and detachment
-invalidate stale worker generations. Canceled or rejected moves restore originals;
+Page publication, Undo, canceled gestures, and detachment invalidate stale worker
+generations. Focus/size changes cancel active contacts while completed actions
+awaiting publication survive those window transitions. Canceled or rejected moves restore originals;
 accepted moves retain the preview until page publication. Later input waits while
-a completed move/deletion is awaiting publication, preserving edit order.
+a completed selection edit is awaiting publication, preserving edit order.
 
 A single eligible finger can drag selected objects. A second eligible finger
 cancels that provisional drag before viewport navigation; the viewport checkpoint
@@ -340,6 +341,40 @@ page without clipping stored samples; page/canvas rendering clips remain in forc
 See [toolbar controls](editor-toolbar.md#lasso-controls--24-october-2026) and
 [verification evidence](testing.md#lasso-milestone-1--24-october-2026).
 
-Pending: immutable app-wide private clipboard, cut/paste/duplicate, and contextual
-recoloring in milestone 2; proportional scale, continuous rotation, and mirrors
-in milestone 3. These require separate review approval before implementation.
+Milestone 2 implements the private clipboard and contextual recoloring below.
+Proportional scale, continuous rotation, and mirrors remain milestone 3 and require
+its review checkpoint before implementation.
+
+### Clipboard and recoloring adapter — milestone 2
+
+A private process-scoped clipboard instance is injected into each selection
+controller. Snapshots own unmodifiable stroke/sample lists and a rendered-geometry
+center in document points. They hold no View, renderer, document session, or
+system-clipboard handle. Copy is not a document edit; Cut publishes its snapshot
+only after the deletion command is accepted. Undo changes documents, not clipboard
+memory. Duplicate does not change the clipboard.
+
+Insertion and recoloring reuse the selection worker. New identities/capture order
+are allocated before meshing; completed immutable meshes transfer through the
+same sample-list cache used for movement, avoiding replacement meshing on the UI
+thread. Duplicate preserves source layer order; Paste appends the copied visual
+sequence to the destination’s existing editable layer. Accepted insertion
+publication selects fresh IDs before notifying the ViewModel; the adapter avoids
+overwriting them with pre-publication Compose selection state.
+
+Pen-hold Paste uses a separate pointer-ID/device-aware detector. Pen contacts
+continue through ordinary wet ink/lasso capture until stationary hold recognition.
+Recognition cancels only that provisional contact, then shows Paste. Remaining
+contact events are consumed until lift; cancellation dismisses Paste. Fingers
+cannot start a Paste hold, and palm contacts remain governed by the shared filter.
+A release from an unrelated or canceled palm does not finish the held pen action.
+
+Contextual color choices enter the ViewModel as a page/selected-ID request and
+are acknowledged when the adapter accepts them. An earlier edit backpressures a
+later request until publication; Undo/page/selection changes discard stale
+requests. Geometry preparation stays on the worker. Ordinary window changes
+cancel active gestures/holds while allowing completed button/color edits to
+publish; page changes, Undo, and detach still invalidate stale work.
+
+See [milestone 2 evidence](testing.md#lasso-milestone-2--24-october-2026). Physical
+palm comfort, pen-hold discoverability, and long-press comfort remain device checks.

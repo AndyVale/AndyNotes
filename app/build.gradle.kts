@@ -135,6 +135,7 @@ dependencies {
     testImplementation(libs.robolectric)
     kspTest(libs.hilt.compiler)
 
+    androidTestImplementation(project(":core:contracts"))
     androidTestImplementation(composeBom)
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.core)

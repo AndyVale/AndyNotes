@@ -83,4 +83,6 @@
     <string name="editor_lasso_inclusion">Stroke inclusion</string>
     <string name="editor_lasso_inclusive">Inclusive</string>
     <string name="editor_lasso_exclusive">Exclusive</string>
+    <string name="editor_selection_color">Selected strokes · Color</string>
+    <string name="editor_selection_mixed_colors">Selected strokes · Mixed colors</string>
 </resources>

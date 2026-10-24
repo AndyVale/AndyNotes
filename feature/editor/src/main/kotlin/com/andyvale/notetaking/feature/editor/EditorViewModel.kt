@@ -48,6 +48,7 @@ data class EditorUiState(
     val eraserTool: InkTool = InkTool.STROKE_ERASER,
     val lassoSettings: com.andyvale.notetaking.core.document.LassoSettings = com.andyvale.notetaking.core.document.LassoSettings(),
     val selectedStrokeIds: Set<String> = emptySet(),
+    val selectionColorRequest: SelectionColorRequest? = null,
     val currentPageId: String? = null,
     val canUndo: Boolean = false,
     val pendingPageDeletion: PageDeletionConfirmation? = null,
@@ -55,6 +56,8 @@ data class EditorUiState(
     val penColors: PenColorState = PenColorState(),
     val pendingPaperChange: PaperChangeConfirmation? = null,
 )
+
+data class SelectionColorRequest(val id:String,val pageId:String,val strokeIds:Set<String>,val argb:Int)
 
 data class PaperChangeConfirmation(val pageId: String, val settings: PaperSettings,
     val target: PaperSettingsTarget, val revision: Long)
@@ -125,19 +128,33 @@ class EditorViewModel @AssistedInject constructor(
     }
 
     fun setStrokeSelection(ids: Set<String>) {
-        mutableUiState.update { it.copy(selectedStrokeIds = ids.toSet()) }
+        mutableUiState.update { it.copy(selectedStrokeIds = ids.toSet(),selectionColorRequest=it.selectionColorRequest?.takeIf { request -> request.strokeIds==ids }) }
     }
 
     fun selectionError() { rejectUnit("Selection could not be prepared. Please try again.") }
 
     fun editSelectedStrokes(pageId: String, expected: Map<String, DocumentElement.InkStroke>,
-        replacements: Map<String, DocumentElement.InkStroke?>): Boolean {
+        replacements: Map<String, DocumentElement.InkStroke?>,
+        insertions: Map<String,List<DocumentElement.InkStroke>> = emptyMap()): Boolean {
         val currentSession = session ?: return reject("The note is not ready yet.")
         if (pageId != mutableUiState.value.currentPageId) return reject("The selected page has changed.")
-        return submit(currentSession, DocumentCommand.EditStrokes(identityGenerator.nextIdentity(),pageId,expected,replacements))
+        return submit(currentSession, DocumentCommand.EditStrokes(identityGenerator.nextIdentity(),pageId,expected,replacements,insertions))
+    }
+
+    fun newStrokeIdentity():String=identityGenerator.nextIdentity()
+
+    fun selectionColorHandled(id:String) {
+        mutableUiState.update { if(it.selectionColorRequest?.id==id) it.copy(selectionColorRequest=null) else it }
     }
 
     fun selectPenColor(argb: Int) {
+        val state=mutableUiState.value
+        if(state.selectedStrokeIds.isNotEmpty()) {
+            val pageId=state.currentPageId ?: return
+            mutableUiState.update { it.copy(selectionColorRequest=SelectionColorRequest(identityGenerator.nextIdentity(),
+                pageId,state.selectedStrokeIds,argb or 0xFF000000.toInt())) }
+            return
+        }
         preferences.selectPenColor(argb)
         selectTool(InkTool.PEN)
     }
@@ -250,7 +267,7 @@ class EditorViewModel @AssistedInject constructor(
                 ),
             )
         ) {
-            mutableUiState.update { it.copy(currentPageId = newPage.id, selectedStrokeIds = emptySet()) }
+            mutableUiState.update { it.copy(currentPageId = newPage.id, selectedStrokeIds = emptySet(),selectionColorRequest=null) }
         }
     }
 
@@ -341,6 +358,7 @@ class EditorViewModel @AssistedInject constructor(
     }
 
     fun undo() {
+        mutableUiState.update { it.copy(selectionColorRequest=null) }
         val currentSession = session ?: return rejectUnit("The note is not ready yet.")
         val before = currentSession.state.value.document
         when (val outcome = currentSession.undo()) {
@@ -389,7 +407,7 @@ class EditorViewModel @AssistedInject constructor(
         if (currentIndex < 0) return
         val target = (currentIndex + offset).coerceIn(document.pages.indices)
         mutableUiState.update {
-            it.copy(currentPageId = document.pages[target].id, selectedStrokeIds = emptySet(), message = null)
+            it.copy(currentPageId = document.pages[target].id, selectedStrokeIds = emptySet(), selectionColorRequest=null, message = null)
         }
     }
 
@@ -416,6 +434,7 @@ class EditorViewModel @AssistedInject constructor(
                 it.copy(
                     currentPageId = nextPageId,
                     selectedStrokeIds = emptySet(),
+                    selectionColorRequest=null,
                     pendingPageDeletion = null,
                 )
             }

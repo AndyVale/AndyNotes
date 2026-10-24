@@ -295,3 +295,28 @@ Milestone 1 requires user review before clipboard work starts. Synthetic tablet
 checks and phone/tablet visuals do not establish physical palm rejection or pen
 comfort. Measured first-use cache warming and final move publication limits are
 recorded in [testing](testing.md#lasso-milestone-1--24-october-2026).
+
+### Lasso clipboard and color — 24 October 2026
+
+The user approved milestone 1 and requested continuation. It was committed as
+`95801d9` (`feat(editor): select move and delete ink with lasso`), preserving
+unrelated staged files. Milestone 2 implements Copy/Cut/Paste, duplication, and
+contextual recoloring; transforms remain the next separate review milestone.
+
+Agreed behavior retained: private clipboard across notes/pages until process
+termination; Cut updates it only on accepted deletion; stationary pen-hold Paste
+with writing/Lasso tools, without document Undo for provisional ink; fresh copy
+identities/capture order; source layers for Duplicate and existing editable layer
+for Paste; selection-color changes without pen preference/recent-queue mutation.
+
+Engineering choices: use a private engine-owned process instance, injected into
+selection controllers, with immutable app-owned stroke snapshots and rendered
+centers. No Android clipboard or persisted clipboard record is involved. Use
+platform long-press/slop thresholds, then show an accessible 48 dp Paste action.
+The icon docks inside the canvas while preserving the original insertion point.
+Color requests carry page/selected IDs and wait for preceding edit publication.
+Window/keyboard transitions cancel active contacts, not completed toolbar actions;
+page changes, Undo, and detach continue to invalidate stale work.
+
+The second milestone requires review before scaling, rotation, and mirroring.
+See [actual validation and remaining limits](testing.md#lasso-milestone-2--24-october-2026).

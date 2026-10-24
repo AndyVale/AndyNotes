@@ -14,6 +14,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -35,6 +36,9 @@ import org.junit.runner.RunWith
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
 class MainActivityTest {
+    @javax.inject.Inject
+    lateinit var editorPreferences: com.andyvale.notetaking.core.contracts.EditorPreferencesRepository
+
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
@@ -538,6 +542,96 @@ class MainActivityTest {
         } finally { pen(MotionEvent.ACTION_CANCEL) }
         composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
         composeRule.onNodeWithTag("tool_menu").assertIsDisplayed()
+    }
+
+    @Test
+    fun windowClipboardRecolorsOnlyCopiesAndPastesAcrossNotesWithoutChangingPenPreferences() {
+        val name="Clipboard review ${System.nanoTime()}"
+        composeRule.onNodeWithText("New Note").performClick()
+        composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("ink_surface").fetchSemanticsNodes().isNotEmpty() }
+        renameOpenNote(name)
+        fun saved(revision:Int) { composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("Saved · revision $revision").fetchSemanticsNodes().isNotEmpty()
+        } }
+        saved(1)
+        val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun settled() {
+            composeRule.waitUntil(5_000) { !composeRule.activity.window.decorView.rootWindowInsets.isVisible(android.view.WindowInsets.Type.ime()) }
+            automation.waitForIdle(300,5_000)
+        }
+        settled()
+        val center=composeRule.onNodeWithTag("ink_surface").fetchSemanticsNode().boundsInWindow.center
+        fun send(action:Int,point:androidx.compose.ui.geometry.Offset,down:Long) {
+            val props=arrayOf(MotionEvent.PointerProperties().apply { id=0;toolType=MotionEvent.TOOL_TYPE_STYLUS })
+            val coords=arrayOf(MotionEvent.PointerCoords().apply { x=point.x;y=point.y;pressure=0.7f })
+            val event=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,1,props,coords,0,0,1f,1f,0,0,InputDevice.SOURCE_STYLUS,0)
+            try { check(automation.injectInputEvent(event,true)) } finally { event.recycle() }
+        }
+        fun gesture(points:List<androidx.compose.ui.geometry.Offset>) {
+            val down=SystemClock.uptimeMillis()
+            points.forEachIndexed { i,point ->
+                send(if(i==0) MotionEvent.ACTION_DOWN else if(i==points.lastIndex) MotionEvent.ACTION_UP else MotionEvent.ACTION_MOVE,point,down)
+                SystemClock.sleep(20)
+            }
+        }
+        fun actionNode(name:String)=automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(name)?.firstOrNull()
+        fun action(name:String) {
+            composeRule.waitUntil(10_000) { actionNode(name)!=null }
+            check(requireNotNull(actionNode(name)).performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+        }
+        gesture(listOf(center.copy(x=center.x-50),center,center.copy(x=center.x+50)));saved(2)
+        composeRule.onNodeWithTag("lasso_tool").performClick().assertIsSelected()
+        gesture(listOf(center,center))
+        action("Copy selected strokes");saved(2)
+        action("Duplicate selected strokes");saved(3)
+        val penBefore=editorPreferences.penColors.value.colors
+        composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
+        composeRule.onNodeWithText("Selected strokes · Color").assertIsDisplayed()
+        composeRule.onNodeWithTag("custom_color").performScrollTo().performClick()
+        composeRule.onNodeWithTag("color_hex").performTextReplacement("7A23BE")
+        composeRule.onNodeWithTag("apply_custom_color").performClick()
+        saved(4);settled()
+        org.junit.Assert.assertEquals(penBefore,editorPreferences.penColors.value.colors)
+        // Close the settings without clearing selection, then cut only the new copy.
+        composeRule.onNodeWithTag("pen_tool").performClick()
+        action("Cut selected strokes");saved(5)
+        composeRule.onNodeWithTag("undo").performClick();saved(6)
+        composeRule.onNodeWithText("Back").performClick()
+        composeRule.onNodeWithText("New Note").performClick()
+        composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("ink_surface").fetchSemanticsNodes().isNotEmpty() }
+        saved(0);settled()
+        val destination=composeRule.onNodeWithTag("ink_surface").fetchSemanticsNode().boundsInWindow.center
+        val down=SystemClock.uptimeMillis()
+        send(MotionEvent.ACTION_DOWN,destination,down)
+        SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout().toLong()+100)
+        composeRule.waitUntil(5_000) { actionNode("Paste strokes")!=null }
+        automation.waitForIdle(100,5_000)
+        val pasteImage=automation.takeScreenshot()
+        try { java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"paste-review.png")
+            .outputStream().use { pasteImage.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+        } finally { pasteImage.recycle() }
+        send(MotionEvent.ACTION_UP,destination,down)
+        saved(0) // Holding Paste must cancel provisional ink rather than commit a dot.
+        action("Paste strokes");saved(1)
+        composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
+        composeRule.onNodeWithText("Selected strokes · Color").assertIsDisplayed()
+        org.junit.Assert.assertEquals(penBefore,editorPreferences.penColors.value.colors)
+        composeRule.onNodeWithTag("pen_tool").performClick()
+        composeRule.onNodeWithTag("undo").performClick();saved(2)
+        composeRule.onNodeWithText("Back").performClick()
+        composeRule.onNodeWithTag("library_grid").performScrollToNode(hasContentDescription("Open note $name"))
+        composeRule.onNodeWithContentDescription("Open note $name").performClick();saved(6);settled()
+        composeRule.onNodeWithTag("lasso_tool").performClick().assertIsSelected()
+        val reopened=composeRule.onNodeWithTag("ink_surface").fetchSemanticsNode().boundsInWindow.center
+        gesture(listOf(reopened.copy(x=reopened.x-120,y=reopened.y-100),reopened.copy(x=reopened.x+120,y=reopened.y+100),reopened.copy(x=reopened.x+120,y=reopened.y+100)))
+        composeRule.waitUntil(5_000) { actionNode("Copy selected strokes")!=null }
+        composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
+        composeRule.onNodeWithText("Selected strokes · Mixed colors").assertIsDisplayed()
+        org.junit.Assert.assertEquals(penBefore,editorPreferences.penColors.value.colors)
+        val image=automation.takeScreenshot()
+        try { java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"clipboard-review.png")
+            .outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+        } finally { image.recycle() }
     }
 
     @Test

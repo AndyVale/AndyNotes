@@ -41,9 +41,16 @@ import java.util.Locale
 
 @Composable
 internal fun PenColorMenu(state: PenColorState, onSelect: (Int) -> Unit,
-    onToggleFavorite: (Int) -> Unit, onRetry: () -> Unit) {
+    onToggleFavorite: (Int) -> Unit, onRetry: () -> Unit,
+    selectionActive:Boolean=false,selectionColor:Int?=null) {
     var custom by rememberSaveable { mutableStateOf(false) }
     val colors = state.colors
+    val activeColor=if(selectionActive) selectionColor else colors.selectedArgb
+    if(selectionActive) {
+        Text(stringResource(if(selectionColor==null) R.string.editor_selection_mixed_colors else R.string.editor_selection_color),
+            style=MaterialTheme.typography.labelLarge,modifier=Modifier.testTag("selection_color_indicator"))
+        if(selectionColor!=null) Box(Modifier.size(24.dp).background(Color(selectionColor),CircleShape))
+    }
     if (state.isLoading) Text(stringResource(R.string.editor_colors_loading))
     if (state.saveFailed) {
         Text(stringResource(R.string.editor_colors_save_failed), color = MaterialTheme.colorScheme.error)
@@ -51,30 +58,32 @@ internal fun PenColorMenu(state: PenColorState, onSelect: (Int) -> Unit,
     }
     if (colors.favorites.isNotEmpty()) {
         Text(stringResource(R.string.editor_favorite_colors), style = MaterialTheme.typography.labelMedium)
-        ColorSwatches(colors.favorites, colors.selectedArgb, !state.isLoading, onSelect, "favorite_colors")
+        ColorSwatches(colors.favorites, activeColor, !state.isLoading, onSelect, "favorite_colors")
     }
     Text(stringResource(R.string.editor_recent_colors), style = MaterialTheme.typography.labelMedium)
-    ColorSwatches(colors.recent, colors.selectedArgb, !state.isLoading, onSelect, "recent_colors")
-    val selectedIsPinned = colors.selectedArgb in colors.favorites
-    val favoritesFull = colors.favorites.size >= PenColorPreferences.MAX_FAVORITE_COLORS
-    TextButton(onClick = { onToggleFavorite(colors.selectedArgb) },
-        enabled = !state.isLoading && (selectedIsPinned || !favoritesFull),
-        modifier = Modifier.testTag("toggle_favorite_color")) {
-        Text(stringResource(if (colors.selectedArgb in colors.favorites) R.string.editor_unpin_color else R.string.editor_pin_color))
+    ColorSwatches(colors.recent, activeColor, !state.isLoading, onSelect, "recent_colors")
+    if(!selectionActive) {
+        val selectedIsPinned = colors.selectedArgb in colors.favorites
+        val favoritesFull = colors.favorites.size >= PenColorPreferences.MAX_FAVORITE_COLORS
+        TextButton(onClick = { onToggleFavorite(colors.selectedArgb) },
+            enabled = !state.isLoading && (selectedIsPinned || !favoritesFull),
+            modifier = Modifier.testTag("toggle_favorite_color")) {
+            Text(stringResource(if (colors.selectedArgb in colors.favorites) R.string.editor_unpin_color else R.string.editor_pin_color))
+        }
+        if (favoritesFull) Text(stringResource(R.string.editor_favorite_limit, PenColorPreferences.MAX_FAVORITE_COLORS),
+            style = MaterialTheme.typography.labelSmall)
     }
-    if (favoritesFull) Text(stringResource(R.string.editor_favorite_limit, PenColorPreferences.MAX_FAVORITE_COLORS),
-        style = MaterialTheme.typography.labelSmall)
     TextButton(onClick = { custom = true }, enabled = !state.isLoading, modifier = Modifier.testTag("custom_color")) {
         Text(stringResource(R.string.editor_custom_color))
     }
-    if (custom) CustomPenColorDialog(colors.selectedArgb, onDismiss = { custom = false }, onApply = {
+    if (custom) CustomPenColorDialog(activeColor ?: colors.selectedArgb, onDismiss = { custom = false }, onApply = {
         custom = false
         onSelect(it)
     })
 }
 
 @Composable
-private fun ColorSwatches(colors: List<Int>, selected: Int, enabled: Boolean, onSelect: (Int) -> Unit, tag: String) {
+private fun ColorSwatches(colors: List<Int>, selected: Int?, enabled: Boolean, onSelect: (Int) -> Unit, tag: String) {
     FlowRow(Modifier.fillMaxWidth().testTag(tag), horizontalArrangement = Arrangement.spacedBy(0.dp)) {
         colors.forEach { argb ->
             val description = stringResource(R.string.editor_color_description, hexColor(argb))

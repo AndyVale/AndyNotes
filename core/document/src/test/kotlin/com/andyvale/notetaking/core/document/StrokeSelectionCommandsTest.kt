@@ -10,6 +10,29 @@ class StrokeSelectionCommandsTest {
     private val document=DocumentFactory.blankA4("doc","page","layer",0).let { doc ->
         doc.copy(pages=listOf(doc.pages.single().copy(layers=listOf(NoteLayer("lower",listOf(a,b)),NoteLayer("upper",listOf(c))))))
     }
+    @Test fun copiesAppendWithinSourceLayersWithFreshIdentityAndCaptureOrder() {
+        val copyA=a.copy(id="copy-a",captureOrder=3)
+        val copyC=c.copy(id="copy-c",captureOrder=4)
+        val command=DocumentCommand.EditStrokes("duplicate","page",mapOf("a" to a,"c" to c),emptyMap(),
+            mapOf("lower" to listOf(copyA),"upper" to listOf(copyC)))
+        val after=(document.applyCommand(command,1) as CommandResult.Applied).document
+        assertEquals(listOf(a,b,copyA),after.pages.single().layers[0].elements)
+        assertEquals(listOf(c,copyC),after.pages.single().layers[1].elements)
+        assertEquals(1L,after.revision)
+        assertTrue(document.applyCommand(command.copy(expected=mapOf("a" to a.copy(brush=a.brush.copy(sizePoints=9f)))),1) is CommandResult.Rejected)
+    }
+    @Test fun insertionRejectsStaleLayersDuplicateIdsAndOldOrDuplicateCaptureOrderAtomically() {
+        fun paste(layer:String,strokes:List<DocumentElement.InkStroke>)=document.applyCommand(
+            DocumentCommand.EditStrokes("paste","page",emptyMap(),emptyMap(),mapOf(layer to strokes)),1)
+        assertTrue(paste("missing",listOf(a.copy(id="copy",captureOrder=3))) is CommandResult.Rejected)
+        assertTrue(paste("upper",listOf(a.copy(captureOrder=3))) is CommandResult.Rejected)
+        assertTrue(paste("upper",listOf(a.copy(id="copy",captureOrder=0))) is CommandResult.Rejected)
+        assertTrue(paste("upper",listOf(a.copy(id="copy",captureOrder=1))) is CommandResult.Rejected)
+        assertTrue(paste("upper",listOf(a.copy(id="copy",captureOrder=3),b.copy(id="copy-2",captureOrder=3))) is CommandResult.Rejected)
+        val after=(paste("upper",listOf(a.copy(id="copy",captureOrder=3))) as CommandResult.Applied).document
+        assertEquals(4,after.pages.single().layers[0].elements.size+after.pages.single().layers[1].elements.size)
+    }
+
     @Test fun moveAcrossLayersIsAtomicAndKeepsIdentitiesOrderAndInputMetadata() {
         val moved=listOf(a,c).associate { source -> source.id to source.copy(samples=source.samples.map { it.copy(xPoints=it.xPoints-1000) }) }
         val after=(document.applyCommand(DocumentCommand.EditStrokes("move","page",mapOf("a" to a,"c" to c),moved),1) as CommandResult.Applied).document

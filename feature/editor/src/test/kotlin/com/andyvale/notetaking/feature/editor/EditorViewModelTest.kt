@@ -59,6 +59,34 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun selectionColorRequestsLeavePenPreferencesUnchangedAndUndoCancelsPendingRequests() = runTest(dispatcher.scheduler) {
+        val blank=blankDocument();val source=stroke()
+        val doc=blank.copy(pages=listOf(blank.pages.single().copy(layers=listOf(blank.pages.single().layers.single().copy(elements=listOf(source))))))
+        val preferences=FakeColorPreferences();val before=preferences.penColors.value.colors
+        val session=FakeDocumentSession(doc)
+        val vm=EditorViewModel("document",FakeRepository(session),SequenceIds(),preferences)
+        runCurrent();vm.setStrokeSelection(setOf(source.id))
+        vm.selectPenColor(0xFF0000FF.toInt())
+        val first=requireNotNull(vm.uiState.value.selectionColorRequest)
+        vm.selectPenColor(0xFF00FF00.toInt())
+        val latest=requireNotNull(vm.uiState.value.selectionColorRequest)
+        vm.selectionColorHandled(first.id)
+        assertEquals(latest,vm.uiState.value.selectionColorRequest)
+        assertEquals(before,preferences.penColors.value.colors)
+        val recolored=source.copy(brush=source.brush.copy(colorArgb=0xFF00FF00))
+        assertTrue(vm.editSelectedStrokes("page",mapOf(source.id to source),mapOf(source.id to recolored)))
+        vm.selectionColorHandled(latest.id);runCurrent()
+        assertEquals(recolored,vm.currentPageForTest().layers.single().elements.single())
+        assertEquals(before,preferences.penColors.value.colors)
+        vm.selectPenColor(0xFF112233.toInt());vm.undo();runCurrent()
+        assertNull(vm.uiState.value.selectionColorRequest)
+        assertEquals(source,vm.currentPageForTest().layers.single().elements.single())
+        vm.setStrokeSelection(emptySet());vm.selectPenColor(0xFF445566.toInt());runCurrent()
+        assertEquals(0xFF445566.toInt(),preferences.penColors.value.colors.selectedArgb)
+        assertEquals(0xFF445566.toInt(),preferences.penColors.value.colors.recent.first())
+    }
+
+    @Test
     fun lassoPreferencesDoNotChangeEraserAndSelectionEditsUndoAndPrune() = runTest(dispatcher.scheduler) {
         val blank=blankDocument(); val source=stroke()
         val initial=blank.copy(pages=listOf(blank.pages.single().copy(layers=listOf(blank.pages.single().layers.single().copy(elements=listOf(source))))))

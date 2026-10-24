@@ -5,4 +5,9 @@
     <string name="ink_surface_ruled_description">Ruled note page. Use a stylus to write and two fingers to zoom or move. Double-tap with two fingers to undo.</string>
     <string name="ink_surface_grid_description">Square-grid note page. Use a stylus to write and two fingers to zoom or move. Double-tap with two fingers to undo.</string>
     <string name="ink_selection_delete">Delete selected strokes</string>
+    <string name="ink_selection_duplicate">Duplicate selected strokes</string>
+    <string name="ink_selection_copy">Copy selected strokes</string>
+    <string name="ink_selection_cut">Cut selected strokes</string>
+    <string name="ink_selection_paste">Paste strokes</string>
+    <string name="ink_selection_copied">Strokes copied</string>
 </resources>

@@ -41,7 +41,7 @@ class LassoDeviceTest {
         scenario.onActivity { activity ->
             val v=activity.inkView
             var commands=0
-            v.onSelectionEdit={ pageId,expected,replacements ->
+            v.onSelectionEdit={ pageId,expected,replacements,_ ->
                 commands++
                 assertEquals(original.id,pageId)
                 assertEquals(setOf("lower","upper"),expected.keys)
@@ -78,7 +78,7 @@ class LassoDeviceTest {
             val box=v.selectionBoundsForTesting
             assertTrue(box.width()>=240*density-1)
             assertTrue(box.height()>=160*density-1)
-            v.onSelectionEdit={ _,expected,replacements ->
+            v.onSelectionEdit={ _,expected,replacements,_ ->
                 assertEquals(source,expected["dot"])
                 moved=replacements.getValue("dot")
                 v.setPage(original.copy(layers=listOf(NoteLayer("layer",listOf(requireNotNull(moved))))))
@@ -118,7 +118,7 @@ class LassoDeviceTest {
         awaitIds(scenario,setOf("dot"))
         scenario.onActivity { activity ->
             val v=activity.inkView
-            var edits=0; v.onSelectionEdit={ _,_,_->edits++;false }
+            var edits=0; v.onSelectionEdit={ _,_,_,_->edits++;false }
             val box=RectF(v.selectionBoundsForTesting)
             val x=box.centerX();val y=box.centerY();val t=SystemClock.uptimeMillis()
             send(v,MotionEvent.ACTION_DOWN,t,listOf(Contact(3,x,y,MotionEvent.TOOL_TYPE_FINGER)))
@@ -151,7 +151,7 @@ class LassoDeviceTest {
         awaitIds(scenario,setOf("dot"))
         scenario.onActivity { activity ->
             val v=activity.inkView;val box=v.selectionBoundsForTesting
-            v.onSelectionEdit={ _,_,replacements ->
+            v.onSelectionEdit={ _,_,replacements,_ ->
                 edits++
                 page=page.copy(layers=listOf(NoteLayer("layer",replacements.values.filterNotNull())))
                 v.setPage(page);true
@@ -213,7 +213,7 @@ class LassoDeviceTest {
         awaitIds(scenario,setOf("dot"))
         scenario.onActivity { activity ->
             val v=activity.inkView
-            v.onSelectionEdit={ _,_,_->false }
+            v.onSelectionEdit={ _,_,_,_->false }
             val box=v.selectionBoundsForTesting
             drag(v,box.centerX(),box.centerY(),box.centerX()+60,box.centerY()+40)
         }

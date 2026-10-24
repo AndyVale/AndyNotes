@@ -33,6 +33,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         set(value) {
             if (field == value) return
             field = value
+            pasteHold.cancel()
+            if(value==InkTool.STROKE_ERASER || value==InkTool.REGULAR_ERASER) selection.dismissPaste()
             refreshHoverPreview()
         }
     var penSize: PenSize = PenSize.DEFAULT
@@ -115,16 +117,34 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     var lassoSettings = com.andyvale.notetaking.core.document.LassoSettings()
         set(value) { field=value; selection.settings=value }
     var onSelectionChanged: (Set<String>) -> Unit = {}
+    var newStrokeIdentity: () -> String = { java.util.UUID.randomUUID().toString() }
     /** Completed document-point edit with expected sources; true requires publication via [setPage]. */
-    var onSelectionEdit: (String, Map<String, DocumentElement.InkStroke>, Map<String, DocumentElement.InkStroke?>) -> Boolean = { _,_,_ -> false }
+    var onSelectionEdit: (String, Map<String, DocumentElement.InkStroke>, Map<String, DocumentElement.InkStroke?>, Map<String,List<DocumentElement.InkStroke>>) -> Boolean = { _,_,_,_ -> false }
     var onSelectionError: () -> Unit = {}
     private val selection = LassoController(context,
         strokes = { committedView.selectionStrokes },
         preview = committedView::setSelectionPreview,
         prepareEdit = committedView::prepareSelectionEdit,
-        submit = { onSelectionEdit(it.pageId,it.expected,it.replacements) },
+        submit = { onSelectionEdit(it.pageId,it.expected,it.replacements,it.insertions) },
         changed = { onSelectionChanged(it) }, ready = { resumeDeferredInput() },
-        failed = { onSelectionError() })
+        failed = { onSelectionError() }, newIdentity = { newStrokeIdentity() })
+    private val pasteHold = PenPasteHold(this,selection::canOfferPasteAt,
+        activated = { x,y ->
+            activeStrokeId?.let { inProgressView.cancelStroke(it,null) }
+            clearInteractionState()
+            selection.cancel()
+            selection.showPaste(x,y)
+        },canceled = selection::dismissPaste)
+    fun updatePageSelection(page:NotePage,ids:Set<String>) {
+        val before=selection.ids
+        setPage(page)
+        // Accepted insertion publication selects its new IDs and already notifies the owner.
+        // Do not overwrite those with the owner's pre-publication selection in this UI update.
+        if(selection.ids==before) selection.restoreSelection(ids)
+    }
+    fun recolorSelection(pageId:String,ids:Set<String>,argb:Int):Boolean=selection.recolor(pageId,ids,argb)
+    internal val pasteBoundsForTesting get()=RectF(selection.overlay.actionBounds(SelectionAction.PASTE))
+    internal fun actionBoundsForTesting(action:SelectionAction)=RectF(selection.overlay.actionBounds(action))
     fun setSelectedStrokeIds(ids: Set<String>) { selection.restoreSelection(ids) }
     internal val selectedStrokeIdsForTesting get() = selection.ids
     internal val selectionBoundsForTesting get() = RectF(selection.overlay.dockBounds)
@@ -264,6 +284,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 
     fun setPage(page: NotePage) {
         if (this.page === page) return
+        pasteHold.cancel()
         val wasWaiting = awaitingEraserPage != null
         awaitingEraserPage = null
         if (!committingEraser) {
@@ -313,7 +334,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         restoreGestureViewport()
         gestureViewport = null
         cancelInteraction(null)
-        selection.cancel()
+        pasteHold.cancel()
+        selection.cancelActiveGesture()
         clearHoverPreview()
     }
 
@@ -331,7 +353,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             parent?.requestDisallowInterceptTouchEvent(false)
         }
         val actionToolType = event.getToolType(event.actionIndex)
-        fingerFilter.onTouchEvent(event, penActive = activeMode != null || selection.penActive)
+        fingerFilter.onTouchEvent(event, penActive = activeMode != null || selection.penActive || pasteHold.isActive)
+        if(pasteHold.onEvent(event,tool==InkTool.PEN || tool==InkTool.LASSO)) return true
         if (activeMode == null && selection.handlePen(event, tool == InkTool.LASSO)) {
             if (actionToolType == MotionEvent.TOOL_TYPE_STYLUS &&
                 (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN)) {
@@ -432,6 +455,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         cancelFingerNavigation()
         gestureViewport = null
         cancelInteraction(null)
+        pasteHold.cancel()
         selection.cancel()
         clearHoverPreview()
         twoFingerPanTracker.cancel()
@@ -931,6 +955,13 @@ private class CommittedInkView(context: Context) : View(context) {
         edit.replacements.forEach { (id, stroke) -> if(stroke != null) {
             edit.meshes[id]?.let { preparedFragments[stroke.samples] = it to (cache[id]?.group ?: nextGroup++) }
         } }
+        edit.insertions.values.forEach { inserted ->
+            var group=nextGroup++
+            inserted.forEachIndexed { index,stroke ->
+                if(index>0 && index%32==0) group=nextGroup++
+                edit.meshes[stroke.id]?.let { preparedFragments[stroke.samples]=it to group }
+            }
+        }
     }
     fun setSelectionPreview(ids: Set<String>, dx: Float, dy: Float) {
         if(selectionIds == ids && selectionDx == dx && selectionDy == dy) return

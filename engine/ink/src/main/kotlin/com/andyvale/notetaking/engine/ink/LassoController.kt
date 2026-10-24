@@ -20,8 +20,10 @@ internal class LassoController(
     private val changed: (Set<String>) -> Unit,
     private val ready: () -> Unit,
     private val failed: () -> Unit,
+    private val clipboard: StrokeClipboard = ApplicationStrokeClipboard.instance,
+    private val newIdentity: () -> String = { java.util.UUID.randomUUID().toString() },
 ) {
-    val overlay = SelectionOverlay(context) { delete() }
+    val overlay = SelectionOverlay(context, ::performAction)
     var settings = LassoSettings()
     var ids: Set<String> = emptySet(); private set
     private var page: NotePage? = null
@@ -34,21 +36,33 @@ internal class LassoController(
     private var gesture: Gesture? = null
     private var offsetX = 0f
     private var offsetY = 0f
-    var isCommitting = false; private set
+    var isCommitting = false
+        private set(value) { field=value; overlay.setBusy(value) }
+    private var awaitingInsertion: SelectionEdit? = null
+    private var pastePoint: LassoPoint? = null
+    val hasClipboard: Boolean get() = clipboard.snapshot != null
     val penActive: Boolean get() = gesture?.pen == true
     internal val isDragging: Boolean get() = gesture?.action == Action.DRAG
 
     fun setPage(value: NotePage) {
         if (page === value) return
         val differentPage = page?.id != value.id
+        val acceptedInsertion=awaitingInsertion?.takeIf { edit ->
+            !differentPage && edit.insertions.values.flatten().all { inserted ->
+                value.layers.any { layer -> layer.elements.any { it === inserted } }
+            }
+        }
+        awaitingInsertion=null
+        dismissPaste()
         generation++; worker.invalidate()
         gesture = null
         overlay.region=emptyList()
-        overlay.deleteButton.isPressed=false
+        overlay.press("")
         offsetX = 0f; offsetY = 0f
         isCommitting = false
         page = value
-        if (differentPage) select(emptySet()) else {
+        if (acceptedInsertion != null) select(acceptedInsertion.selectAfter.orEmpty())
+        else if (differentPage) select(emptySet()) else {
             val surviving = value.layers.flatMap { it.elements }.mapTo(HashSet()) { it.id }
             select(ids.intersect(surviving))
         }
@@ -68,6 +82,8 @@ internal class LassoController(
     }
 
     fun cancelFinger() { if (gesture?.pen == false) cancel() }
+    /** Window changes cancel contacts, not completed button actions awaiting ordered publication. */
+    fun cancelActiveGesture() { if(gesture!=null) cancel() }
     fun cancel() {
         generation++; worker.invalidate()
         val wasCommitting=isCommitting
@@ -75,7 +91,7 @@ internal class LassoController(
         gesture = null
         offsetX=0f; offsetY=0f
         if (!isCommitting) preview(emptySet(),0f,0f)
-        overlay.deleteButton.isPressed=false
+        overlay.press("")
         overlay.region = emptyList(); refresh()
         if(wasCommitting) ready()
     }
@@ -94,6 +110,7 @@ internal class LassoController(
         val x=event.getX(event.actionIndex); val y=event.getY(event.actionIndex)
         val action = hit(x,y)
         if (action != null) { begin(event,true,action); return true }
+        dismissPaste()
         select(emptySet())
         if (!lasso) return false
         begin(event,true,Action.LASSO)
@@ -111,19 +128,26 @@ internal class LassoController(
         return true
     }
 
-    private fun hit(x: Float,y: Float): Action? = when {
-        isCommitting || ids.isEmpty() -> null
-        overlay.deleteBounds.contains(x,y) -> Action.DELETE
-        overlay.box.contains(x,y) || overlay.grabBounds.contains(x,y) -> Action.DRAG
-        else -> null
+    private fun hit(x: Float,y: Float): Action? {
+        if(isCommitting) return null
+        overlay.actionAt(x,y)?.let { return Action.valueOf(it.name) }
+        if(ids.isNotEmpty() && (overlay.box.contains(x,y) || overlay.grabBounds.contains(x,y))) return Action.DRAG
+        return null
     }
+    fun canOfferPasteAt(x: Float,y: Float): Boolean = hasClipboard && hit(x,y)==null && !isCommitting
+    fun showPaste(x: Float,y: Float) {
+        pastePoint=documentPoint(x,y)
+        overlay.showPaste(x,y)
+    }
+    fun dismissPaste() { pastePoint=null; overlay.dismissPaste() }
+
     private fun begin(event: MotionEvent,pen: Boolean,action: Action) {
         generation++; worker.invalidate()
         val i=event.actionIndex
         val start=LassoPoint(event.getX(i),event.getY(i))
         gesture=Gesture(pen,event.deviceId,event.getPointerId(i),action,start,
             arrayListOf(documentPoint(start.x,start.y)), strokes().filter { it.source.id in ids },settings)
-        overlay.deleteButton.isPressed=action==Action.DELETE
+        overlay.press(action.name)
         if(action==Action.LASSO) overlay.region=emptyList()
     }
     private fun handle(event: MotionEvent) {
@@ -150,17 +174,21 @@ internal class LassoController(
                     offsetX=end.x-start.x; offsetY=end.y-start.y
                     preview(ids,offsetX,offsetY); refresh()
                 }
-                Action.DELETE -> Unit
+                else -> Unit
             }
         }
         if (event.actionMasked==MotionEvent.ACTION_UP || event.actionMasked==MotionEvent.ACTION_POINTER_UP) {
             if (event.flags and MotionEvent.FLAG_CANCELED != 0) { cancel(); return }
             gesture=null
-            overlay.deleteButton.isPressed=false
+            overlay.press("")
             when(current.action) {
                 Action.LASSO -> finishSelection(current)
                 Action.DRAG -> if (current.moved && (offsetX!=0f || offsetY!=0f)) finishMove(current) else cancel()
-                Action.DELETE -> if (!current.moved && overlay.deleteBounds.contains(event.getX(i),event.getY(i))) delete() else cancel()
+                else -> {
+                    val action=SelectionAction.valueOf(current.action.name)
+                    if(!current.moved && overlay.actionBounds(action).contains(event.getX(i),event.getY(i))) performAction(action)
+                    else cancel()
+                }
             }
         }
     }
@@ -194,18 +222,86 @@ internal class LassoController(
             if(generation==token) publish(edit)
         },failed={ if(generation==token) { isCommitting=false; cancel(); failed(); ready() } })
     }
+    private fun selected()=strokes().filter { it.source.id in ids }
+    private fun selectedBounds(entries: List<SelectionStroke>): RectF? {
+        var result:RectF?=null
+        entries.forEach { entry -> entry.rendered.shape.computeBoundingBox()?.let {
+            val box=RectF(it.xMin,it.yMin,it.xMax,it.yMax)
+            if(result==null) result=box else result?.union(box)
+        } }
+        return result
+    }
+    private fun performAction(action: SelectionAction) {
+        if(isCommitting) return
+        if(gesture!=null) cancel()
+        when(action) {
+            SelectionAction.DELETE -> delete()
+            SelectionAction.COPY,SelectionAction.CUT -> {
+                val entries=selected(); val bounds=selectedBounds(entries) ?: return
+                val source=entries.map { it.source }
+                val copy={ clipboard.copy(source,bounds.centerX(),bounds.centerY()); overlay.announceCopied() }
+                if(action==SelectionAction.COPY) copy()
+                else publish(SelectionEdit(page?.id ?: return,source.associateBy { it.id },source.associate { it.id to null },emptyMap()),copy)
+            }
+            SelectionAction.DUPLICATE -> duplicate()
+            SelectionAction.PASTE -> paste()
+        }
+    }
+    private fun duplicate() {
+        val current=page ?: return
+        val originals=selected(); if(originals.isEmpty()) return
+        var order=current.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.InkStroke>().maxOfOrNull { it.captureOrder } ?: -1
+        val destinations=current.layers.associate { layer -> layer.id to layer.elements.filterIsInstance<DocumentElement.InkStroke>()
+            .filter { it.id in ids }.map { it.copy(id=newIdentity(),captureOrder=++order) } }.filterValues { it.isNotEmpty() }
+        val scale=FloatArray(9).also(transform::getValues)[Matrix.MSCALE_X]
+        insert(current.id,originals.associate { it.source.id to it.source },destinations,12*density/scale,12*density/scale)
+    }
+    private fun paste() {
+        val point=pastePoint ?: return
+        val snapshot=clipboard.snapshot ?: return
+        val current=page ?: return
+        val layer=current.layers.firstOrNull() ?: return
+        var order=current.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.InkStroke>().maxOfOrNull { it.captureOrder } ?: -1
+        val copies=snapshot.strokes.map { it.copy(id=newIdentity(),captureOrder=++order) }
+        insert(current.id,emptyMap(),mapOf(layer.id to copies),point.x-snapshot.centerX,point.y-snapshot.centerY)
+    }
+    private fun insert(pageId:String, expected:Map<String,DocumentElement.InkStroke>,
+        destinations:Map<String,List<DocumentElement.InkStroke>>,dx:Float,dy:Float) {
+        val token=generation
+        isCommitting=true
+        worker.insert(pageId,expected,destinations,dx,dy,complete={ edit ->
+            if(generation==token) publish(edit)
+        },failed={ if(generation==token) { isCommitting=false; cancel(); failed(); ready() } })
+    }
+    /** Returns false while an earlier edit is awaiting publication, allowing the owner to retry. */
+    fun recolor(pageId:String, requestedIds:Set<String>,argb:Int):Boolean {
+        if(isCommitting) return false
+        if(gesture!=null) cancel()
+        if(page?.id!=pageId || ids!=requestedIds || ids.isEmpty()) return true
+        val entries=selected()
+        if(entries.all { it.source.brush.colorArgb.toInt()==argb }) return true
+        val token=generation
+        isCommitting=true
+        worker.recolor(pageId,entries,argb,complete={ edit -> if(generation==token) publish(edit) },
+            failed={ if(generation==token) { isCommitting=false; cancel(); failed(); ready() } })
+        return true
+    }
+
     private fun delete() {
         if(isCommitting || ids.isEmpty()) return
         val sources=strokes().filter { it.source.id in ids }.associate { it.source.id to it.source }
         publish(SelectionEdit(page?.id ?: return,sources,sources.mapValues { null },emptyMap()))
     }
-    private fun publish(edit: SelectionEdit) {
+    private fun publish(edit: SelectionEdit, onAccepted: () -> Unit = {}) {
         val sourcePage=page
+        awaitingInsertion=edit.takeIf { it.insertions.isNotEmpty() }
         prepareEdit(edit)
         if(submit(edit)) {
+            onAccepted()
             // Keep a moved preview until publication; deletion has no intermediate geometry.
             if(page===sourcePage) isCommitting=true
         } else {
+            awaitingInsertion=null
             isCommitting=false; cancel(); ready()
         }
     }
@@ -229,70 +325,7 @@ internal class LassoController(
     }
     fun detach() { cancel(); generation++; isCommitting=false; worker.close() }
     fun attach() { worker=LassoWorker(); worker.prepare(strokes()); refresh() }
-    private enum class Action { LASSO,DRAG,DELETE }
+    private enum class Action { LASSO,DRAG,DUPLICATE,DELETE,COPY,CUT,PASTE }
     private data class Gesture(val pen:Boolean,val device:Int,val pointer:Int,val action:Action,val start:LassoPoint,
         val points:ArrayList<LassoPoint>,val sources:List<SelectionStroke>,val settings:LassoSettings,var moved:Boolean=false)
-}
-
-/** Screen-space controls remain reachable even when selected ink lies outside the physical page. */
-internal class SelectionOverlay(context: Context,onDelete:()->Unit):FrameLayout(context) {
-    private val density=resources.displayMetrics.density
-    val box=RectF()
-    val deleteBounds=RectF()
-    val dockBounds=RectF()
-    val grabBounds=RectF()
-    private var inkBounds:RectF?=null
-    private val transform=Matrix()
-    var region:List<LassoPoint> = emptyList()
-    private val line=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.rgb(38,92,180); style=Paint.Style.STROKE; strokeWidth=2*density }
-    private val fill=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=0x18265CB4 }
-    val deleteButton=ImageButton(context).apply {
-        setImageResource(R.drawable.ic_selection_delete)
-        contentDescription=context.getString(R.string.ink_selection_delete)
-        setBackgroundResource(android.R.drawable.btn_default)
-        setOnClickListener { onDelete() }
-        visibility=GONE
-    }
-    init { setWillNotDraw(false); importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO; addView(deleteButton,LayoutParams((48*density).toInt(),(48*density).toInt())) }
-    fun update(bounds:RectF?,matrix:Matrix) { inkBounds=bounds?.let(::RectF); transform.set(matrix); positionControls(); invalidate() }
-    private fun positionControls() {
-        val ink=inkBounds
-        if(ink==null || width<=0 || height<=0) { box.setEmpty(); dockBounds.setEmpty(); grabBounds.setEmpty(); deleteBounds.setEmpty(); deleteButton.visibility=GONE; return }
-        val w=maxOf(240*density,ink.width()+16*density)
-        val h=maxOf(160*density,ink.height()+16*density)
-        box.set(ink.centerX()-w/2,ink.centerY()-h/2,ink.centerX()+w/2,ink.centerY()+h/2)
-        val dockWidth=w.coerceAtMost(width.toFloat())
-        val dockHeight=h.coerceAtMost(height.toFloat())
-        val x=ink.centerX().coerceIn(dockWidth/2,width-dockWidth/2)
-        val y=ink.centerY().coerceIn(dockHeight/2,height-dockHeight/2)
-        dockBounds.set(x-dockWidth/2,y-dockHeight/2,x+dockWidth/2,y+dockHeight/2)
-        val target=48*density
-        grabBounds.set(x-target/2,y-target/2,x+target/2,y+target/2)
-        deleteBounds.set(dockBounds.left,dockBounds.bottom-target,dockBounds.left+target,dockBounds.bottom)
-        deleteButton.visibility=VISIBLE
-        deleteButton.translationX=deleteBounds.left
-        deleteButton.translationY=deleteBounds.top
-    }
-    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) { super.onSizeChanged(w,h,oldw,oldh); positionControls() }
-    override fun onDraw(canvas:Canvas) {
-        super.onDraw(canvas)
-        if(!box.isEmpty) {
-            canvas.drawRect(box,line)
-            if(box.centerX()!=dockBounds.centerX() || box.centerY()!=dockBounds.centerY()) {
-                // A docked grab pad reaches off-page selections without changing their geometry or pivot.
-                canvas.drawLine(box.centerX(),box.centerY(),grabBounds.centerX(),grabBounds.centerY(),line)
-                canvas.drawRect(grabBounds,fill); canvas.drawRect(grabBounds,line)
-                val x=grabBounds.centerX(); val y=grabBounds.centerY(); val r=8*density
-                canvas.drawLine(x-r,y,x+r,y,line); canvas.drawLine(x,y-r,x,y+r,line)
-            }
-        }
-        if(region.size>=2) {
-            val path=Path().apply {
-                fillType=Path.FillType.EVEN_ODD
-                moveTo(region.first().x,region.first().y)
-                region.drop(1).forEach { lineTo(it.x,it.y) }; close(); transform(transform)
-            }
-            canvas.drawPath(path,fill); canvas.drawPath(path,line)
-        }
-    }
 }

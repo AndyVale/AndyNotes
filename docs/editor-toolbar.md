@@ -48,8 +48,8 @@ preserved, even if a legacy profile exceeds the new cap; no new pins can be adde
 until it is below 12.
 
 Selected color, favorites, and recents are app-wide preferences, separate from
-documents. Changes affect future strokes and hover previews; completed strokes
-keep their saved brush color. A write failure leaves the selected color usable
+documents. Without an active selection, changes affect future strokes and hover previews;
+completed strokes keep their saved brush color. Selection recoloring is described below. A write failure leaves the selected color usable
 and shows a retry action. Initial loading temporarily disables color changes;
 missing preferences seed the common palette. Corrupt records show a failure and
 are not overwritten merely by opening a note. Pen/eraser size persistence remains
@@ -130,13 +130,13 @@ test builds. See [testing](testing.md) for verification results and limitations.
 
 ## Lasso controls — 24 October 2026
 
-Milestone 1 is implemented for review. The 48 dp lasso icon sits between Eraser
+Milestone 1 is approved and committed; milestone 2 is implemented for review below. The 48 dp lasso icon sits between Eraser
 and Undo, shares tap-to-select/long-press-to-settings behavior, and retains its
 settings in the editor ViewModel. Defaults are Rectangle and Inclusive. The two
 independent option rows offer Rectangle/Freehand and Inclusive/Exclusive.
 
 Selected strokes receive a centered interaction box at least 240 × 160 dp,
-without enlarging the ink. A 48 dp Delete button occupies the lower-left corner;
+without enlarging the ink. The lower-left action group includes a 48 dp Delete button;
 there is at least 48 × 48 dp of central grab space on supported canvas sizes.
 Pen and eligible single-finger contacts drag from the box, including its padding.
 The Delete target takes precedence over dragging and removes selected strokes
@@ -151,8 +151,43 @@ Pen contact outside clears selection and starts the current tool on that contact
 Opening tool settings or paper settings keeps the selection. Page navigation
 clears it. Same-page edits and Undo retain surviving selected IDs and update bounds.
 
-Clipboard buttons, contextual selection color, and transform handles are pending
-milestones 2 and 3; they are not displayed as inactive placeholders. Until the
-recolor milestone, Pen color choices continue to affect the pen preference only.
+Clipboard buttons and contextual selection color are implemented in milestone 2
+below. Transform handles remain pending milestone 3 and are not displayed as
+inactive placeholders.
 Phone and landscape tablet controls were visually checked; physical comfort and
 TalkBack exploration remain manual acceptance checks.
+
+## Clipboard and selection color — 24 October 2026
+
+The lower-left selection actions read **Duplicate, Delete, Copy, Cut** from left
+to right, each with a vector icon and 48 dp target. Duplicate has a green plus badge to
+distinguish it from Copy and is immediately left of Delete. Very narrow canvases wrap the action group and enlarge the interaction
+box vertically to keep a central grab area. Controls remain inside the canvas.
+
+Copy captures a private immutable stroke snapshot and shows “Strokes copied.”
+Cut deletes in one command and updates that clipboard only after acceptance;
+rejection leaves the prior clipboard intact. Duplicate leaves originals in place,
+appends copies within their original layers, offsets them 12 screen dp down/right,
+and selects only the copies. Paste uses the destination’s existing first editable
+layer and selects the new strokes. Every copy receives fresh identity/capture order.
+
+With clipboard content available, hold the pen still with Pen or Lasso selected.
+After the platform long-press interval, a Paste icon appears at the held point.
+Lift the pen, then activate the icon with the pen, an eligible finger, or its
+accessible action. Paste centers the group at the original held point, even when
+the control itself docks inward near a canvas edge. This also works on canvas
+space outside the paper. Pen’s provisional ink is canceled locally; no stray dot
+or compensating document Undo is created. Erasers do not offer Paste. Movement
+beyond platform slop, cancellation, and window/page changes cancel a hold.
+
+While strokes are selected, Pen settings show **Selected strokes · Color**, with
+a swatch, or **Selected strokes · Mixed colors**. Palette/custom color choices
+apply to those strokes as one undoable command. They do not change saved pen
+color, favorites, or recents. Pin/unpin controls are hidden in this contextual
+mode; the palette remains available. Completed color/clipboard actions survive
+keyboard/dialog resizing while unfinished contacts are canceled. Page changes,
+Undo, and detachment invalidate stale worker work.
+
+The clipboard is shared between notes/pages in this app process. It is not the
+Android system clipboard and does not survive process termination. Scaling,
+rotation, and mirroring remain a separate review milestone.

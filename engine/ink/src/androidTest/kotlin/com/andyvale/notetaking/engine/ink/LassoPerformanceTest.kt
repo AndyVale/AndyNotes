@@ -28,7 +28,7 @@ class LassoPerformanceTest {
                 page=page.copy(layers=listOf(page.layers.single().copy(elements=strokes)))
                 scenario.onActivity { activity ->
                     activity.inkView.setPage(page);activity.inkView.tool=InkTool.LASSO
-                    activity.inkView.onSelectionEdit={ _,expected,replacements ->
+                    activity.inkView.onSelectionEdit={ _,expected,replacements,_ ->
                         val doc=DocumentFactory.blankA4("perf",page.id,"layer",0).copy(pages=listOf(page))
                         val result=doc.applyCommand(DocumentCommand.EditStrokes("move",page.id,expected,replacements),1) as CommandResult.Applied
                         page=result.document.pages.single()
@@ -76,8 +76,8 @@ class LassoPerformanceTest {
                         val dx=(if(iteration%2==0) 1 else -1)*v.resources.displayMetrics.density*24
                         endX=x+dx;endY=y
                         val source=v.onSelectionEdit
-                        v.onSelectionEdit={ p,e,r ->
-                            val accepted=source(p,e,r)
+                        v.onSelectionEdit={ p,e,r,i ->
+                            val accepted=source(p,e,r,i)
                             v.onSelectionEdit=source
                             v.viewTreeObserver.registerFrameCommitCallback { movement+=(System.nanoTime()-began)/1e6;frame.countDown() }
                             v.invalidate();accepted

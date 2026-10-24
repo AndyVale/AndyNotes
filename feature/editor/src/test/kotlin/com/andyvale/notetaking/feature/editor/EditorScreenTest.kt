@@ -49,6 +49,23 @@ class EditorScreenTest {
     val composeRule = createComposeRule()
 
     @Test
+    fun contextualColorMenuShowsMixedStateAndDoesNotOfferPenFavoriteMutation() {
+        var chosen:Int?=null
+        val color=mutableStateOf<Int?>(null)
+        composeRule.setContent { MaterialTheme {
+            androidx.compose.foundation.layout.Column {
+                PenColorMenu(PenColorState(colors=PenColorPreferences()),{ chosen=it;color.value=it },{}, {},
+                    selectionActive=true,selectionColor=color.value)
+            }
+        } }
+        composeRule.onNodeWithText("Selected strokes · Mixed colors").assertIsDisplayed()
+        composeRule.onNodeWithTag("toggle_favorite_color").assertDoesNotExist()
+        composeRule.onNodeWithTag("color_000000").performClick()
+        assertEquals(0xFF000000.toInt(),chosen)
+        composeRule.onNodeWithText("Selected strokes · Color").assertIsDisplayed()
+    }
+
+    @Test
     fun lassoTapSelectsAndLongPressOpensIndependentSessionSettings() {
         val state=mutableStateOf(EditorUiState(isLoading=false,
             document=DocumentFactory.blankA4("doc","page","layer",0),selectedStrokeIds=setOf("kept")))
