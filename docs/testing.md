@@ -826,3 +826,136 @@ and dark-theme matrices, and a fresh Android Studio sync remain manual acceptanc
 checks. No measured palm profile or universal size threshold was introduced.
 Clipboard memory is lost when the process terminates; Android's system clipboard
 is never accessed. Transform controls are not part of milestone 2.
+
+## Lasso milestone 3 — 24 October 2026
+
+The evidence in this section records the initial center-based version. The fixed-anchor
+review revision below supersedes its resize behavior and gives the current results.
+
+Milestone 2 was approved and committed as `3be12ee`. Implemented for review:
+proportional corner scaling including thickness, continuous rotation, horizontal/
+vertical mirrors, and a thin dotted outline with four small corner dots. Dots
+retain 48 dp targets; the enlarged interaction bounds do not change ink pivots.
+
+Validation:
+
+- 155 local tests passed: document 39, contracts 3, storage 39, library 22,
+  editor 23, Ink 29. New tests protect centered scaling/rotation, independent
+  reversible mirrors, all sample metadata, brush width/epsilon, atomic command
+  and stale-source rejection, off-page persistence/reopening, and separated
+  control/grab targets in 180, 240, 288, and 600 dp canvas widths. Narrow wrapped
+  layouts expand vertically to preserve a completely clear 48 dp central grab.
+- Tablet native checks cover actual-center scaling and rotation, repeated edits
+  and one-step Undo, 450-degree rotation across angle boundaries, rejected mirror
+  rollback, canceled scale, eligible-finger interruption, docked targets, and
+  unchanged palm/undo/pan/zoom/eraser behavior. A 2,000-sample pressure-stroke
+  check compares transformed cached-mesh outline bounds with worker-prepared
+  replacement geometry at 0.25×/3× scale, rotation, and each mirror, allowing
+  tessellation differences within three brush epsilons. Source metadata is
+  compared independently. All 36 native cases passed on the TCL tablet; all
+  20 lasso/clipboard cases also passed on the API 37 phone emulator.
+- All 19 app-window tests passed on the TCL 9469X Android 16. The new journey
+  enlarges, rotates, mirrors both axes, Undoes, repeats an edit, navigates away,
+  reopens the durable note, and reselects its transformed ink. The same journey
+  passed on the API 37 phone emulator. Existing toolbar, clipping, rename, paper,
+  eraser, library, and clipboard app-window checks also passed on the tablet.
+- App/Ink/editor lint and debug app/test assembly passed; no lint errors.
+  Release-library performance-fixture assembly passed. Tablet and phone synthetic
+  note images were visually reviewed with the final small corner dots and thin
+  dotted outline. App installs retained existing note data.
+
+### Transformation performance fixture
+
+`TransformPerformanceTest`, compiled with
+`-PinkTestBuildType=release :engine:ink:assembleReleaseAndroidTest`, uses the same
+40-column, 128-sample crowded-page layout as earlier fixtures. It selects 25
+strokes and repeats corner scale, continuous rotation and mirror ten times each.
+Scale alternates enlargement/reduction so the group does not continually grow.
+Preview and completed-edit measurements end at a submitted-frame callback.
+
+| Page | Preview frame p95 | Completed edit frame p95 | Input dispatch p95 / max |
+| --- | ---: | ---: | ---: |
+| 1,000 strokes, 25 selected | 26.3 ms | 44.0 ms | 1.9 / 2.2 ms |
+| 5,000 strokes, 25 selected | 34.7 ms | 84.2 ms | 6.1 / 27.4 ms |
+
+Previews reuse cached meshes; replacement meshing runs on the ordered worker,
+which asserts it is off the main thread. Completion includes native fixture
+command/page publication but excludes durable repository I/O and actual display
+presentation. These are synthetic small-group measurements, not a bound for
+transforming an entire page or a physical input-to-photon measurement.
+
+To try in Android Studio, run `app`, draw thin and pressure-varying strokes,
+select a group with Lasso and drag each corner dot inward/outward. Check thickness
+scales with the group, while its actual center stays fixed even for a tiny dot.
+Drag the rotation control around the center across several turns, then mirror
+each axis. Undo each operation individually. Move the group off-page and retrieve
+it using docked controls; open tool/paper settings and confirm selection survives.
+Reopen the note and check stroke positions, thickness, colors, layers and order.
+
+Physical pen/finger/palm comfort, TalkBack exploration, actual device rotation/
+dark-theme matrices, a fresh Android Studio sync, and whole-page transformation
+latency remain manual/unmeasured acceptance checks. No measured palm profile,
+universal palm threshold, stored-format migration, or dependency upgrade was added.
+
+## Fixed-anchor resize review — 24 October 2026
+
+The user selected fixed opposite anchors, unchanged pen thickness on side resize,
+a live frame that can shrink/grow, natural crossing flips, and bottom actions in
+Duplicate → Copy → Cut → Delete order. Corner resizing retains aspect ratio and
+scales brush thickness. Side resizing changes one path-coordinate axis and
+preserves brush size/epsilon. No saved-format change is needed.
+
+Validation completed:
+
+- 161 local tests passed: document 40, contracts 3, storage 40, library 22,
+  editor 23, Ink 33. Added cases protect all four opposite-corner anchors, all
+  four side anchors, negative factors after crossing, preserved grab offsets,
+  finite geometry at zero crossing, original side thickness/metadata, reopened
+  stretched/reflected paths, exposed sides, and Duplicate/Copy/Cut/Delete order.
+- All 39 native tests passed on the TCL 9469X Android 16. New cases verify fixed
+  anchors, live frame dimensions before and after publication, proportional corner
+  crossing, one-axis side crossing, actual SDK preview inputs/unchanged brush,
+  one-step Undo, canceled mesh previews, and page-change invalidation. Existing
+  clipboard, palm, undo, viewport, eraser, and first-contact writing cases passed.
+  The outside-writing test now taps clear of the newly external rotation control.
+  All 23 lasso/clipboard native cases also passed on the API 37 phone; crossing
+  checks distinguish the complete off-screen outline from docked handle targets.
+- App/Ink lint, local tests and debug app/app-test/native-test assembly passed;
+  no lint errors. The release-library performance-fixture build also passed.
+  All 19 tablet app-window tests passed, including saved anchored corner/side
+  edits, Undo, and reopening. The same focused journey passed on the API 37
+  phone after a cold restart; its first emulator run ended in an emulator crash,
+  not an app assertion. Synthetic-note phone/tablet controls were visually checked.
+  An unnecessary central grab marker from sub-pixel rounding was corrected and
+  the focused tablet journey was repeated with the final frame rendering.
+
+### Anchored-resize performance
+
+The release-library `TransformPerformanceTest` uses the previous crowded fixture
+(40 columns, 128 samples/stroke, 25 selected). It repeats fixed-corner scale,
+rotation, mirror, width stretch and height stretch ten times each, alternating
+resize ratios. Side feedback is measured from MOVE until an actual worker-built
+ink preview is submitted in a frame, rather than merely measuring the faster
+box update. Requests have one in-flight worker job and at most one latest pending
+position. No mesh generation runs on the input thread.
+
+| Page | Cached preview frame p95 | Side ink preview frame p95 | Completed edit frame p95 | Dispatch p95 / max |
+| --- | ---: | ---: | ---: | ---: |
+| 1,000 strokes, 25 selected | 37.5 ms | 54.8 ms | 44.7 ms | 2.6 / 3.3 ms |
+| 5,000 strokes, 25 selected | 38.0 ms | 67.2 ms | 80.7 ms | 5.1 / 23.0 ms |
+
+These timings include fixture command/page publication, exclude durable I/O and
+actual display presentation, and do not bound whole-page transformations. Side
+ink feedback can trail the immediate box feedback while replacement geometry is
+prepared; the chosen unchanged-thickness policy prevents an inaccurate stretched
+nib preview. Physical pen/palm comfort and larger selections remain unverified.
+
+Manual review: drag each corner and each exposed side, beginning slightly away
+from a dot center within its target. Verify the opposite anchor stays still,
+the frame follows, and passing through the fixed anchor flips the appropriate
+axes. Check that side stretching does not thicken ink, while corner scaling does.
+Undo each edit, cancel a contact, interrupt with a second finger, move off-page,
+then reopen. The action group belongs below the frame and Delete follows Cut.
+At extreme reductions, controls retain separate interaction space; a docked grab
+pad is available. Test TalkBack and real palm/pen use on the tablet. Fresh Android
+Studio sync and actual rotation/dark-theme matrices remain manual checks.

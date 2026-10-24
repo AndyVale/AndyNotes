@@ -635,6 +635,63 @@ class MainActivityTest {
     }
 
     @Test
+    fun windowTransformsAreUndoableAndReopenWithReachableControls() {
+        val name="Transform review ${System.nanoTime()}"
+        composeRule.onNodeWithText("New Note").performClick()
+        composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("ink_surface").fetchSemanticsNodes().isNotEmpty() }
+        renameOpenNote(name)
+        fun saved(revision:Int) { composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("Saved · revision $revision").fetchSemanticsNodes().isNotEmpty()
+        } }
+        saved(1)
+        composeRule.waitUntil(5_000) { !composeRule.activity.window.decorView.rootWindowInsets.isVisible(android.view.WindowInsets.Type.ime()) }
+        val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+        automation.waitForIdle(300,5_000)
+        val center=composeRule.onNodeWithTag("ink_surface").fetchSemanticsNode().boundsInWindow.center
+        fun gesture(points:List<Pair<Float,Float>>) {
+            val start=SystemClock.uptimeMillis()
+            points.forEachIndexed { index,point ->
+                val action=when(index) { 0->MotionEvent.ACTION_DOWN;points.lastIndex->MotionEvent.ACTION_UP;else->MotionEvent.ACTION_MOVE }
+                val props=arrayOf(MotionEvent.PointerProperties().apply { id=0;toolType=MotionEvent.TOOL_TYPE_STYLUS })
+                val coords=arrayOf(MotionEvent.PointerCoords().apply { x=point.first;y=point.second;pressure=0.7f })
+                val event=MotionEvent.obtain(start,SystemClock.uptimeMillis(),action,1,props,coords,0,0,1f,1f,0,0,InputDevice.SOURCE_STYLUS,0)
+                try { check(automation.injectInputEvent(event,true)) } finally { event.recycle() }
+                SystemClock.sleep(20)
+            }
+        }
+        gesture(listOf(center.x-50 to center.y,center.x to center.y,center.x+50 to center.y))
+        saved(2)
+        composeRule.onNodeWithTag("lasso_tool").performClick().assertIsSelected()
+        gesture(listOf(center.x to center.y,center.x to center.y))
+        fun node(label:String)=automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(label)?.firstOrNull()
+        fun action(label:String) {
+            composeRule.waitUntil(10_000) { node(label)!=null }
+            check(requireNotNull(node(label)).performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+        }
+        action("Scale selection (drag corner; activate to enlarge)");saved(3)
+        action("Rotate selection (drag; activate for 15 degrees)");saved(4)
+        action("Mirror selection horizontally");saved(5)
+        action("Mirror selection vertically");saved(6)
+        composeRule.onNodeWithTag("undo").performClick();saved(7)
+        action("Mirror selection vertically");saved(8)
+        action("Resize selection width (drag side; activate to widen)");saved(9)
+        action("Resize selection height (drag side; activate to heighten)");saved(10)
+        automation.waitForIdle(200,5_000)
+        val image=automation.takeScreenshot()
+        try { java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"transform-review.png")
+            .outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+        } finally { image.recycle() }
+        composeRule.onNodeWithText("Back").performClick()
+        composeRule.onNodeWithTag("library_grid").performScrollToNode(hasContentDescription("Open note $name"))
+        composeRule.onNodeWithContentDescription("Open note $name").performClick();saved(10)
+        composeRule.onNodeWithTag("lasso_tool").performClick().assertIsSelected()
+        automation.waitForIdle(300,5_000)
+        val point=composeRule.onNodeWithTag("ink_surface").fetchSemanticsNode().boundsInWindow.center
+        gesture(listOf(point.x-140 to point.y-140,point.x+140 to point.y+140,point.x+140 to point.y+140))
+        composeRule.waitUntil(10_000) { node("Mirror selection horizontally")!=null }
+    }
+
+    @Test
     fun windowLassoMovesDeletesUndoesAndReopensWhileMenusPreserveSelection() {
         val name="Lasso review ${System.nanoTime()}"
         composeRule.onNodeWithText("New Note").performClick()

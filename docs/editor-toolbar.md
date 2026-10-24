@@ -152,16 +152,15 @@ Opening tool settings or paper settings keeps the selection. Page navigation
 clears it. Same-page edits and Undo retain surviving selected IDs and update bounds.
 
 Clipboard buttons and contextual selection color are implemented in milestone 2
-below. Transform handles remain pending milestone 3 and are not displayed as
-inactive placeholders.
+below. Transform controls are described in milestone 3 below.
 Phone and landscape tablet controls were visually checked; physical comfort and
 TalkBack exploration remain manual acceptance checks.
 
 ## Clipboard and selection color — 24 October 2026
 
-The lower-left selection actions read **Duplicate, Delete, Copy, Cut** from left
+The lower-left selection actions read **Duplicate, Copy, Cut, Delete** from left
 to right, each with a vector icon and 48 dp target. Duplicate has a green plus badge to
-distinguish it from Copy and is immediately left of Delete. Very narrow canvases wrap the action group and enlarge the interaction
+distinguish it from Copy; Delete is the final action after Cut. Very narrow canvases wrap the action group and enlarge the interaction
 box vertically to keep a central grab area. Controls remain inside the canvas.
 
 Copy captures a private immutable stroke snapshot and shows “Strokes copied.”
@@ -189,5 +188,35 @@ keyboard/dialog resizing while unfinished contacts are canceled. Page changes,
 Undo, and detachment invalidate stale worker work.
 
 The clipboard is shared between notes/pages in this app process. It is not the
-Android system clipboard and does not survive process termination. Scaling,
-rotation, and mirroring remain a separate review milestone.
+Android system clipboard and does not survive process termination.
+
+## Selection transformations — 24 October 2026
+
+The outline is a thin 1 dp dotted frame with four small blue corner dots and
+48 × 48 dp invisible touch targets. Drag a dot to resize proportionally about
+its **fixed opposite corner**, including pen thickness. The diagonal projection
+keeps the original aspect ratio; crossing the opposite corner reverses both axes.
+Drag any exposed part of a side to stretch width or height about the **fixed
+opposite side**. Crossing that side mirrors the corresponding axis. Side resizing
+preserves pen thickness and all pressure/input metadata, as approved by the user.
+Four invisible midpoint targets expose named width/height actions to accessibility.
+
+The dotted frame follows the resize immediately, including reductions below its
+initial padded minimum. Its resized dimensions remain for the current selection
+after publication; Undo/page changes refresh bounds from surviving ink. The
+larger interaction area and separately placed controls remain available for tiny
+ink. A reachable grab pad appears when the central area needs to dock. Handles
+have priority over the general grab area, and named actions have priority over
+side bands. A press offset inside a target does not jump the figure.
+
+Mirror/Rotate controls sit above the frame; **Duplicate → Copy → Cut → Delete**
+sit below it, leaving the sides available for dragging. Groups wrap/dock inside
+the canvas and cannot cover the main toolbar. Rotation is continuous about the
+actual ink center and can pass a full turn. The mirror buttons act about that
+center. Accessible activation enlarges a corner/side by 10% about its opposite
+anchor, or rotates by 15 degrees. Completed edits each create one Undo entry.
+
+Cancellation, a second eligible finger, rejected edits, and stale page work
+restore originals. Tool/paper settings preserve selection. Physical comfort and
+TalkBack exploration remain manual checks. See
+[verification](testing.md#fixed-anchor-resize-review--24-october-2026).

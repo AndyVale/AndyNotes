@@ -342,8 +342,7 @@ See [toolbar controls](editor-toolbar.md#lasso-controls--24-october-2026) and
 [verification evidence](testing.md#lasso-milestone-1--24-october-2026).
 
 Milestone 2 implements the private clipboard and contextual recoloring below.
-Proportional scale, continuous rotation, and mirrors remain milestone 3 and require
-its review checkpoint before implementation.
+Proportional scale, continuous rotation, and mirrors are implemented in milestone 3 below.
 
 ### Clipboard and recoloring adapter — milestone 2
 
@@ -378,3 +377,43 @@ publish; page changes, Undo, and detach still invalidate stale work.
 
 See [milestone 2 evidence](testing.md#lasso-milestone-2--24-october-2026). Physical
 palm comfort, pen-hold discoverability, and long-press comfort remain device checks.
+
+### Transform adapter — milestone 3
+
+`StrokeTransform` defines document-point rotation, reflection, translation,
+uniform brush scaling, and independent signed path-axis stretch about an explicit
+anchor. Rotation and mirror buttons use the actual ink center. Corner resizing
+captures the opposite frame corner; side resizing captures the opposite frame
+side. The anchor and original frame remain immutable for a contact, including
+when an axis crosses zero. A press within a 48 dp target keeps its original grab
+offset instead of jumping to the dot center.
+
+`AnchoredResize` projects corner movement onto the original diagonal to preserve
+aspect ratio; a negative factor flips both axes. Side gestures use the signed
+ratio on their single axis, preserving the other dimension and the brush width.
+Magnitude is constrained to 0.001–100 per contact, allowing a crossing without
+creating zero-width/invalid brush data. The live frame is the transformed starting
+frame; it is not re-expanded to the minimum after each sample. Accepted resize
+publication retains those frame dimensions in session state. Undo/page changes
+recompute from ink; frame data is never stored in documents.
+
+Uniform scale/rotation/mirror previews reuse cached SDK meshes, dirtying only
+affected chunks. Side previews cannot use an anisotropic mesh matrix: that would
+also distort nib thickness. Instead, one ordered worker bakes path coordinates
+and builds immutable preview meshes with the original brush. Requests coalesce
+to the latest pending position, with at most one in flight and one pending;
+completed previews publish at display-frame cadence. The box moves immediately,
+while ink shows the newest completed same-gesture mesh. Stale generations never
+publish. Historical geometry and sample metadata remain unchanged except position.
+
+Completed transforms prepare immutable replacement meshes on that same worker.
+Uniform corner scale multiplies brush size/epsilon; sides keep both unchanged.
+Timing, pressure, tilt, orientation, interpolation flags, identity, capture order
+and layers survive. `EditStrokes` validates sources and publishes one atomic
+command. Preview remains until accepted publication; rejection/cancellation or
+page/Undo/detachment discards provisional work and restores originals. A second
+eligible finger cancels resizing before viewport navigation. Shared palm filtering
+and pen priority apply to all handles and side bands. Off-page data stays intact;
+page rendering clips ink while controls dock inside the canvas.
+
+See [resize verification](testing.md#fixed-anchor-resize-review--24-october-2026).

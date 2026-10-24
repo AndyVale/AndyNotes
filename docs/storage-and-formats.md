@@ -285,7 +285,7 @@ schema 3 remains unchanged; no storage migration or new dependency is needed.
 File-store tests reopen moved off-page strokes with input metadata intact;
 repository tests cover durable move/delete and separate Undo entries plus stale
 source rejection. Clipboard insertion/recoloring is implemented in milestone 2 below. Baked
-scale/rotation/mirroring remains a later milestone.
+scale/rotation/mirroring is implemented in milestone 3 below.
 
 ### Clipboard insertion and recoloring — milestone 2
 
@@ -304,3 +304,28 @@ and capture order. Recolor changes only brush color. Off-page samples remain
 stored. No schema migration, mesh serialization, dependency upgrade, or clipboard
 persistence was introduced. Clipboard contents last only for the current process
 and do not get restored by document Undo or reopening.
+
+### Baked transformations — milestone 3
+
+Scale, rotation, and horizontal/vertical reflection replace ordinary strokes via
+one stale-source-validated `EditStrokes` command. Sample positions are transformed
+in document points about the chosen anchor: the opposite frame corner/side for
+resizing, or the rendered group's center for rotation/mirror buttons. Uniform
+corner scaling multiplies
+both brush size and epsilon, preserving relative rendering precision. Side resizing transforms
+only sample paths with independent signed axis factors, preserving brush size and
+epsilon. Crossing the opposite anchor produces a reflection on the affected axes.
+Reflection and rotation keep brush dimensions unchanged. All input timing, pressure, tilt,
+orientation and interpolation flags are preserved, as are identities, capture
+order and existing layer/stack positions. Off-page coordinates remain valid.
+
+No matrix, selection frame, handle state or SDK mesh is persisted. Schema 3 and
+the pinned Ink dependency remain unchanged. File-store regression tests reopen
+combined scaled/rotated/reflected records with their metadata and brush dimensions.
+One completed transformation creates one revision/Undo entry; cancellation and
+rejection leave the document unchanged. Undo restores original stored geometry.
+
+Resize frames, fixed anchors, pending preview meshes, and side-request queues are
+session/derived data. Even non-uniform side edits bake into ordinary sample
+coordinates; the user chose unchanged pen thickness for sides. Schema 3 remains
+unchanged. Tests reopen stretched/reflected paths with the original brush.

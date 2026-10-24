@@ -272,9 +272,10 @@ AGENTS/security/recognition documents. The user approved three lasso review unit
 
 1. Selection, enlarged box, pen/finger movement, and deletion (implemented for review).
 2. Private process-memory clipboard across notes/pages, cut/paste/duplicate,
-   and selection recoloring without changing pen preferences (pending).
+   and selection recoloring without changing pen preferences (approved, committed).
 3. Proportional scale including brush width, continuous rotation, and horizontal/
-   vertical mirroring, with pivots independent of enlarged interaction bounds (pending).
+   vertical mirroring (implemented for review; the fixed-anchor resize revision
+   below supersedes the initial center-based resize pivot).
 
 User-selected behavior: Rectangle/Inclusive defaults, Freehand even–odd filling,
 rendered-ink overlap versus strict containment, topmost Inclusive tap hits, no
@@ -320,3 +321,53 @@ page changes, Undo, and detach continue to invalidate stale work.
 
 The second milestone requires review before scaling, rotation, and mirroring.
 See [actual validation and remaining limits](testing.md#lasso-milestone-2--24-october-2026).
+
+### Lasso transformations — 24 October 2026
+
+The user approved milestone 2. It was committed as `3be12ee`
+(`feat(editor): copy paste duplicate and recolor selected ink`), preserving the
+unrelated staged documents. Milestone 3 implements proportional corner scaling,
+continuous rotation, and horizontal/vertical mirroring. The user additionally
+requested a thinner dotted outline and small corner dots instead of four icons;
+the visible dots retain invisible 48 dp targets.
+
+Agreed behavior: actual rendered-ink center as pivot; scale includes thickness;
+all source metadata and identities retained; off-page geometry allowed; one
+command/revision/Undo per completed transform; cancellation/rejection restores
+originals. Previews reuse meshes and ordered background work prepares replacements.
+
+Engineering choices: use one platform-neutral similarity/reflection transform
+for preview coefficients and baked coordinates. Radial interaction uses the
+reachable dock-box center while transforming about the ink center. Constrain
+scale per contact to 0.01–100 to avoid degenerate geometry; repeated operations
+remain possible. The padded interaction area grows to 288 × 192 dp to keep corner,
+mirror/rotation, clipboard, and central grab targets separate. Accessible actions
+offer 10% enlargement and 15-degree rotation in addition to direct manipulation.
+There is no document-format or dependency change. Measurements and remaining
+physical/device limits are recorded in [testing](testing.md#lasso-milestone-3--24-october-2026).
+Milestone 3 is presented for review before any further feature work.
+
+### Fixed-anchor resize review — 24 October 2026
+
+The user revised milestone 3 before approval: drag sides to resize width/height,
+make the dotted frame follow the handles, flip naturally when crossing an anchor,
+and reorder actions to **Duplicate, Copy, Cut, Delete**. The user explicitly chose
+that the opposite side/corner stays fixed, superseding center-based resizing.
+Rotation and explicit mirror buttons retain the actual ink center as pivot.
+
+The user chose **unchanged pen thickness for side resizing**; corners still scale
+thickness proportionally. Thus side edits stretch sample paths and preserve brush
+size/epsilon, all input metadata and the existing format. No elliptical-nib or
+per-axis brush representation is introduced. Side previews are worker-generated
+with the original brush; applying a non-uniform matrix to cached ink would violate
+this choice. Frame feedback is immediate, mesh feedback uses a bounded ordered
+worker with one in-flight request and the latest pending request.
+
+Corner resize keeps aspect ratio using signed diagonal projection around its
+opposite corner, flipping both axes past that corner. Side resize affects one
+signed axis. A 0.001 minimum magnitude avoids invalid zero-size strokes during a
+crossing; the maximum remains 100 per contact. The initial padded frame can shrink
+live while action/grab controls keep separate reachable space. Controls above/
+below the frame leave exposed sides draggable. Resized frame dimensions remain
+for that selection after acceptance, and are derived again on Undo/page changes.
+See [actual validation](testing.md#fixed-anchor-resize-review--24-october-2026).

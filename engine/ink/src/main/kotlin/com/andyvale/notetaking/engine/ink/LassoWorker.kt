@@ -77,16 +77,14 @@ internal class LassoWorker : AutoCloseable {
         finally { Trace.endSection() }
     }
 
-    fun move(pageId: String, strokes: List<SelectionStroke>, dx: Float, dy: Float,
+    fun transform(pageId: String, strokes: List<SelectionStroke>, transform: StrokeTransform,
         complete: (SelectionEdit) -> Unit, failed: () -> Unit) = execute {
-        Trace.beginSection("Lasso.prepareMove")
+        Trace.beginSection("Lasso.prepareTransform")
         try {
-            val replacements = strokes.associate { entry -> checkActive(); entry.source.id to entry.source.copy(samples = entry.source.samples.map {
-                it.copy(xPoints = it.xPoints + dx, yPoints = it.yPoints + dy)
-            }) }
+            val replacements = strokes.associate { entry -> checkActive(); entry.source.id to transform.apply(entry.source) }
             val meshes = replacements.mapValues { (_, stroke) -> checkActive(); stroke.toSdkStroke() }
-            publish { complete(SelectionEdit(pageId, strokes.associate { it.source.id to it.source }, replacements, meshes)) }
-        } catch (_: java.util.concurrent.CancellationException) { /* Invalidated page or gesture. */ }
+            publish { complete(SelectionEdit(pageId,strokes.associate { it.source.id to it.source },replacements,meshes)) }
+        } catch (_: java.util.concurrent.CancellationException) { /* Superseded by navigation/Undo. */ }
         catch (_: RuntimeException) { publish(failed) }
         finally { Trace.endSection() }
     }

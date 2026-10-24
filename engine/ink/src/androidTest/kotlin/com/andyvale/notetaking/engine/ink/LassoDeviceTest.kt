@@ -85,7 +85,7 @@ class LassoDeviceTest {
                 true
             }
             // Movement starts in padded grab space, far from a dot and the Delete button.
-            drag(v,box.centerX(),box.top+30*density,-v.width.toFloat(),-v.height.toFloat())
+            drag(v,box.centerX(),box.centerY(),-v.width.toFloat(),-v.height.toFloat())
         }
         await(scenario) { !it.selectionPendingForTesting && moved!=null }
         scenario.onActivity { activity ->
@@ -129,6 +129,9 @@ class LassoDeviceTest {
             assertEquals(x,v.selectionBoundsForTesting.centerX(),1f)
             send(v,MotionEvent.ACTION_MOVE,t,listOf(Contact(7,x-180,y,MotionEvent.TOOL_TYPE_FINGER),Contact(3,x+180,y,MotionEvent.TOOL_TYPE_FINGER)))
             send(v,MotionEvent.ACTION_MOVE,t,listOf(Contact(7,x-260,y,MotionEvent.TOOL_TYPE_FINGER),Contact(3,x+260,y,MotionEvent.TOOL_TYPE_FINGER)))
+            // Cross the platform's density-dependent minimum pinch span on phones too.
+            send(v,MotionEvent.ACTION_MOVE,t,listOf(Contact(7,x-v.width*0.33f,y,MotionEvent.TOOL_TYPE_FINGER),Contact(3,x+v.width*0.33f,y,MotionEvent.TOOL_TYPE_FINGER)))
+            send(v,MotionEvent.ACTION_MOVE,t,listOf(Contact(7,x-v.width*0.42f,y,MotionEvent.TOOL_TYPE_FINGER),Contact(3,x+v.width*0.42f,y,MotionEvent.TOOL_TYPE_FINGER)))
             assertTrue(v.viewportScaleForTesting>1)
             send(v,MotionEvent.ACTION_CANCEL,t,listOf(Contact(7,x-260,y,MotionEvent.TOOL_TYPE_FINGER),Contact(3,x+260,y,MotionEvent.TOOL_TYPE_FINGER)))
             assertEquals(1f,v.viewportScaleForTesting,0f)
@@ -137,6 +140,24 @@ class LassoDeviceTest {
             send(v,MotionEvent.ACTION_UP,t,listOf(Contact(3,x+90,y,MotionEvent.TOOL_TYPE_FINGER)),MotionEvent.FLAG_CANCELED)
             assertEquals(x,v.selectionBoundsForTesting.centerX(),1f)
             assertEquals(0,edits)
+        }
+    }
+
+    @Test fun secondEligibleFingerCancelsCornerScaleWithoutDocumentEdit() = fixture { scenario ->
+        scenario.onActivity { activity ->
+            val v=activity.inkView;val center=v.documentPointForTesting(v.width/2f,v.height/2f)
+            v.setPage(blank().copy(layers=listOf(NoteLayer("layer",listOf(stroke("dot",center.first,center.second))))))
+            v.tool=InkTool.LASSO;v.setSelectedStrokeIds(setOf("dot"))
+            var edits=0;v.onSelectionEdit={ _,_,_,_->edits++;false }
+            val box=RectF(v.selectionBoundsForTesting);val h=v.actionBoundsForTesting(SelectionAction.SCALE_TR)
+            val x=h.centerX();val y=h.centerY();val t=SystemClock.uptimeMillis()
+            send(v,MotionEvent.ACTION_DOWN,t,listOf(Contact(3,x,y,MotionEvent.TOOL_TYPE_FINGER)))
+            send(v,MotionEvent.ACTION_MOVE,t,listOf(Contact(3,x+100,y-100,MotionEvent.TOOL_TYPE_FINGER)))
+            send(v,MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),t,
+                listOf(Contact(3,x+100,y-100,MotionEvent.TOOL_TYPE_FINGER),Contact(7,box.centerX(),box.centerY(),MotionEvent.TOOL_TYPE_FINGER)))
+            assertEquals(box,v.selectionBoundsForTesting)
+            send(v,MotionEvent.ACTION_CANCEL,t,listOf(Contact(3,x+100,y-100,MotionEvent.TOOL_TYPE_FINGER),Contact(7,box.centerX(),box.centerY(),MotionEvent.TOOL_TYPE_FINGER)))
+            assertEquals(0,edits);assertFalse(v.selectionPendingForTesting)
         }
     }
 
@@ -225,7 +246,7 @@ class LassoDeviceTest {
             v.onStrokeCompleted={ ink++;true }
             val box=v.selectionBoundsForTesting
             // Stay on the physical page while outside the enlarged interaction box.
-            val x=v.width/2f; val y=(box.top-40).coerceAtLeast(24f)
+            val x=v.width/2f; val y=(box.top-80*v.resources.displayMetrics.density).coerceAtLeast(24f)
             tap(v,x,y)
             assertTrue(v.selectedStrokeIdsForTesting.isEmpty())
         }

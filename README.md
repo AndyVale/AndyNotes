@@ -48,12 +48,17 @@ requirements. Design baseline: 20 October 2026; latest eraser verification:
   settings by long press. It selects whole rendered strokes across ordered layers;
   Inclusive taps pick the topmost hit. An enlarged selection box supports pen or
   filtered-finger dragging and immediate undoable deletion, including off-page moves.
-  Tool menus and paper settings preserve selection. Duplicate, Delete, Copy, and
-  Cut share the box’s lower-left action group. A stationary pen hold with Pen or
+  Tool menus and paper settings preserve selection. Duplicate, Copy, Cut, and
+  Delete share the box’s lower-left action group. A stationary pen hold with Pen or
   Lasso offers Paste, with a private clipboard shared across notes/pages until
   process termination. Pen color choices recolor selected strokes without changing
-  pen preferences. Clipboard/recoloring is the second review milestone;
-  scale/rotate/mirror remain pending.
+  pen preferences. Thin dotted selection frames have four small corner dots for
+  proportional scaling (including pen width) about the fixed opposite corner.
+  Dragging sides stretches width/height with unchanged pen thickness; crossing
+  the fixed anchor flips the figure naturally. The dotted frame follows resizing.
+  Continuous rotation and separate horizontal/vertical mirrors remain available. Visible dots keep 48 dp touch targets; every
+  completed transform is one Undo step. Transform controls are implemented for
+  milestone 3 review; physical comfort remains unverified.
   See [lasso input and limits](docs/ink.md#lasso-selection--24-october-2026).
 - A compact wrapping editor toolbar with sheet add/delete icons, arrow page
   navigation, and tool settings opened by long press; normal taps select tools.

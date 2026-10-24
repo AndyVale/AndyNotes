@@ -32,6 +32,31 @@ class FileDocumentStoreTest {
     val temporaryFolder = TemporaryFolder()
 
     @Test
+    fun scaledRotatedAndMirroredInkReopensWithBrushAndMetadata() = runTest {
+        val root=temporaryFolder.newFolder("transformed-strokes")
+        val store=FileDocumentStore(root,StandardTestDispatcher(testScheduler),directorySync={})
+        val original=addStroke(blankDocument(),"source",0)
+        val source=original.pages.single().layers.single().elements.single() as DocumentElement.InkStroke
+        val changed=com.andyvale.notetaking.core.document.StrokeTransform(20f,30f,1.7f,0.8f,mirrorX=true).apply(source)
+        val edited=(original.applyCommand(DocumentCommand.EditStrokes("transform","page",mapOf(source.id to source),mapOf(source.id to changed)),30) as CommandResult.Applied).document
+        store.write(edited)
+        assertEquals(edited,FileDocumentStore(root,StandardTestDispatcher(testScheduler),directorySync={}).load(edited.id))
+    }
+
+    @Test
+    fun sideStretchedAndFlippedPathsReopenWithOriginalPenThickness() = runTest {
+        val root=temporaryFolder.newFolder("stretched-strokes")
+        val store=FileDocumentStore(root,StandardTestDispatcher(testScheduler),directorySync={})
+        val original=addStroke(blankDocument(),"source",0)
+        val source=original.pages.single().layers.single().elements.single() as DocumentElement.InkStroke
+        val stretched=com.andyvale.notetaking.core.document.StrokeTransform(20f,30f,stretchX=-2f,stretchY=0.5f).apply(source)
+        val changed=(original.applyCommand(DocumentCommand.EditStrokes("stretch","page",mapOf(source.id to source),mapOf(source.id to stretched)),30) as CommandResult.Applied).document
+        store.write(changed)
+        assertEquals(changed,FileDocumentStore(root,StandardTestDispatcher(testScheduler),directorySync={}).load(changed.id))
+        assertEquals(source.brush,stretched.brush)
+    }
+
+    @Test
     fun insertedAndRecoloredCopiesReopenWithoutMigrationOrClipboardState() = runTest {
         val root=temporaryFolder.newFolder("clipboard-strokes")
         val store=FileDocumentStore(root,StandardTestDispatcher(testScheduler),directorySync={})

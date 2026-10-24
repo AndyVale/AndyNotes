@@ -10,4 +10,10 @@
     <string name="ink_selection_cut">Cut selected strokes</string>
     <string name="ink_selection_paste">Paste strokes</string>
     <string name="ink_selection_copied">Strokes copied</string>
+    <string name="ink_selection_scale">Scale selection (drag corner; activate to enlarge)</string>
+    <string name="ink_selection_rotate">Rotate selection (drag; activate for 15 degrees)</string>
+    <string name="ink_selection_mirror_h">Mirror selection horizontally</string>
+    <string name="ink_selection_mirror_v">Mirror selection vertically</string>
+    <string name="ink_selection_resize_width">Resize selection width (drag side; activate to widen)</string>
+    <string name="ink_selection_resize_height">Resize selection height (drag side; activate to heighten)</string>
 </resources>

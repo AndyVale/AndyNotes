@@ -9,12 +9,15 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import com.andyvale.notetaking.core.document.*
 import kotlin.math.hypot
+import kotlin.math.atan2
+import kotlin.math.PI
 
 /** Owns provisional gestures and worker generations; nothing here changes document truth. */
 internal class LassoController(
     context: Context,
     private val strokes: () -> List<SelectionStroke>,
-    private val preview: (Set<String>, Float, Float) -> Unit,
+    private val preview: (Set<String>, StrokeTransform) -> Unit,
+    private val meshPreview: (Map<String,androidx.ink.strokes.Stroke>) -> Unit,
     private val prepareEdit: (SelectionEdit) -> Unit,
     private val submit: (SelectionEdit) -> Boolean,
     private val changed: (Set<String>) -> Unit,
@@ -34,15 +37,21 @@ internal class LassoController(
     private val density = context.resources.displayMetrics.density
     private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var gesture: Gesture? = null
-    private var offsetX = 0f
-    private var offsetY = 0f
+    private var editTransform = StrokeTransform()
+    private var retainedFrame:RectF?=null
+    private var liveFrame:RectF?=null
+    private var awaitingFrame:Pair<SelectionEdit,RectF>?=null
+    private var sideRequest:SidePreview?=null
+    private var sideBusy=false
+    private var sideScheduled=false
+    private val sideFrame=Runnable { runSidePreview() }
     var isCommitting = false
         private set(value) { field=value; overlay.setBusy(value) }
     private var awaitingInsertion: SelectionEdit? = null
     private var pastePoint: LassoPoint? = null
     val hasClipboard: Boolean get() = clipboard.snapshot != null
     val penActive: Boolean get() = gesture?.pen == true
-    internal val isDragging: Boolean get() = gesture?.action == Action.DRAG
+    internal val isDragging: Boolean get() = gesture?.action?.isTransform == true
 
     fun setPage(value: NotePage) {
         if (page === value) return
@@ -52,13 +61,20 @@ internal class LassoController(
                 value.layers.any { layer -> layer.elements.any { it === inserted } }
             }
         }
+        val acceptedFrame=awaitingFrame?.takeIf { (edit,_) -> !differentPage && edit.replacements.all { (id,replacement) ->
+            value.layers.any { layer -> layer.elements.any { it.id==id && it===replacement } }
+        } }?.second
+        awaitingFrame=null
+        stopSidePreview()
+        retainedFrame=acceptedFrame
+        liveFrame=null
         awaitingInsertion=null
         dismissPaste()
         generation++; worker.invalidate()
         gesture = null
         overlay.region=emptyList()
         overlay.press("")
-        offsetX = 0f; offsetY = 0f
+        editTransform = StrokeTransform()
         isCommitting = false
         page = value
         if (acceptedInsertion != null) select(acceptedInsertion.selectAfter.orEmpty())
@@ -66,7 +82,7 @@ internal class LassoController(
             val surviving = value.layers.flatMap { it.elements }.mapTo(HashSet()) { it.id }
             select(ids.intersect(surviving))
         }
-        preview(emptySet(),0f,0f)
+        preview(emptySet(),StrokeTransform())
         worker.prepare(strokes())
         refresh()
         ready()
@@ -89,8 +105,9 @@ internal class LassoController(
         val wasCommitting=isCommitting
         isCommitting=false
         gesture = null
-        offsetX=0f; offsetY=0f
-        if (!isCommitting) preview(emptySet(),0f,0f)
+        editTransform=StrokeTransform()
+        awaitingFrame=null;liveFrame=null;stopSidePreview()
+        if (!isCommitting) preview(emptySet(),StrokeTransform())
         overlay.press("")
         overlay.region = emptyList(); refresh()
         if(wasCommitting) ready()
@@ -145,8 +162,12 @@ internal class LassoController(
         generation++; worker.invalidate()
         val i=event.actionIndex
         val start=LassoPoint(event.getX(i),event.getY(i))
+        val frame=RectF(overlay.handleFrame).apply { inverse.mapRect(this) }
+        val resize=if(action.isResize) AnchoredResize(frame,SelectionAction.valueOf(action.name),documentPoint(start.x,start.y)) else null
         gesture=Gesture(pen,event.deviceId,event.getPointerId(i),action,start,
-            arrayListOf(documentPoint(start.x,start.y)), strokes().filter { it.source.id in ids },settings)
+            arrayListOf(documentPoint(start.x,start.y)), strokes().filter { it.source.id in ids },settings,
+            pivot=selectedBounds(selected())?.let { LassoPoint(it.centerX(),it.centerY()) } ?: LassoPoint(0f,0f),
+            interactionCenter=LassoPoint(overlay.dockBounds.centerX(),overlay.dockBounds.centerY()),resize=resize)
         overlay.press(action.name)
         if(action==Action.LASSO) overlay.region=emptyList()
     }
@@ -171,8 +192,24 @@ internal class LassoController(
                 }
                 Action.DRAG -> if (current.moved) {
                     val start=documentPoint(current.start.x,current.start.y); val end=documentPoint(x,y)
-                    offsetX=end.x-start.x; offsetY=end.y-start.y
-                    preview(ids,offsetX,offsetY); refresh()
+                    editTransform=StrokeTransform(dx=end.x-start.x,dy=end.y-start.y)
+                    retainedFrame?.let { liveFrame=RectF(it).apply { editTransform.toMatrix().mapRect(this) } }
+                    preview(ids,editTransform); refresh()
+                }
+                Action.SCALE_TL,Action.SCALE_TR,Action.SCALE_BL,Action.SCALE_BR,Action.RESIZE_L,Action.RESIZE_R,Action.RESIZE_T,Action.RESIZE_B,Action.ROTATE -> if(current.moved) {
+                    if(current.action==Action.ROTATE) {
+                        // Accumulate observed angles across +/-pi and multiple turns.
+                        for(h in 0 until event.historySize) current.rotate(event.getHistoricalX(i,h),event.getHistoricalY(i,h))
+                        current.rotate(x,y)
+                        editTransform=StrokeTransform(current.pivot.x,current.pivot.y,radians=current.rotation)
+                        retainedFrame?.let { liveFrame=RectF(it).apply { editTransform.toMatrix().mapRect(this) } }
+                    } else {
+                        val resize=requireNotNull(current.resize)
+                        editTransform=resize.at(documentPoint(x,y))
+                        liveFrame=RectF(resize.frame).apply { editTransform.toMatrix().mapRect(this) }
+                    }
+                    if(current.action.isSide) requestSidePreview(current) else preview(ids,editTransform)
+                    refresh()
                 }
                 else -> Unit
             }
@@ -180,10 +217,14 @@ internal class LassoController(
         if (event.actionMasked==MotionEvent.ACTION_UP || event.actionMasked==MotionEvent.ACTION_POINTER_UP) {
             if (event.flags and MotionEvent.FLAG_CANCELED != 0) { cancel(); return }
             gesture=null
+            stopSidePreview()
             overlay.press("")
             when(current.action) {
                 Action.LASSO -> finishSelection(current)
-                Action.DRAG -> if (current.moved && (offsetX!=0f || offsetY!=0f)) finishMove(current) else cancel()
+                Action.DRAG -> if (current.moved && editTransform!=StrokeTransform()) finishTransform(current.sources) else cancel()
+                Action.SCALE_TL,Action.SCALE_TR,Action.SCALE_BL,Action.SCALE_BR,Action.RESIZE_L,Action.RESIZE_R,Action.RESIZE_T,Action.RESIZE_B,Action.ROTATE -> {
+                    if(current.moved && editTransform!=StrokeTransform()) finishTransform(current.sources) else cancel()
+                }
                 else -> {
                     val action=SelectionAction.valueOf(current.action.name)
                     if(!current.moved && overlay.actionBounds(action).contains(event.getX(i),event.getY(i))) performAction(action)
@@ -214,11 +255,33 @@ internal class LassoController(
         worker.select(strokes(),points,current.settings.inclusion,!current.moved,
             complete={ if(generation==token) select(it) }, failed={ if(generation==token) failed() })
     }
-    private fun finishMove(current: Gesture) {
+    private fun requestSidePreview(current:Gesture) {
+        sideRequest=SidePreview(current,editTransform,generation)
+        if(!sideBusy && !sideScheduled) { sideScheduled=true;overlay.postOnAnimation(sideFrame) }
+    }
+    private fun runSidePreview() {
+        sideScheduled=false
+        val request=sideRequest ?: return
+        sideRequest=null;sideBusy=true
+        val pageId=page?.id ?: return
+        worker.transform(pageId,request.gesture.sources,request.transform,complete={ edit ->
+            if(generation==request.generation) {
+                sideBusy=false
+                if(gesture===request.gesture) meshPreview(edit.meshes)
+                if(sideRequest!=null && !sideScheduled) { sideScheduled=true;overlay.postOnAnimation(sideFrame) }
+            }
+        },failed={ if(generation==request.generation && gesture===request.gesture) { cancel();failed() } })
+    }
+    private fun stopSidePreview() {
+        overlay.removeCallbacks(sideFrame);sideRequest=null;sideBusy=false;sideScheduled=false
+    }
+    private data class SidePreview(val gesture:Gesture,val transform:StrokeTransform,val generation:Int)
+
+    private fun finishTransform(sources: List<SelectionStroke>) {
         val pageId=page?.id ?: return
         val token=generation
         isCommitting=true
-        worker.move(pageId,current.sources,offsetX,offsetY,complete={ edit ->
+        worker.transform(pageId,sources,editTransform,complete={ edit ->
             if(generation==token) publish(edit)
         },failed={ if(generation==token) { isCommitting=false; cancel(); failed(); ready() } })
     }
@@ -245,6 +308,29 @@ internal class LassoController(
             }
             SelectionAction.DUPLICATE -> duplicate()
             SelectionAction.PASTE -> paste()
+            SelectionAction.MIRROR_H,SelectionAction.MIRROR_V,SelectionAction.ROTATE,
+            SelectionAction.SCALE_TL,SelectionAction.SCALE_TR,SelectionAction.SCALE_BL,SelectionAction.SCALE_BR,
+            SelectionAction.RESIZE_L,SelectionAction.RESIZE_R,SelectionAction.RESIZE_T,SelectionAction.RESIZE_B -> {
+                val entries=selected();val bounds=selectedBounds(entries) ?: return
+                if(action.name.startsWith("SCALE_") || action.name.startsWith("RESIZE_")) {
+                    val frame=RectF(overlay.handleFrame).apply { inverse.mapRect(this) }
+                    val resize=AnchoredResize(frame,action,LassoPoint(0f,0f))
+                    val horizontal=action==SelectionAction.RESIZE_L || action==SelectionAction.RESIZE_R
+                    val vertical=action==SelectionAction.RESIZE_T || action==SelectionAction.RESIZE_B
+                    val x=if(vertical) 0f else (if(action==SelectionAction.SCALE_TL || action==SelectionAction.SCALE_BL || action==SelectionAction.RESIZE_L) -1 else 1)*frame.width()*0.1f
+                    val y=if(horizontal) 0f else (if(action==SelectionAction.SCALE_TL || action==SelectionAction.SCALE_TR || action==SelectionAction.RESIZE_T) -1 else 1)*frame.height()*0.1f
+                    editTransform=resize.at(LassoPoint(x,y))
+                    liveFrame=RectF(frame).apply { editTransform.toMatrix().mapRect(this) }
+                } else editTransform=StrokeTransform(bounds.centerX(),bounds.centerY(),
+                    scale=if(action.name.startsWith("SCALE_")) 1.1f else 1f,
+                    radians=if(action==SelectionAction.ROTATE) (PI/12).toFloat() else 0f,
+                    mirrorX=action==SelectionAction.MIRROR_H,mirrorY=action==SelectionAction.MIRROR_V)
+                if(!action.name.startsWith("SCALE_") && !action.name.startsWith("RESIZE_")) {
+                    retainedFrame?.let { liveFrame=RectF(it).apply { editTransform.toMatrix().mapRect(this) } }
+                }
+                if(!action.name.startsWith("RESIZE_")) preview(ids,editTransform)
+                refresh();finishTransform(entries)
+            }
         }
     }
     private fun duplicate() {
@@ -295,6 +381,7 @@ internal class LassoController(
     private fun publish(edit: SelectionEdit, onAccepted: () -> Unit = {}) {
         val sourcePage=page
         awaitingInsertion=edit.takeIf { it.insertions.isNotEmpty() }
+        awaitingFrame=liveFrame?.let { edit to RectF(it) }
         prepareEdit(edit)
         if(submit(edit)) {
             onAccepted()
@@ -306,26 +393,44 @@ internal class LassoController(
         }
     }
     private fun select(value: Set<String>) {
-        if(ids!=value) { ids=value.toSet(); changed(ids) }
+        if(ids!=value) { retainedFrame=null;liveFrame=null;ids=value.toSet(); changed(ids) }
         refresh()
     }
     private fun documentPoint(x: Float,y: Float): LassoPoint {
         val p=floatArrayOf(x,y); inverse.mapPoints(p); return LassoPoint(p[0],p[1])
     }
     private fun refresh() {
-        val selected=strokes().filter { it.source.id in ids }
+        val selected=gesture?.sources ?: strokes().filter { it.source.id in ids }
+        val previewMatrix=editTransform.toMatrix()
         val box=RectF()
         var initialized=false
         selected.forEach { entry -> entry.rendered.shape.computeBoundingBox()?.let { bounds ->
             val r=RectF(bounds.xMin,bounds.yMin,bounds.xMax,bounds.yMax)
-            r.offset(offsetX,offsetY); transform.mapRect(r)
+            previewMatrix.mapRect(r); transform.mapRect(r)
             if(!initialized) { box.set(r); initialized=true } else box.union(r)
         } }
-        overlay.update(if(initialized) box else null,transform)
+        val frame=(liveFrame ?: retainedFrame)?.let { RectF(it).apply { transform.mapRect(this) } }
+        overlay.update(if(initialized) box else null,transform,frame)
     }
     fun detach() { cancel(); generation++; isCommitting=false; worker.close() }
     fun attach() { worker=LassoWorker(); worker.prepare(strokes()); refresh() }
-    private enum class Action { LASSO,DRAG,DUPLICATE,DELETE,COPY,CUT,PASTE }
+    private enum class Action { LASSO,DRAG,DUPLICATE,DELETE,COPY,CUT,PASTE,SCALE_TL,SCALE_TR,SCALE_BL,SCALE_BR,RESIZE_L,RESIZE_R,RESIZE_T,RESIZE_B,ROTATE,MIRROR_H,MIRROR_V;
+        val isSide get()=name.startsWith("RESIZE_")
+        val isResize get()=isSide || name.startsWith("SCALE_")
+        val isTransform get()=this==DRAG || this==ROTATE || isResize
+    }
     private data class Gesture(val pen:Boolean,val device:Int,val pointer:Int,val action:Action,val start:LassoPoint,
-        val points:ArrayList<LassoPoint>,val sources:List<SelectionStroke>,val settings:LassoSettings,var moved:Boolean=false)
+        val points:ArrayList<LassoPoint>,val sources:List<SelectionStroke>,val settings:LassoSettings,
+        val pivot:LassoPoint,val interactionCenter:LassoPoint,val resize:AnchoredResize?,var moved:Boolean=false) {
+        var rotation=0f
+        private var lastAngle=atan2(start.y-interactionCenter.y,start.x-interactionCenter.x)
+        fun rotate(x:Float,y:Float) {
+            if(hypot(x-interactionCenter.x,y-interactionCenter.y)<1f) return
+            val angle=atan2(y-interactionCenter.y,x-interactionCenter.x)
+            var delta=angle-lastAngle
+            while(delta>PI) delta-=(2*PI).toFloat()
+            while(delta< -PI) delta+=(2*PI).toFloat()
+            rotation+=delta;lastAngle=angle
+        }
+    }
 }

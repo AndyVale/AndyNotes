@@ -124,6 +124,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private val selection = LassoController(context,
         strokes = { committedView.selectionStrokes },
         preview = committedView::setSelectionPreview,
+        meshPreview = { committedView.setSelectionMeshPreview(it);onSelectionMeshPreviewReadyForTesting?.invoke() },
         prepareEdit = committedView::prepareSelectionEdit,
         submit = { onSelectionEdit(it.pageId,it.expected,it.replacements,it.insertions) },
         changed = { onSelectionChanged(it) }, ready = { resumeDeferredInput() },
@@ -147,6 +148,10 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     internal fun actionBoundsForTesting(action:SelectionAction)=RectF(selection.overlay.actionBounds(action))
     fun setSelectedStrokeIds(ids: Set<String>) { selection.restoreSelection(ids) }
     internal val selectedStrokeIdsForTesting get() = selection.ids
+    internal var onSelectionMeshPreviewReadyForTesting:(()->Unit)?=null
+    internal val selectionMeshPreviewForTesting get()=committedView.selectionPreviewMeshes
+    internal val selectionOutlineForTesting get()=RectF(selection.overlay.box).apply { inset(24*resources.displayMetrics.density,24*resources.displayMetrics.density) }
+    internal val selectionFrameForTesting get() = RectF(selection.overlay.handleFrame)
     internal val selectionBoundsForTesting get() = RectF(selection.overlay.dockBounds)
     internal val selectionDeleteBoundsForTesting get() = RectF(selection.overlay.deleteBounds)
     internal val selectionPendingForTesting get() = selection.isCommitting
@@ -949,8 +954,10 @@ private class CommittedInkView(context: Context) : View(context) {
     val selectionStrokes: List<SelectionStroke> get() = selectionSnapshot
     private var selectionSnapshot: List<SelectionStroke> = emptyList()
     private var selectionIds: Set<String> = emptySet()
-    private var selectionDx = 0f
-    private var selectionDy = 0f
+    private var selectionTransform = com.andyvale.notetaking.core.document.StrokeTransform()
+    private var selectionMatrix = Matrix()
+    private var selectionMeshes: Map<String,Stroke> = emptyMap()
+    val selectionPreviewMeshes get()=selectionMeshes
     fun prepareSelectionEdit(edit: SelectionEdit) {
         edit.replacements.forEach { (id, stroke) -> if(stroke != null) {
             edit.meshes[id]?.let { preparedFragments[stroke.samples] = it to (cache[id]?.group ?: nextGroup++) }
@@ -963,11 +970,18 @@ private class CommittedInkView(context: Context) : View(context) {
             }
         }
     }
-    fun setSelectionPreview(ids: Set<String>, dx: Float, dy: Float) {
-        if(selectionIds == ids && selectionDx == dx && selectionDy == dy) return
+    fun setSelectionPreview(ids: Set<String>, value: com.andyvale.notetaking.core.document.StrokeTransform) {
+        if(selectionIds == ids && selectionTransform == value && selectionMeshes.isEmpty()) return
         val affected = (selectionIds + ids).mapNotNullTo(HashSet()) { cache[it]?.group }
-        selectionIds = ids; selectionDx = dx; selectionDy = dy
+        selectionIds = ids; selectionTransform = value; selectionMatrix = value.toMatrix(); selectionMeshes=emptyMap()
         chunks.forEach { if(it.strokes.first().group in affected) it.dirty = true }
+        invalidate()
+    }
+    fun setSelectionMeshPreview(meshes:Map<String,Stroke>) {
+        val affected=(selectionIds+meshes.keys).mapNotNullTo(HashSet()) { cache[it]?.group }
+        selectionMeshes=meshes;selectionIds=meshes.keys;selectionMatrix.reset()
+        selectionTransform=com.andyvale.notetaking.core.document.StrokeTransform()
+        chunks.forEach { if(it.strokes.first().group in affected) it.dirty=true }
         invalidate()
     }
     private var nextGroup = 0
@@ -1028,7 +1042,7 @@ private class CommittedInkView(context: Context) : View(context) {
         cache.keys.retainAll(liveIds)
         pendingStrokes = emptyList()
         hiddenStrokeIds = emptySet()
-        selectionIds = emptySet(); selectionDx = 0f; selectionDy = 0f
+        selectionIds = emptySet(); selectionTransform = com.andyvale.notetaking.core.document.StrokeTransform(); selectionMatrix.reset(); selectionMeshes=emptyMap()
         partialPreview = emptyMap()
         preparedFragments.clear()
         invalidate()
@@ -1090,7 +1104,10 @@ private class CommittedInkView(context: Context) : View(context) {
                     chunks.forEach { chunk ->
                         val bounds = RectF(chunk.documentBounds)
                         if(chunk.strokes.any { it.domain.id in selectionIds }) {
-                            bounds.union(RectF(chunk.documentBounds).apply { offset(selectionDx,selectionDy) })
+                            bounds.union(RectF(chunk.documentBounds).apply { selectionMatrix.mapRect(this) })
+                            chunk.strokes.forEach { entry -> selectionMeshes[entry.domain.id]?.shape?.computeBoundingBox()?.let {
+                                bounds.union(it.xMin,it.yMin,it.xMax,it.yMax)
+                            } }
                         }
                         documentToView.mapRect(bounds)
                         bounds.inset(-1f,-1f)
@@ -1140,7 +1157,7 @@ private class CommittedInkView(context: Context) : View(context) {
                 if (rendered.domain.id !in hiddenStrokeIds) {
                     val pieces = partialPreview[rendered.domain.id]
                     if (rendered.domain.id in selectionIds) {
-                        drawCanvas.withSave { translate(selectionDx,selectionDy); scope.drawStroke(rendered.sdk) }
+                        drawCanvas.withSave { concat(selectionMatrix); scope.drawStroke(selectionMeshes[rendered.domain.id] ?: rendered.sdk) }
                     } else if (pieces == null) scope.drawStroke(rendered.sdk) else pieces.forEach(scope::drawStroke)
                 }
             }
