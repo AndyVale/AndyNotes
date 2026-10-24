@@ -49,6 +49,35 @@ class EditorScreenTest {
     val composeRule = createComposeRule()
 
     @Test
+    fun lassoTapSelectsAndLongPressOpensIndependentSessionSettings() {
+        val state=mutableStateOf(EditorUiState(isLoading=false,
+            document=DocumentFactory.blankA4("doc","page","layer",0),selectedStrokeIds=setOf("kept")))
+        composeRule.setContent { MaterialTheme {
+            EditorScreen(state.value,onBack={},onSelectTool={ state.value=state.value.copy(selectedTool=it) },
+                onSelectPenSize={},onSelectEraserSize={},onStrokeCompleted={false},onStrokesErased={false},
+                onPreviousPage={},onNextPage={},onAddPage={},onDeletePage={},onConfirmPageDeletion={},
+                onDismissPageDeletion={},onChangeBackground={},onUndo={},onRetrySave={},showInkSurface=false,
+                onLassoSettings={ state.value=state.value.copy(lassoSettings=it) })
+        } }
+        val pen=composeRule.onNodeWithTag("pen_tool").fetchSemanticsNode().boundsInRoot
+        val eraser=composeRule.onNodeWithTag("eraser_tool").fetchSemanticsNode().boundsInRoot
+        val lasso=composeRule.onNodeWithTag("lasso_tool").fetchSemanticsNode().boundsInRoot
+        val undo=composeRule.onNodeWithTag("undo").fetchSemanticsNode().boundsInRoot
+        assertEquals(pen.width,lasso.width)
+        assertTrue(lasso.left>eraser.left && undo.left>lasso.left)
+        composeRule.onNodeWithTag("lasso_tool").performClick().assertIsSelected()
+        composeRule.onNodeWithTag("tool_menu").assertDoesNotExist()
+        composeRule.onNodeWithTag("lasso_tool").performTouchInput { longClick() }
+        composeRule.onNodeWithTag("lasso_rectangle").assertIsSelected()
+        composeRule.onNodeWithTag("lasso_inclusive").assertIsSelected()
+        composeRule.onNodeWithTag("lasso_freehand").performClick().assertIsSelected()
+        composeRule.onNodeWithTag("lasso_exclusive").performClick().assertIsSelected()
+        composeRule.onNodeWithTag("lasso_tool").performTouchInput { longClick() }
+        composeRule.onNodeWithTag("tool_menu").assertIsDisplayed()
+        assertEquals(setOf("kept"),state.value.selectedStrokeIds)
+    }
+
+    @Test
     fun fullFavoriteQueueDisablesAddingButAllowsUnpinning() {
         val pinned = (1..12).map { it or 0xFF000000.toInt() }
         val state = mutableStateOf(PenColorState(colors = PenColorPreferences(
@@ -82,13 +111,13 @@ class EditorScreenTest {
                             onSelectTool = {}, onSelectPenSize = {}, onSelectEraserSize = {},
                             onSelectPenColor = {}, onToggleFavoriteColor = {}, onRetryColors = {},
                             onPreviousPage = {}, onNextPage = {}, onAddPage = {}, onDeletePage = {},
-                            onPaper = {}, onUndo = {})
+                            onPaper = {}, onUndo = {}, onLassoSettings = {})
                     }
                 }
             }
         }
         val frame = composeRule.onNodeWithTag("toolbar_test_frame").fetchSemanticsNode().boundsInRoot
-        for (tag in listOf("pen_tool", "eraser_tool", "undo", "previous_page", "next_page", "add_page", "paper_settings", "delete_page")) {
+        for (tag in listOf("pen_tool", "eraser_tool", "lasso_tool", "undo", "previous_page", "next_page", "add_page", "paper_settings", "delete_page")) {
             composeRule.onNodeWithTag(tag).assertIsDisplayed()
             val bounds = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
             assertTrue("$tag extends outside the narrow toolbar", bounds.left >= frame.left && bounds.right <= frame.right)
@@ -155,7 +184,7 @@ class EditorScreenTest {
         composeRule.onNodeWithTag("eraser_size_slider").assertDoesNotExist()
         composeRule.onNodeWithTag("eraser_tool").performTouchInput { longClick() }
         composeRule.onNodeWithText("Eraser size: 20").assertIsDisplayed()
-        val toolbarTags = listOf("pen_tool", "eraser_tool", "undo", "previous_page", "next_page", "add_page", "paper_settings", "delete_page")
+        val toolbarTags = listOf("pen_tool", "eraser_tool", "lasso_tool", "undo", "previous_page", "next_page", "add_page", "paper_settings", "delete_page")
         val positions = toolbarTags.associateWith { composeRule.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
         composeRule.onNodeWithTag("regular_eraser_mode").performClick()
         composeRule.onNodeWithTag("eraser_tool").assertIsSelected()

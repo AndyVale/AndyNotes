@@ -43,6 +43,14 @@ requirements. Design baseline: 20 October 2026; latest eraser verification:
   see [eraser performance evidence](docs/eraser-performance.md).
   Completed eraser gestures can be undone. A two-finger double-tap on the canvas
   performs one session undo, including page edits; the Undo button remains available.
+- Lasso selection, movement, and deletion (first review milestone). A fixed lasso
+  icon between Eraser and Undo offers Rectangle/Freehand and Inclusive/Exclusive
+  settings by long press. It selects whole rendered strokes across ordered layers;
+  Inclusive taps pick the topmost hit. An enlarged selection box supports pen or
+  filtered-finger dragging and immediate undoable deletion, including off-page moves.
+  Tool menus and paper settings preserve selection. Clipboard, recoloring, and
+  scale/rotate/mirror remain the next two milestones, pending review.
+  See [lasso input and limits](docs/ink.md#lasso-selection--24-october-2026).
 - A compact wrapping editor toolbar with sheet add/delete icons, arrow page
   navigation, and tool settings opened by long press; normal taps select tools.
   A fixed-size next-page preview with a gear badge shows the paper Add will use.
@@ -59,7 +67,7 @@ requirements. Design baseline: 20 October 2026; latest eraser verification:
   Zoomed/panned paper and ink stay inside the canvas below the toolbar. Tool menus
   close on pen contact or a filtered short finger tap on release; held and canceled
   contacts keep them open.
-- A shared contact filter for undo, pinch zoom, pan, and tool-menu dismissal. Contacts suppressed during
+- A shared contact filter for undo, pinch zoom, pan, selection dragging, and tool-menu dismissal. Contacts suppressed during
   pen use remain excluded until they lift, allowing fresh gesture fingers after
   the pen lifts. Per-pointer cancellation preserves unrelated pen input and rolls
   back affected viewport gestures. Optional debug calibration supplies a measured

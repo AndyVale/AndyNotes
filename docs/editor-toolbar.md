@@ -8,13 +8,13 @@ multi-selection is implemented separately; physical palm calibration remains sep
 ## Compact toolbar — 23 October 2026
 
 The title/rename action and save status share a compact header. Below it, Pen,
-Eraser, Undo, previous/counter/next, and add/settings/delete page controls share
+Eraser, Lasso, Undo, previous/counter/next, and add/settings/delete page controls share
 one row when the window is wide enough. Groups wrap on narrow windows; no
 horizontal toolbar scrolling is needed. Page navigation reads `x/y` with arrow
 icons. The add/delete sheet icons use a green plus and red cross in their centers.
 Deletion confirmation for written pages and the at-least-one-page rule remain.
 
-Pen and Eraser use fixed 48 dp icon buttons with accessible names and selected
+Pen, Eraser, and Lasso use fixed 48 dp icon buttons with accessible names and selected
 backgrounds. Their bounds and neighboring controls stay fixed across eraser modes.
 A normal tap selects the tool and closes any settings menu. Long-pressing selects
 the tool and opens its anchored settings; holding an already open tool keeps it
@@ -127,3 +127,32 @@ tool popup and the first stylus stroke through its dismissal becomes durable.
 Check tablet portrait/landscape, narrow windows, large text, menu placement,
 touch targets, and canvas area visually. Preserve real notes when installing
 test builds. See [testing](testing.md) for verification results and limitations.
+
+## Lasso controls — 24 October 2026
+
+Milestone 1 is implemented for review. The 48 dp lasso icon sits between Eraser
+and Undo, shares tap-to-select/long-press-to-settings behavior, and retains its
+settings in the editor ViewModel. Defaults are Rectangle and Inclusive. The two
+independent option rows offer Rectangle/Freehand and Inclusive/Exclusive.
+
+Selected strokes receive a centered interaction box at least 240 × 160 dp,
+without enlarging the ink. A 48 dp Delete button occupies the lower-left corner;
+there is at least 48 × 48 dp of central grab space on supported canvas sizes.
+Pen and eligible single-finger contacts drag from the box, including its padding.
+The Delete target takes precedence over dragging and removes selected strokes
+immediately as one Undo entry. Accessibility exposes a named native Delete button.
+
+Near edges the geometric box remains centered. The Delete control docks inside
+the canvas; a connected 48 dp grab pad appears if the geometric center moves
+outside its reachable dock position. This allows off-page ink to be moved back.
+All controls are clipped to the canvas and cannot cover the main toolbar.
+
+Pen contact outside clears selection and starts the current tool on that contact.
+Opening tool settings or paper settings keeps the selection. Page navigation
+clears it. Same-page edits and Undo retain surviving selected IDs and update bounds.
+
+Clipboard buttons, contextual selection color, and transform handles are pending
+milestones 2 and 3; they are not displayed as inactive placeholders. Until the
+recolor milestone, Pen color choices continue to affect the pen preference only.
+Phone and landscape tablet controls were visually checked; physical comfort and
+TalkBack exploration remain manual acceptance checks.

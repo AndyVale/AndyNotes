@@ -29,6 +29,15 @@ sealed interface DocumentCommand {
         val replacements: Map<String, List<DocumentElement.InkStroke>>,
     ) : DocumentCommand
 
+    /** Atomic whole-stroke edit. Expected sources prevent delayed input from overwriting Undo. */
+    data class EditStrokes(
+        override val commandId: String,
+        val pageId: String,
+        val expected: Map<String, DocumentElement.InkStroke>,
+        /** Null deletes; a replacement retains its source identity and stacking position. */
+        val replacements: Map<String, DocumentElement.InkStroke?>,
+    ) : DocumentCommand
+
     data class AddPage(
         override val commandId: String,
         val afterPageId: String,
@@ -140,6 +149,34 @@ fun NoteDocument.applyCommand(
         return updatedDocument(updatedAtEpochMillis, updatedPages)
     }
 
+    if (command is DocumentCommand.EditStrokes) {
+        val page = pages.firstOrNull { it.id == command.pageId }
+            ?: return CommandResult.Rejected("The page no longer exists.")
+        val originals = page.layers.flatMap { it.elements }.associateBy { it.id }
+        if (command.expected.isEmpty() || command.expected.keys != command.replacements.keys ||
+            command.expected.any { (id, source) -> id != source.id || originals[id] != source }) {
+            return CommandResult.Rejected("The selected strokes have changed. Select them again.")
+        }
+        if (updatedAtEpochMillis < createdAtEpochMillis) return CommandResult.Rejected("Invalid edit time.")
+        try {
+            command.replacements.forEach { (id, replacement) -> replacement?.let {
+                require(it.id == id && it.captureOrder == command.expected.getValue(id).captureOrder) {
+                    "Edits must retain stroke identity and capture order."
+                }
+                it.requireValid()
+            } }
+        } catch (failure: IllegalArgumentException) {
+            return CommandResult.Rejected(failure.message ?: "Invalid stroke edit.")
+        }
+        if (command.replacements.all { (id, value) -> value == originals[id] })
+            return CommandResult.Rejected("The selected strokes are unchanged.")
+        val layers = page.layers.map { layer -> layer.copy(elements = layer.elements.mapNotNull { element ->
+            if (command.replacements.containsKey(element.id)) command.replacements[element.id] else element
+        }) }
+        return CommandResult.Applied(copy(revision = revision + 1, updatedAtEpochMillis = updatedAtEpochMillis,
+            pages = pages.map { if (it.id == page.id) it.copy(layers = layers) else it }))
+    }
+
     if (command is DocumentCommand.EraseStrokeParts) {
         val page = pages.firstOrNull { it.id == command.pageId }
             ?: return CommandResult.Rejected("The page no longer exists.")
@@ -180,7 +217,8 @@ fun NoteDocument.applyCommand(
         is DocumentCommand.ChangePageBackground,
         is DocumentCommand.ChangePaperSettings,
         is DocumentCommand.RenameDocument,
-        is DocumentCommand.EraseStrokeParts -> error("Handled above.")
+        is DocumentCommand.EraseStrokeParts,
+        is DocumentCommand.EditStrokes -> error("Handled above.")
     }
     val layerId = when (command) {
         is DocumentCommand.AddStroke -> command.layerId
@@ -190,7 +228,8 @@ fun NoteDocument.applyCommand(
         is DocumentCommand.ChangePageBackground,
         is DocumentCommand.ChangePaperSettings,
         is DocumentCommand.RenameDocument,
-        is DocumentCommand.EraseStrokeParts -> error("Handled above.")
+        is DocumentCommand.EraseStrokeParts,
+        is DocumentCommand.EditStrokes -> error("Handled above.")
     }
     val pageIndex = pages.indexOfFirst { it.id == pageId }
     if (pageIndex < 0) return CommandResult.Rejected("The target page no longer exists.")
@@ -201,7 +240,8 @@ fun NoteDocument.applyCommand(
 
     val updatedElements = when (command) {
         is DocumentCommand.RenameDocument,
-        is DocumentCommand.EraseStrokeParts -> error("Handled above.")
+        is DocumentCommand.EraseStrokeParts,
+        is DocumentCommand.EditStrokes -> error("Handled above.")
         is DocumentCommand.AddPage,
         is DocumentCommand.DeletePage,
         is DocumentCommand.ChangePageBackground,

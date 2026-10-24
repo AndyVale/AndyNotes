@@ -19,7 +19,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import com.andyvale.notetaking.core.document.paperSettings
+import com.andyvale.notetaking.core.document.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -72,6 +72,7 @@ internal fun CompactEditorToolbar(
     onSelectPenColor: (Int) -> Unit, onToggleFavoriteColor: (Int) -> Unit,
     onRetryColors: () -> Unit, onPreviousPage: () -> Unit, onNextPage: () -> Unit,
     onAddPage: () -> Unit, onDeletePage: () -> Unit, onPaper: () -> Unit, onUndo: () -> Unit,
+    onLassoSettings: (LassoSettings) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().testTag("editor_toolbar")) {
         Row(Modifier.fillMaxWidth().dismissOnFilteredContact { onOpenTool(null) }, verticalAlignment = Alignment.CenterVertically) {
@@ -120,6 +121,29 @@ internal fun CompactEditorToolbar(
                 val size = if (state.eraserTool == InkTool.REGULAR_ERASER) state.regularEraserSize else state.eraserSize
                 ToolSizeSlider(size.value, stringResource(R.string.editor_eraser_size_value, size.value),
                     "eraser_size_slider") { onSelectEraserSize(EraserSize(it)) }
+            }
+            ToolMenuButton("lasso_tool", stringResource(R.string.editor_lasso_tool), R.drawable.ic_lasso,
+                selected = state.selectedTool == InkTool.LASSO, expanded = openTool == "lasso",
+                onClick = { onSelectTool(InkTool.LASSO); onOpenTool(null) },
+                onLongClick = { onSelectTool(InkTool.LASSO); onOpenTool("lasso") }) {
+                Text(stringResource(R.string.editor_lasso_shape), style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LassoShape.entries.forEach { shape ->
+                        FilterChip(state.lassoSettings.shape == shape,
+                            { onLassoSettings(state.lassoSettings.copy(shape = shape)) },
+                            label = { Text(stringResource(if(shape == LassoShape.RECTANGLE) R.string.editor_lasso_rectangle else R.string.editor_lasso_freehand)) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("lasso_" + shape.name.lowercase()))
+                    }
+                }
+                Text(stringResource(R.string.editor_lasso_inclusion), style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LassoInclusion.entries.forEach { inclusion ->
+                        FilterChip(state.lassoSettings.inclusion == inclusion,
+                            { onLassoSettings(state.lassoSettings.copy(inclusion = inclusion)) },
+                            label = { Text(stringResource(if(inclusion == LassoInclusion.INCLUSIVE) R.string.editor_lasso_inclusive else R.string.editor_lasso_exclusive)) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("lasso_" + inclusion.name.lowercase()))
+                    }
+                }
             }
             ToolbarIcon(R.drawable.ic_undo, R.string.editor_undo_action, "undo", state.canUndo, onUndo)
             val count = state.document?.pages?.size ?: 0

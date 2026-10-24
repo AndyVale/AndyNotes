@@ -263,3 +263,35 @@ Select all beside Cancel. Select all covers direct children, including offscreen
 items, and preserves directory-only scope. The initiating contact retains its
 move gesture; new contacts use selection toggles/ranges. Header reflow must not
 cancel or accidentally convert that initiating contact into a move.
+
+### Lasso selection — 24 October 2026
+
+The approved library milestone was committed as `c00c2c4`
+(`feat(library): select and delete multiple items`), excluding unrelated staged
+AGENTS/security/recognition documents. The user approved three lasso review units:
+
+1. Selection, enlarged box, pen/finger movement, and deletion (implemented for review).
+2. Private process-memory clipboard across notes/pages, cut/paste/duplicate,
+   and selection recoloring without changing pen preferences (pending).
+3. Proportional scale including brush width, continuous rotation, and horizontal/
+   vertical mirroring, with pivots independent of enlarged interaction bounds (pending).
+
+User-selected behavior: Rectangle/Inclusive defaults, Freehand even–odd filling,
+rendered-ink overlap versus strict containment, topmost Inclusive tap hits, no
+Exclusive tap selection, and a centered minimum 240 × 160 dp interaction box.
+Controls/grab targets dock inside the canvas for off-page ink. The implementation
+uses a 6 dp tap allowance and existing platform movement slop. Selection is
+page-scoped, survives menus and same-page Undo for surviving identities, and
+clears on an outside pen contact while forwarding that contact to the current tool.
+
+API verification corrected an assumption in the plan: pinned Ink 1.0.0 exposes
+public outlines and mesh intersections, while raw mesh triangle access is
+library-restricted. Use public outline/segment-mesh geometry with bounds indexes
+instead; keep the existing dependency and storage format. Worker generations
+prevent stale geometry from overwriting page/Undo changes. Move/delete commands
+validate expected sources and publish one revision each.
+
+Milestone 1 requires user review before clipboard work starts. Synthetic tablet
+checks and phone/tablet visuals do not establish physical palm rejection or pen
+comfort. Measured first-use cache warming and final move publication limits are
+recorded in [testing](testing.md#lasso-milestone-1--24-october-2026).

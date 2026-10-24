@@ -59,6 +59,38 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun lassoPreferencesDoNotChangeEraserAndSelectionEditsUndoAndPrune() = runTest(dispatcher.scheduler) {
+        val blank=blankDocument(); val source=stroke()
+        val initial=blank.copy(pages=listOf(blank.pages.single().copy(layers=listOf(blank.pages.single().layers.single().copy(elements=listOf(source))))))
+        val session=FakeDocumentSession(initial)
+        val vm=EditorViewModel("document",FakeRepository(session),SequenceIds(),FakeColorPreferences())
+        runCurrent()
+        vm.selectTool(InkTool.REGULAR_ERASER)
+        vm.selectTool(InkTool.LASSO)
+        val settings=com.andyvale.notetaking.core.document.LassoSettings(com.andyvale.notetaking.core.document.LassoShape.FREEHAND,com.andyvale.notetaking.core.document.LassoInclusion.EXCLUSIVE)
+        vm.setLassoSettings(settings)
+        vm.setStrokeSelection(setOf(source.id))
+        assertEquals(InkTool.REGULAR_ERASER,vm.uiState.value.eraserTool)
+        assertEquals(0L,vm.uiState.value.document?.revision)
+        val moved=source.copy(samples=source.samples.map { it.copy(xPoints=it.xPoints+20) })
+        assertTrue(vm.editSelectedStrokes("page",mapOf(source.id to source),mapOf(source.id to moved)))
+        runCurrent()
+        assertEquals(setOf(source.id),vm.uiState.value.selectedStrokeIds)
+        vm.undo(); runCurrent()
+        assertEquals(source,vm.currentPageForTest().layers.single().elements.single())
+        assertEquals(setOf(source.id),vm.uiState.value.selectedStrokeIds)
+        assertTrue(vm.editSelectedStrokes("page",mapOf(source.id to source),mapOf(source.id to null)))
+        runCurrent()
+        assertTrue(vm.uiState.value.selectedStrokeIds.isEmpty())
+        vm.undo(); runCurrent()
+        assertEquals(source,vm.currentPageForTest().layers.single().elements.single())
+        vm.setStrokeSelection(setOf(source.id))
+        vm.addPage(); runCurrent()
+        assertTrue(vm.uiState.value.selectedStrokeIds.isEmpty())
+        assertEquals(settings,vm.uiState.value.lassoSettings)
+    }
+
+    @Test
     fun futurePaperPresetSurvivesNewViewModelAndUndoRestoresChangesAtomically() = runTest(dispatcher.scheduler) {
         val session = FakeDocumentSession(blankDocument())
         val repository = FakeRepository(session)

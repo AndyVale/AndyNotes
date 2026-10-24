@@ -32,6 +32,24 @@ class FileDocumentStoreTest {
     val temporaryFolder = TemporaryFolder()
 
     @Test
+    fun movedOffPageStrokesReopenWithAllInputMetadataAndDeletionRetainsLayers() = runTest {
+        val root=temporaryFolder.newFolder("selected-strokes")
+        val store=FileDocumentStore(root,StandardTestDispatcher(testScheduler),directorySync={})
+        val original=addStroke(blankDocument(),"source",0)
+        val source=original.pages.single().layers.single().elements.single() as DocumentElement.InkStroke
+        val moved=source.copy(samples=source.samples.map { it.copy(xPoints=it.xPoints-1000,yPoints=it.yPoints+1000,
+            tiltRadians=0.2f,orientationRadians=0.4f,isInterpolated=true) })
+        val edited=(original.applyCommand(DocumentCommand.EditStrokes("move","page",mapOf(source.id to source),mapOf(source.id to moved)),30) as CommandResult.Applied).document
+        store.write(edited)
+        val reopened=FileDocumentStore(root,StandardTestDispatcher(testScheduler),directorySync={}).load(original.id)
+        assertEquals(edited,reopened)
+        val deleted=(edited.applyCommand(DocumentCommand.EditStrokes("delete","page",mapOf(moved.id to moved),mapOf(moved.id to null)),40) as CommandResult.Applied).document
+        store.write(deleted)
+        assertEquals(deleted,store.load(deleted.id))
+        assertEquals(1,store.load(deleted.id)!!.pages.single().layers.size)
+    }
+
+    @Test
     fun versionThreeRetainsPaperPresetAndVersionTwoDefaultsToInheritance() = runTest {
         val root = temporaryFolder.newFolder("paper-preset")
         val store = FileDocumentStore(root, StandardTestDispatcher(testScheduler), directorySync = {})

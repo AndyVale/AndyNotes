@@ -266,3 +266,23 @@ Exercise interruptions and hostile inputs as specified in [testing.md](testing.m
 - [Android private storage](https://developer.android.com/training/data-storage/app-specific)
 - [Storage Access Framework](https://developer.android.com/training/data-storage/shared/documents-files)
 - [Android PDF renderer](https://developer.android.com/reference/android/graphics/pdf/PdfRenderer)
+
+## Whole-stroke selection edits — 24 October 2026
+
+`EditStrokes` atomically replaces or deletes selected ink across ordered layers.
+It carries expected original strokes, rejecting the entire edit if any source
+has changed or disappeared. Replacements retain source identities, capture order,
+and stacking positions. Empty layers remain. A completed move or deletion creates
+one revision and one session Undo entry; selection creates none.
+
+Movement bakes translation into ordinary document-point sample coordinates.
+Brush dimensions, timing, pressure, tilt, orientation, interpolation flags, and
+capture order remain unchanged. Off-page coordinates are retained and reopen
+without clamping. Replacement meshes, selection boxes, IDs selected by the UI,
+and worker indexes are derived/session state and are not serialized. Existing
+schema 3 remains unchanged; no storage migration or new dependency is needed.
+
+File-store tests reopen moved off-page strokes with input metadata intact;
+repository tests cover durable move/delete and separate Undo entries plus stale
+source rejection. Clipboard insertion and baked scale/rotation/mirroring are
+planned in later lasso milestones, not implemented in this revision.

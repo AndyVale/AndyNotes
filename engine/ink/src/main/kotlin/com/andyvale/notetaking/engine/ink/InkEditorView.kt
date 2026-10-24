@@ -86,7 +86,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private fun recycleDeferredInput() { while (deferredInput.isNotEmpty()) deferredInput.removeFirst().recycle() }
     private fun resumeDeferredInput() {
         post {
-            while (deferredInput.isNotEmpty() && eraserGesture?.finished != true && awaitingEraserPage == null) {
+            while (deferredInput.isNotEmpty() && eraserGesture?.finished != true && awaitingEraserPage == null && !selection.isCommitting) {
                 val next = deferredInput.removeFirst()
                 try { dispatchTouchEvent(next) } finally { next.recycle() }
             }
@@ -112,6 +112,24 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private val committedView = CommittedInkView(context)
     private val inProgressView = InProgressStrokesView(context)
     private val hoverPreviewView = HoverPreviewView(context)
+    var lassoSettings = com.andyvale.notetaking.core.document.LassoSettings()
+        set(value) { field=value; selection.settings=value }
+    var onSelectionChanged: (Set<String>) -> Unit = {}
+    /** Completed document-point edit with expected sources; true requires publication via [setPage]. */
+    var onSelectionEdit: (String, Map<String, DocumentElement.InkStroke>, Map<String, DocumentElement.InkStroke?>) -> Boolean = { _,_,_ -> false }
+    var onSelectionError: () -> Unit = {}
+    private val selection = LassoController(context,
+        strokes = { committedView.selectionStrokes },
+        preview = committedView::setSelectionPreview,
+        prepareEdit = committedView::prepareSelectionEdit,
+        submit = { onSelectionEdit(it.pageId,it.expected,it.replacements) },
+        changed = { onSelectionChanged(it) }, ready = { resumeDeferredInput() },
+        failed = { onSelectionError() })
+    fun setSelectedStrokeIds(ids: Set<String>) { selection.restoreSelection(ids) }
+    internal val selectedStrokeIdsForTesting get() = selection.ids
+    internal val selectionBoundsForTesting get() = RectF(selection.overlay.dockBounds)
+    internal val selectionDeleteBoundsForTesting get() = RectF(selection.overlay.deleteBounds)
+    internal val selectionPendingForTesting get() = selection.isCommitting
     private val motionPredictor = MotionEventPredictor.newInstance(this)
     private val documentToView = Matrix()
     private val viewToDocument = Matrix()
@@ -136,6 +154,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private val fingerFilter = FingerContactFilter(
         onEvent = ::handleFingerEvent,
         onCancel = { event, rollback ->
+            selection.cancelFinger()
             menuTapDetector.reset()
             undoDetector.reset()
             cancelFingerNavigation(event)
@@ -238,6 +257,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             hoverPreviewView,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
         )
+        addView(selection.overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         inProgressView.addFinishedStrokesListener(this)
         inProgressView.eagerInit()
     }
@@ -269,6 +289,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         )
         if (!workerDetached) eraserWorker.prepare(page)
         committedView.setPage(page)
+        selection.setPage(page)
         updateTransforms(width, height)
         if (wasWaiting) resumeDeferredInput()
     }
@@ -292,11 +313,12 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         restoreGestureViewport()
         gestureViewport = null
         cancelInteraction(null)
+        selection.cancel()
         clearHoverPreview()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (eraserGesture?.finished == true || awaitingEraserPage != null) {
+        if (eraserGesture?.finished == true || awaitingEraserPage != null || selection.isCommitting) {
             deferredInput.addLast(MotionEvent.obtain(event))
             return true
         }
@@ -309,7 +331,14 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             parent?.requestDisallowInterceptTouchEvent(false)
         }
         val actionToolType = event.getToolType(event.actionIndex)
-        fingerFilter.onTouchEvent(event, penActive = activeMode != null)
+        fingerFilter.onTouchEvent(event, penActive = activeMode != null || selection.penActive)
+        if (activeMode == null && selection.handlePen(event, tool == InkTool.LASSO)) {
+            if (actionToolType == MotionEvent.TOOL_TYPE_STYLUS &&
+                (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN)) {
+                onMenuDismissRequested(); undoDetector.reset(); cancelFingerNavigation(event)
+            }
+            return true
+        }
         if (activeMode == null &&
             (event.actionMasked == MotionEvent.ACTION_DOWN ||
                 event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) &&
@@ -388,6 +417,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         super.onAttachedToWindow()
         if (workerDetached) {
             eraserWorker = EraserWorker()
+            selection.attach()
             inProgressView.addFinishedStrokesListener(this)
             workerDetached = false
             page?.let(eraserWorker::prepare)
@@ -402,10 +432,12 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         cancelFingerNavigation()
         gestureViewport = null
         cancelInteraction(null)
+        selection.cancel()
         clearHoverPreview()
         twoFingerPanTracker.cancel()
         inProgressView.removeFinishedStrokesListener(this)
         eraserWorker.close()
+        selection.detach()
         workerDetached = true
         recycleDeferredInput()
         removeCallbacks(eraserFrame)
@@ -427,7 +459,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         activeDeviceId = event.deviceId
         clearHoverPreview()
         requestUnbufferedDispatch(event)
-        return if (tool != InkTool.PEN || toolType == MotionEvent.TOOL_TYPE_ERASER) {
+        return if (tool == InkTool.STROKE_ERASER || tool == InkTool.REGULAR_ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER) {
             activeRegularEraser = tool == InkTool.REGULAR_ERASER ||
                 (tool == InkTool.PEN && eraserTool == InkTool.REGULAR_ERASER)
             activeEraserRadius = if (activeRegularEraser) regularEraserSize.radiusPoints else eraserSize.radiusPoints
@@ -614,6 +646,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         check(documentToView.invert(viewToDocument)) { "Page transform must be invertible." }
         inProgressView.motionEventToViewTransform = Matrix()
         committedView.setTransform(currentPage, documentToView)
+        selection.setTransform(documentToView)
         refreshHoverPreview()
     }
 
@@ -637,10 +670,14 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
 
     private fun handleFingerEvent(event: MotionEvent, allowUndo: Boolean) {
-        if (allowUndo) menuTapDetector.onTouchEvent(event) else menuTapDetector.reset()
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             gestureViewport = floatArrayOf(viewportScale, viewportPanX, viewportPanY)
         }
+        if (selection.handleFinger(event)) {
+            menuTapDetector.reset(); undoDetector.reset(); cancelFingerNavigation(event)
+            return
+        }
+        if (allowUndo) menuTapDetector.onTouchEvent(event) else menuTapDetector.reset()
         if (!allowUndo) undoDetector.reset()
         if (allowUndo && undoDetector.onTouchEvent(event)) {
             cancelFingerNavigation(event)
@@ -688,12 +725,12 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     )
 
     private fun refreshHoverPreview() {
-        if (!isStylusHoverActive || !mapToDocument(hoverX, hoverY)) {
+        if (!isStylusHoverActive || tool == InkTool.LASSO || !mapToDocument(hoverX, hoverY)) {
             hoverPreviewView.hide()
             return
         }
         val documentScale = baseScale * viewportScale
-        if (hoverToolType == MotionEvent.TOOL_TYPE_ERASER || tool != InkTool.PEN) {
+        if (hoverToolType == MotionEvent.TOOL_TYPE_ERASER || tool == InkTool.STROKE_ERASER || tool == InkTool.REGULAR_ERASER) {
             hoverPreviewView.showEraser(
                 x = hoverX,
                 y = hoverY,
@@ -885,6 +922,23 @@ private class CommittedInkView(context: Context) : View(context) {
     private var renderedStrokes: List<CachedStroke> = emptyList()
     private var chunks: List<RenderChunk> = emptyList()
     val chunkCount: Int get() = chunks.size
+    val selectionStrokes: List<SelectionStroke> get() = selectionSnapshot
+    private var selectionSnapshot: List<SelectionStroke> = emptyList()
+    private var selectionIds: Set<String> = emptySet()
+    private var selectionDx = 0f
+    private var selectionDy = 0f
+    fun prepareSelectionEdit(edit: SelectionEdit) {
+        edit.replacements.forEach { (id, stroke) -> if(stroke != null) {
+            edit.meshes[id]?.let { preparedFragments[stroke.samples] = it to (cache[id]?.group ?: nextGroup++) }
+        } }
+    }
+    fun setSelectionPreview(ids: Set<String>, dx: Float, dy: Float) {
+        if(selectionIds == ids && selectionDx == dx && selectionDy == dy) return
+        val affected = (selectionIds + ids).mapNotNullTo(HashSet()) { cache[it]?.group }
+        selectionIds = ids; selectionDx = dx; selectionDy = dy
+        chunks.forEach { if(it.strokes.first().group in affected) it.dirty = true }
+        invalidate()
+    }
     private var nextGroup = 0
     private var pendingStrokes: List<Stroke> = emptyList()
     private var partialPreview: Map<String, List<Stroke>> = emptyMap()
@@ -923,6 +977,7 @@ private class CommittedInkView(context: Context) : View(context) {
             updatedStrokes += rendered
         }
         renderedStrokes = updatedStrokes
+        selectionSnapshot = updatedStrokes.map { SelectionStroke(it.domain,it.sdk) }
         val updatedChunks = ArrayList<RenderChunk>()
         var first = 0
         while (first < renderedStrokes.size) {
@@ -942,6 +997,7 @@ private class CommittedInkView(context: Context) : View(context) {
         cache.keys.retainAll(liveIds)
         pendingStrokes = emptyList()
         hiddenStrokeIds = emptySet()
+        selectionIds = emptySet(); selectionDx = 0f; selectionDy = 0f
         partialPreview = emptyMap()
         preparedFragments.clear()
         invalidate()
@@ -1002,6 +1058,9 @@ private class CommittedInkView(context: Context) : View(context) {
                     var remainingLayerPixels = viewportArea*2
                     chunks.forEach { chunk ->
                         val bounds = RectF(chunk.documentBounds)
+                        if(chunk.strokes.any { it.domain.id in selectionIds }) {
+                            bounds.union(RectF(chunk.documentBounds).apply { offset(selectionDx,selectionDy) })
+                        }
                         documentToView.mapRect(bounds)
                         bounds.inset(-1f,-1f)
                         if (!bounds.intersect(0f,0f,width.toFloat(),height.toFloat())) {
@@ -1049,7 +1108,9 @@ private class CommittedInkView(context: Context) : View(context) {
             strokes.forEach { rendered ->
                 if (rendered.domain.id !in hiddenStrokeIds) {
                     val pieces = partialPreview[rendered.domain.id]
-                    if (pieces == null) scope.drawStroke(rendered.sdk) else pieces.forEach(scope::drawStroke)
+                    if (rendered.domain.id in selectionIds) {
+                        drawCanvas.withSave { translate(selectionDx,selectionDy); scope.drawStroke(rendered.sdk) }
+                    } else if (pieces == null) scope.drawStroke(rendered.sdk) else pieces.forEach(scope::drawStroke)
                 }
             }
             // Pending wet-to-dry handoff is drawn once, outside the cached committed chunks.

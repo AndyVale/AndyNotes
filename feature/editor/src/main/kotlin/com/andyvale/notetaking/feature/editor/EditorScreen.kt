@@ -58,6 +58,10 @@ fun EditorRoute(
         onSelectPenSize = viewModel::selectPenSize,
         onSelectEraserSize = viewModel::selectEraserSize,
         onStrokeCompleted = viewModel::addStroke,
+        onLassoSettings = viewModel::setLassoSettings,
+        onSelectionChanged = viewModel::setStrokeSelection,
+        onSelectionEdit = viewModel::editSelectedStrokes,
+        onSelectionError = viewModel::selectionError,
         onStrokesErased = viewModel::eraseStrokes,
         onStrokePartsErased = viewModel::eraseStrokeParts,
         onPreviousPage = viewModel::showPreviousPage,
@@ -106,6 +110,10 @@ fun EditorScreen(
     onApplyPaperSettings: (com.andyvale.notetaking.core.document.PaperSettings, com.andyvale.notetaking.core.document.PaperSettingsTarget) -> Unit = { paper, _ -> onChangeBackground(paper.background) },
     onConfirmPaperResize: () -> Unit = {},
     onDismissPaperResize: () -> Unit = {},
+    onLassoSettings: (com.andyvale.notetaking.core.document.LassoSettings) -> Unit = {},
+    onSelectionChanged: (Set<String>) -> Unit = {},
+    onSelectionEdit: (String, Map<String, DocumentElement.InkStroke>, Map<String, DocumentElement.InkStroke?>) -> Boolean = { _,_,_ -> false },
+    onSelectionError: () -> Unit = {},
 ) {
     var showRename by rememberSaveable { mutableStateOf(false) }
     var openTool by rememberSaveable { mutableStateOf<String?>(null) }
@@ -132,6 +140,7 @@ fun EditorScreen(
                 onOpenTool = { openTool = it },
                 onBack = { openTool = null; onBack() },
                 onRename = { openTool = null; showRename = true },
+                onLassoSettings = onLassoSettings,
                 onSelectTool = onSelectTool, onSelectPenSize = onSelectPenSize,
                 onSelectEraserSize = onSelectEraserSize, onSelectPenColor = onSelectPenColor,
                 onToggleFavoriteColor = onToggleFavoriteColor,
@@ -194,7 +203,12 @@ fun EditorScreen(
                             view.onUndo = { if (state.canUndo) onUndo() }
                             view.onStrokeCompleted = onStrokeCompleted
                             view.onStrokesErased = onStrokesErased
+                            view.lassoSettings = state.lassoSettings
+                            view.onSelectionChanged = onSelectionChanged
+                            view.onSelectionEdit = onSelectionEdit
+                            view.onSelectionError = onSelectionError
                             view.setPage(page)
+                            view.setSelectedStrokeIds(state.selectedStrokeIds)
                         },
                     )
                     else -> Box(

@@ -680,3 +680,77 @@ finger lift with Select all/deselection, native hold-and-drag moves, and mixed
 nested-content deletion. The phone API 37 selection header was visually reviewed
 with Select all adjacent to Cancel on the wrapped action row. Physical comfort,
 TalkBack, and actual rotation remain manual acceptance checks.
+
+## Lasso milestone 1 — 24 October 2026
+
+Implemented for review: whole-stroke Rectangle/Freehand selection with Inclusive/
+Exclusive semantics, topmost Inclusive tap hits, enlarged selection/grab bounds,
+pen or eligible-finger movement, and immediate atomic deletion across layers.
+Clipboard/recoloring and scale/rotate/mirror remain the next separate milestones.
+
+Verified checks:
+
+- 140 local tests passed: document 33, contracts 3, storage 37, library 22,
+  editor 21, Ink 24. New tests cover even–odd/concave/boundary geometry,
+  cross-layer atomic edits, stale sources, movement metadata/off-page reopening,
+  separate durable Undo entries, selection pruning, lasso settings, fixed toolbar
+  placement, and narrow layouts with large text.
+- App/Ink/editor lint, debug app assembly, app-test assembly, and native-test
+  assembly passed. Existing lint warnings remain; there were no lint errors.
+- Eight native lasso tests passed on the TCL 9469X Android 16: topmost overlapping
+  strokes, Exclusive tap no-op, multi-layer deletion, minimum box size, pen/finger
+  movement, off-page controls, real pressure-ink overlap outside the sample center,
+  second-finger viewport handoff, late/whole-stream cancellation, canceled palm
+  during a pen lasso, rejected moves, same-contact outside writing, page changes,
+  batched freehand loops, frozen per-contact settings, palm-safe menu dismissal,
+  and refreshing selection bounds after Undo publication. The 16 existing native
+  input/eraser regressions also passed in the combined input run.
+- All 17 main-app window tests passed, including the new synthetic-note lasso
+  workflow: select without revision changes, preserve through tool/paper menus,
+  move, delete via the accessible control, Undo twice, and reopen/reselect saved ink.
+  Reopened canvas coordinates are read after window settling rather than reusing
+  pre-navigation coordinates.
+- The actual landscape tablet selection box and wrapped API 37 phone toolbar/menu
+  were visually reviewed. The phone emulator was stopped afterward. In-place
+  installation retained existing app data; tests only edited synthetic notes.
+
+### Crowded-page measurements
+
+Measured on the TCL 9469X against the release Ink library using
+`-PinkTestBuildType=release :engine:ink:assembleReleaseAndroidTest`, followed by
+in-place installation of `ink-release-androidTest.apk` and the
+`LassoPerformanceTest` instrumentation class. This is a release-library fixture,
+not a benchmark of the full release app or storage I/O. The fixture reuses the
+eraser page's 128 samples per stroke and fixed 40-column placement. The query
+covers document points (15,15)–(85,45), selecting 25 strokes. A separate case uses
+one 16,000-sample stroke extending outside the page. Each fixture records 12
+selections and 12 alternating 24 dp moves; warm selection excludes the first run.
+
+| Fixture | First selection | Warm selection p95 | Live move preview p95 | Final move publication p95 | Input dispatch p95 / max |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,000 strokes, 25 selected | 53.5 ms | 30.8 ms | 32.1 ms | 50.2 ms | 0.82 / 1.23 ms |
+| 5,000 strokes, 25 selected | 211.0 ms | 28.7 ms | 32.5 ms | 74.0 ms | 1.76 / 3.67 ms |
+| One 16,000-sample stroke | 46.0 ms | 33.1 ms | 17.8 ms | 84.1 ms | 0.36 / 2.22 ms |
+
+Feedback ends at the submitted frame callback, not photon presentation. Final move
+publication includes background replacement meshing and native fixture page
+publication; it excludes repository persistence. Live previews reuse meshes.
+The worker asserts it is off the main looper before geometry work. View/Canvas
+operations remain on the UI thread. These small synthetic samples do not prove
+an all-page-selection latency bound or physical input latency. Initial SDK stroke
+loading/render preparation remains the existing path; cold selection can wait for
+page geometry warming (notably the 5,000-stroke first selection above).
+
+To review in Android Studio, run `app`, draw several synthetic strokes, tap Lasso,
+then long-press its icon to switch shape and inclusion. Draw a selection, drag
+from padded grab space with the pen and one finger, cancel a finger move by
+adding a second finger, and check pan/zoom. Delete and Undo. Move a selection off
+paper, retrieve it using the docked grab pad, open/close tool and paper settings,
+and navigate pages. Inclusive taps should choose the topmost stroke; Exclusive
+taps should leave no selection. Test real palm-before-pen, palm-during-pen,
+landscape/portrait rotation, pressure strokes, and small selections physically.
+
+No measured palm profile was installed. Physical palm rejection and pen/finger
+comfort, TalkBack exploration, actual rotation/dark-theme matrices, and a fresh
+Android Studio sync remain manual checks. No clipboard, insertion, recoloring,
+scale, rotation, or mirror completion is claimed for milestone 1.

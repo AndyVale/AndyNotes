@@ -76,4 +76,11 @@
     <string name="editor_page_size_label">Page size</string>
     <string name="editor_expanded">Expanded</string>
     <string name="editor_collapsed">Collapsed</string>
+    <string name="editor_lasso_tool">Lasso</string>
+    <string name="editor_lasso_shape">Selection shape</string>
+    <string name="editor_lasso_rectangle">Rectangle</string>
+    <string name="editor_lasso_freehand">Freehand</string>
+    <string name="editor_lasso_inclusion">Stroke inclusion</string>
+    <string name="editor_lasso_inclusive">Inclusive</string>
+    <string name="editor_lasso_exclusive">Exclusive</string>
 </resources>

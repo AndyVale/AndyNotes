@@ -42,6 +42,33 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultDocumentRepositoryTest {
     @Test
+    fun selectedStrokeMoveAndDeleteAreSeparateDurableUndoEntriesAndStaleSourcesReject() = runTest {
+        val source=addStrokeCommand().stroke
+        val initial=blankDocument().let { it.copy(pages=listOf(it.pages.single().copy(layers=listOf(it.pages.single().layers.single().copy(elements=listOf(source)))))) }
+        val store=FakeDocumentStore(initial)
+        val scope=testApplicationScope()
+        val repository=repository(store,scope)
+        advanceUntilIdle()
+        val session=(repository.openDocument(initial.id) as OpenDocumentOutcome.Opened).session
+        val moved=source.copy(samples=source.samples.map { it.copy(xPoints=it.xPoints+100) })
+        assertTrue(session.submit(DocumentCommand.EditStrokes("move","page",mapOf(source.id to source),mapOf(source.id to moved))) is CommandSubmission.Accepted)
+        advanceUntilIdle()
+        assertEquals(moved,store.document!!.pages.single().layers.single().elements.single())
+        assertTrue(session.submit(DocumentCommand.EditStrokes("stale","page",mapOf(source.id to source),mapOf(source.id to null))) is CommandSubmission.Rejected)
+        assertTrue(session.submit(DocumentCommand.EditStrokes("delete","page",mapOf(moved.id to moved),mapOf(moved.id to null))) is CommandSubmission.Accepted)
+        advanceUntilIdle()
+        assertTrue(store.document!!.pages.single().layers.single().elements.isEmpty())
+        assertTrue(session.undo() is CommandSubmission.Accepted)
+        advanceUntilIdle()
+        assertEquals(moved,store.document!!.pages.single().layers.single().elements.single())
+        assertTrue(session.undo() is CommandSubmission.Accepted)
+        advanceUntilIdle()
+        assertEquals(source,store.document!!.pages.single().layers.single().elements.single())
+        assertFalse(session.state.value.canUndo)
+        scope.cancel()
+    }
+
+    @Test
     fun allPaperSettingsAndFuturePresetAreOneDurableUndoableEdit() = runTest {
         val initial = blankDocument().copy(newPagePreset = PaperSettings(300f, 400f, PageBackground.Ruled()))
         val store = FakeDocumentStore(initial)

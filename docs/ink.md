@@ -295,3 +295,51 @@ ready for normal note-taking.
 - [Ink releases](https://developer.android.com/jetpack/androidx/releases/ink)
 - [Palm rejection](https://developer.android.com/develop/adaptive-apps/cookbook/stylus-palm-rejection)
 - [TCL NXTPAPER 11 Plus](https://www.tcl.com/global/en/tablets/tcl-nxtpaper-11-plus)
+
+## Lasso selection — 24 October 2026
+
+Implemented milestone 1 selects whole supported ink strokes across all ordered
+layers, then moves or deletes them. Rectangle uses opposite corners. Freehand
+keeps observed/historical positions, closes on release, and uses even–odd filling
+for self intersections. New lasso gestures replace selection. Inclusive includes
+rendered ink touching or overlapping the region; Exclusive requires strictly
+interior ink, excluding boundary contact. An Inclusive stationary tap chooses the
+topmost hit with a 6 dp screen-space allowance; Exclusive taps select nothing.
+
+The adapter shares immutable rendered Stroke handles with one ordered background
+selection worker. A page-local balanced bounds hierarchy filters candidates using
+actual rendered bounds. Public Ink 1.0.0 outline positions determine containment;
+public segment/mesh intersections test the lasso boundary, including sparse
+crossings and regions entirely enclosed by thick ink. Native mesh spatial indexes
+are initialized off the input thread. Raw mesh triangles/renderGroupMeshes are
+library-restricted in the pinned version and are deliberately not used. No
+coverage-percentage approximation, dependency upgrade, or experimental API is used.
+
+During movement, cached rendered strokes receive only a preview translation,
+preserving layer/element draw order. Replacement sample lists and meshes are
+prepared on the worker at release, then handed to committed rendering without
+meshing the replacements on the UI thread. View/Canvas calls stay on the UI thread.
+Page publication, Undo, cancellation, focus/size transitions, and detachment
+invalidate stale worker generations. Canceled or rejected moves restore originals;
+accepted moves retain the preview until page publication. Later input waits while
+a completed move/deletion is awaiting publication, preserving edit order.
+
+A single eligible finger can drag selected objects. A second eligible finger
+cancels that provisional drag before viewport navigation; the viewport checkpoint
+exists before this handoff, so a later cancellation restores the viewport without
+document Undo. Stylus contact quarantines existing touches via the shared contact
+filter; cancellation of an excluded palm does not cancel the active pen lasso.
+No new palm classifier or size threshold was introduced. Uncalibrated palm/finger
+ambiguity and contacts withheld by Android remain device limits.
+
+Selection stays local to the current page; it creates no revision. Same-page
+updates prune missing IDs and keep surviving ones, refreshing rendered bounds.
+Tool/menu changes preserve selection. An outside pen DOWN clears it and starts
+the current tool with that same event. Geometry may move outside the physical
+page without clipping stored samples; page/canvas rendering clips remain in force.
+See [toolbar controls](editor-toolbar.md#lasso-controls--24-october-2026) and
+[verification evidence](testing.md#lasso-milestone-1--24-october-2026).
+
+Pending: immutable app-wide private clipboard, cut/paste/duplicate, and contextual
+recoloring in milestone 2; proportional scale, continuous rotation, and mirrors
+in milestone 3. These require separate review approval before implementation.
