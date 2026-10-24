@@ -3,7 +3,7 @@
 Read [AGENTS.md](../AGENTS.md). Use the local Android CLI, adaptive UI,
 edge-to-edge, Compose performance, navigation-event, and testing skills as applicable.
 The compact toolbar and full paper-settings dialog are implemented. Library
-multi-selection is the next agreed feature; physical palm calibration remains separate.
+multi-selection is implemented separately; physical palm calibration remains separate.
 
 ## Compact toolbar — 23 October 2026
 
@@ -111,13 +111,13 @@ Cancel, Back, and tapping the backdrop discard the draft. Tapping blank space
 inside the dialog does not dismiss it. Short windows can scroll the dialog content.
 No title command is issued while typing; only confirmation submits the rename.
 
-## Next agreed feature
+## Library selection
 
-Library multi-selection is scoped to the current folder. Holding then releasing
-selects, while holding and dragging retains moving behavior. In selection mode,
-swiping selects a contiguous grid range and tapping a selected item deselects it.
-Leaving the folder clears selection. This is not implemented yet; see
-[library navigation](library-navigation.md).
+Library multi-selection is now implemented as a separate milestone. Long-pressing
+selects immediately; continuing the initiating hold into a drag still moves.
+Select all selects the current directory beside Cancel. Swiping
+selects a contiguous grid range, tapping selected items deselects them, and leaving
+the folder clears selection. See [library navigation](library-navigation.md).
 
 ## Acceptance
 

@@ -128,6 +128,15 @@ descendant folder and note, and writes durable document tombstones before closin
 sessions and staging private directories for deletion. Interrupted cleanup is
 retried on a later library refresh without making deleted notes visible again.
 
+Bulk selection deletion follows the same tombstone protocol in one index update
+for the entire selected set, rather than invoking separate per-item deletions.
+The repository accepts typed note/folder identities in one parent directory,
+expands folder descendants once, and returns an exact confirmation summary.
+Confirmation revalidates membership and affected identities; changed contents
+require another confirmation. An index-write failure leaves every item visible;
+cleanup failure after acceptance is reported explicitly and cannot resurrect
+removed notes on refresh. This reuses the current index/snapshot schemas.
+
 ## Autosave and recovery
 
 Each document has an ordered writer and monotonically advancing revision identity.

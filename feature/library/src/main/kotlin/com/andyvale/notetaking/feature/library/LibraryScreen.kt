@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,6 +72,14 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
     onRenameFolder: (String, String) -> Unit = { _, _ -> },
     onMoveFolder: (String, String?) -> Unit = { _, _ -> },
+    onSelectItem: (LibraryItemKey) -> Unit = {},
+    onSelectAll: () -> Unit = {},
+    onToggleSelection: (LibraryItemKey) -> Unit = {},
+    onSelectRange: (LibraryItemKey, LibraryItemKey?, Set<LibraryItemKey>) -> Unit = { _, _, _ -> },
+    onClearSelection: () -> Unit = {},
+    onDeleteSelected: () -> Unit = {},
+    onConfirmSelectedDeletion: () -> Unit = {},
+    onDismissSelectedDeletion: () -> Unit = {},
 ) {
     var showCreateFolder by rememberSaveable { mutableStateOf(false) }
     var renameDocumentId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -95,55 +105,78 @@ fun LibraryScreen(
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                if (state.isSelecting) {
+                    FlowRow(Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag("selection_toolbar"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.widthIn(min = 120.dp, max = 220.dp)) {
+                            Text(stringResource(R.string.library_selected_count, state.selectedItems.size),
+                                style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("selection_count"))
+                            Text(stringResource(R.string.library_selection_hint), style = MaterialTheme.typography.labelSmall)
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                currentFolder?.name ?: stringResource(R.string.library_title),
-                                style = MaterialTheme.typography.headlineMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                                    .testTag("library_title").then(
-                                        if (currentFolder != null) Modifier.clickable(enabled = !state.isWorking) {
-                                            renameFolderId = currentFolder.id
-                                        } else Modifier,
-                                    ).padding(vertical = 8.dp),
-                            )
-                            if (currentFolder == null) {
-                                IconButton(onClick = onAbout, modifier = Modifier.testTag("library_info")) {
-                                    Icon(
-                                        painterResource(R.drawable.ic_info),
-                                        contentDescription = stringResource(R.string.library_about_action),
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                }
+                            TextButton(onClick = onSelectAll, enabled = !state.isWorking,
+                                modifier = Modifier.testTag("select_all")) { Text(stringResource(R.string.library_select_all_action)) }
+                            TextButton(onClick = onClearSelection, enabled = !state.isWorking,
+                                modifier = Modifier.testTag("cancel_selection")) { Text(stringResource(R.string.library_cancel_action)) }
+                            IconButton(onClick = onDeleteSelected, enabled = !state.isWorking && state.selectedItems.isNotEmpty(),
+                                modifier = Modifier.testTag("delete_selected")) {
+                                Icon(painterResource(R.drawable.ic_bin), stringResource(R.string.library_delete_selected_action),
+                                    tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(24.dp))
                             }
                         }
-                        Text(
-                            stringResource(R.string.library_private_label),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        LibraryCreateAction(
-                            drawable = R.drawable.ic_folder_empty,
-                            label = stringResource(R.string.library_new_folder_action),
-                            enabled = !state.isWorking,
-                            tag = "new_folder",
-                            onClick = { showCreateFolder = true },
-                        )
-                        LibraryCreateAction(
-                            drawable = R.drawable.ic_note,
-                            label = stringResource(R.string.library_new_note_action),
-                            enabled = !state.isWorking,
-                            tag = "new_note",
-                            onClick = onCreateNote,
-                        )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    currentFolder?.name ?: stringResource(R.string.library_title),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                        .testTag("library_title").then(
+                                            if (currentFolder != null) Modifier.clickable(enabled = !state.isWorking) {
+                                                renameFolderId = currentFolder.id
+                                            } else Modifier,
+                                        ).padding(vertical = 8.dp),
+                                )
+                                if (currentFolder == null) {
+                                    IconButton(onClick = onAbout, modifier = Modifier.testTag("library_info")) {
+                                        Icon(
+                                            painterResource(R.drawable.ic_info),
+                                            contentDescription = stringResource(R.string.library_about_action),
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                stringResource(R.string.library_private_label),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            LibraryCreateAction(
+                                drawable = R.drawable.ic_folder_empty,
+                                label = stringResource(R.string.library_new_folder_action),
+                                enabled = !state.isWorking,
+                                tag = "new_folder",
+                                onClick = { showCreateFolder = true },
+                            )
+                            LibraryCreateAction(
+                                drawable = R.drawable.ic_note,
+                                label = stringResource(R.string.library_new_note_action),
+                                enabled = !state.isWorking,
+                                tag = "new_note",
+                                onClick = onCreateNote,
+                            )
+                        }
                     }
                 }
             }
@@ -188,9 +221,31 @@ fun LibraryScreen(
                     onMoveDocument = onMoveDocument,
                     onMoveFolder = onMoveFolder,
                     onDeleteDocument = onDeleteDocument,
+                    onSelectItem = onSelectItem,
+                    onStartMove = onClearSelection,
+                    onToggleSelection = onToggleSelection,
+                    onSelectRange = onSelectRange,
                 )
             }
         }
+    }
+
+    state.pendingBulkDeletion?.let { deletion ->
+        val items = pluralStringResource(R.plurals.library_selected_item_count, deletion.selection.itemCount, deletion.selection.itemCount)
+        val notes = pluralStringResource(R.plurals.library_note_count, deletion.allDocumentIds.size, deletion.allDocumentIds.size)
+        val folders = pluralStringResource(R.plurals.library_folder_count, deletion.allFolderIds.size, deletion.allFolderIds.size)
+        AlertDialog(
+            onDismissRequest = { if (!state.isWorking) onDismissSelectedDeletion() },
+            title = { Text(stringResource(R.string.library_delete_selected_title)) },
+            text = { Text(stringResource(R.string.library_delete_selected_message, items, notes, folders)) },
+            confirmButton = {
+                Button(onClick = onConfirmSelectedDeletion, enabled = !state.isWorking,
+                    modifier = Modifier.testTag("confirm_delete_selected")) { Text(stringResource(R.string.library_delete_action)) }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissSelectedDeletion, enabled = !state.isWorking) { Text(stringResource(R.string.library_cancel_action)) }
+            },
+        )
     }
 
     if (showCreateFolder) {

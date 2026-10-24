@@ -1,6 +1,6 @@
 # Library icons, renaming, and moves
 
-Implemented UI contract, 23 October 2026. Read [AGENTS.md](../AGENTS.md),
+Implemented UI contract, updated 24 October 2026. Read [AGENTS.md](../AGENTS.md),
 [storage ownership](storage-and-formats.md), and [testing](testing.md).
 The local [adaptive](../.agents/skills/jetpack-compose/adaptive/SKILL.md),
 [navigation](../.agents/skills/navigation/navigation-3/SKILL.md),
@@ -60,9 +60,13 @@ or use the item's accessible Move action to select any valid folder directly.
 The accessible Move action also supports operation without a drag gesture.
 A drop elsewhere or canceled gesture leaves the item in place.
 
-A shared tap/long-press recognizer starts an Android drag, and Compose drop targets
-receive it. Using one recognizer prevents tap handling from consuming the drag's
-initial pointer event. The drag carries only an internal typed
+One recognizer owns tap, immediate long-press selection, and hold/move dragging.
+A recognized long press selects before release. Continuing that initiating contact
+beyond touch slop clears its selection and starts the Android drag; subsequent
+contacts in selection mode select ranges instead. Movement before the timeout
+leaves scrolling available. The initiating recognizer survives selection reflow
+and uses screen coordinates so header movement cannot start a drag. Compose drop targets receive native drags. The shared
+recognizer prevents tap handling from consuming the drag's initial pointer event. The drag carries only an internal typed
 identity payload in local state, with a private MIME marker and no global drag
 flag. External text, files, and URIs are not treated as library moves. Both UI
 policy and the repository validate identities and destinations. Busy-state drops,
@@ -117,11 +121,55 @@ passed independently. Physical pen drag comfort, large-library edge scrolling,
 and the broader accessibility/device matrix remain unverified. Drag targets must
 currently be visible; the accessible Move action can reach other destinations.
 
-## Agreed multi-selection follow-up
+## Selection and bulk deletion — 24 October 2026
 
-Not implemented yet: hold and release an unmoved icon to enter selection, show
-selection circles at the top left, and allow tap toggling and swipe range
-selection for notes and folders in the current directory. Hold and drag remains
-a move when selection mode is inactive. Selection clears when leaving the
-folder. Bulk deletion must present a confirmation including folder contents and
-report failures without silent partial success.
+Hold a stationary icon until the platform long-press timeout to select it immediately,
+without lifting. Releasing that contact keeps it selected. After selection starts, every
+note/folder shows a circle at its upper left; selected items have a check mark and
+highlight. Tapping an icon, title, or circle toggles that item instead of opening,
+renaming, or deleting it. Individual bins and creation controls give way to a
+selected count, Select all beside Cancel, and a single bin action. Select all
+includes every direct note/folder in this directory, even offscreen items, excluding
+`..` and descendants. Individual items can still be deselected afterward. The
+actions wrap below the count when space is narrow. Zero selected items keeps this
+mode open with deletion disabled. Accessible Select and long-click actions can
+enter selection without holding; keyboard Enter/Space activates item actions.
+
+A swipe starting on a selectable tile selects the inclusive visual range from
+its start tile to its current end tile (folders first, then notes). The range is
+added to the selection present at the start of that swipe. Reversing shrinks the
+range and restores earlier selections outside it; a canceled or multi-contact
+swipe restores its starting selection. Gutters do not break the range. Holding a
+selection swipe near the top/bottom edge scrolls the grid and extends the range.
+A swipe starting in blank grid space can still scroll normally.
+
+Selection stays within the current directory. The `..` entry cannot be selected
+and still navigates up, clearing selection. Back first clears selection without
+leaving the directory; a subsequent Back follows ordinary parent navigation.
+Cancel clears selection. Items removed or moved out by a library update are
+pruned. Mode and selection survive ordinary activity recreation through the
+ViewModel but are not persisted across process death. Moving via hold-and-drag
+remains available when selection is inactive; selected groups are not move payloads.
+
+Bulk deletion always asks for confirmation, including empty folders or a single
+selected item. The message counts all notes and folders that will be deleted,
+including nested contents, without double counting. Cancel preserves selection.
+The repository validates direct-child membership and expands all selected folder
+subtrees under its lock. Confirmation identifies the exact affected identities;
+if contents change, it requests fresh confirmation rather than deleting newly
+added contents under the old approval.
+
+A single durable library-index update removes every selected subtree/note and
+records all document tombstones. If that write fails, nothing is removed and the
+selection remains available for retry. Accepted removals close document sessions;
+physical cleanup failures return an explicit warning and keep tombstones for a
+later refresh. A successful deletion clears selection. There is no bulk-delete
+Undo or document/storage schema change. See [storage](storage-and-formats.md).
+
+### Selection verification
+
+On 24 October 2026, all 20 library local tests, all 35 storage tests, the other
+relevant local suites (127 tests total), app lint, debug assembly, and all 16
+app-window tests passed. Phone API 37 and landscape TCL selection layouts were
+visually checked. Physical touch comfort, TalkBack, dark theme, and actual device
+rotation remain acceptance checks; synthetic input does not establish them.

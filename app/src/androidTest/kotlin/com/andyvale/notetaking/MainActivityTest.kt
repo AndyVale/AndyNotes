@@ -160,21 +160,109 @@ class MainActivityTest {
         composeRule.onNodeWithText("Cancel").performClick()
     }
     @Test
+    fun mixedSelectionConfirmsNestedContentsAndDeletionSurvivesReopen() {
+        val suffix = System.nanoTime()
+        val workspace = "Selection workspace $suffix"
+        val deleting = "Selected folder $suffix"
+        val keeping = "Keep folder $suffix"
+        val note = "Selected note $suffix"
+        createLibraryFolder(workspace)
+        composeRule.onNodeWithContentDescription("Open empty folder $workspace").performClick()
+        createLibraryFolder(deleting)
+        composeRule.onNodeWithContentDescription("Open empty folder $deleting").performClick()
+        createLibraryFolder("Nested test folder")
+        composeRule.onNodeWithText("New Note").performClick()
+        composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("ink_surface").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("Back").performClick()
+        composeRule.onNodeWithTag("parent_folder").performClick()
+        createLibraryFolder(keeping)
+        composeRule.onNodeWithText("New Note").performClick()
+        composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("ink_surface").fetchSemanticsNodes().isNotEmpty() }
+        renameOpenNote(note)
+        composeRule.onNodeWithText("Back").performClick()
+        composeRule.onNodeWithContentDescription("Open folder $deleting with contents").performTouchInput { longClick() }
+        composeRule.onNodeWithText("1 selected").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Open note $note").performTouchInput { click() }
+        composeRule.onNodeWithText("2 selected").assertIsDisplayed()
+        composeRule.onNodeWithTag("delete_selected").performClick()
+        composeRule.onNodeWithText("Delete 2 selected items, including 2 notes and 2 folders? Folder contents are included. This cannot be undone.").assertIsDisplayed()
+        pressBack()
+        composeRule.onNodeWithText("2 selected").assertIsDisplayed()
+        composeRule.onNodeWithTag("delete_selected").performClick()
+        composeRule.onNodeWithTag("confirm_delete_selected").performClick()
+        composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("selection_toolbar").fetchSemanticsNodes().isEmpty() }
+        composeRule.onNodeWithContentDescription("Open empty folder $keeping").assertIsDisplayed()
+        composeRule.onNodeWithText(deleting).assertDoesNotExist()
+        composeRule.onNodeWithText(note).assertDoesNotExist()
+        composeRule.onNodeWithTag("parent_folder").performClick()
+        composeRule.activityRule.scenario.recreate()
+        composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("library_grid").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("library_grid").performScrollToNode(hasContentDescription("Open folder $workspace with contents"))
+        composeRule.onNodeWithContentDescription("Open folder $workspace with contents").performClick()
+        composeRule.onNodeWithContentDescription("Open empty folder $keeping").assertIsDisplayed()
+        composeRule.onNodeWithText(deleting).assertDoesNotExist()
+        composeRule.onNodeWithText(note).assertDoesNotExist()
+    }
+
+    @Test
+    fun selectionSwipeShrinksRangeAndBackOrParentClearsCurrentFolderSelection() {
+        val suffix = System.nanoTime()
+        val workspace = "Range workspace $suffix"
+        createLibraryFolder(workspace)
+        composeRule.onNodeWithContentDescription("Open empty folder $workspace").performClick()
+        val names = (0..4).map { "Range $it" }
+        names.forEach(::createLibraryFolder)
+        composeRule.onNodeWithContentDescription("Open empty folder ${names[0]}").performTouchInput { down(center) }
+        composeRule.mainClock.advanceTimeBy(700)
+        composeRule.onNodeWithText("1 selected").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Open empty folder ${names[0]}").performTouchInput { up() }
+        val grid = composeRule.onNodeWithTag("library_grid").fetchSemanticsNode().boundsInRoot
+        val start = composeRule.onNodeWithContentDescription("Open empty folder ${names[2]}").fetchSemanticsNode().boundsInRoot.center - grid.topLeft
+        val end = composeRule.onNodeWithContentDescription("Open empty folder ${names[4]}").fetchSemanticsNode().boundsInRoot.center - grid.topLeft
+        composeRule.onNodeWithTag("library_grid").performTouchInput { down(start); moveTo(end, 150) }
+        composeRule.onNodeWithText("4 selected").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_grid").performTouchInput { moveTo(start, 150); up() }
+        composeRule.onNodeWithText("2 selected").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Open empty folder ${names[0]}").performTouchInput { click() }
+        composeRule.onNodeWithText("1 selected").assertIsDisplayed()
+        composeRule.onNodeWithTag("select_all").performClick()
+        composeRule.onNodeWithText("5 selected").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Open empty folder ${names[0]}").performTouchInput { click() }
+        composeRule.onNodeWithText("4 selected").assertIsDisplayed()
+        pressBack()
+        composeRule.onNodeWithTag("selection_toolbar").assertDoesNotExist()
+        composeRule.onNodeWithText(workspace).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Open empty folder ${names[2]}").performTouchInput { longClick() }
+        composeRule.onNodeWithTag("parent_folder").performClick()
+        composeRule.onNodeWithTag("selection_toolbar").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Open folder $workspace with contents").performClick()
+        composeRule.onNodeWithTag("selection_toolbar").assertDoesNotExist()
+    }
+
+    private fun createLibraryFolder(name: String) {
+        composeRule.onNodeWithText("New Folder").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextInput(name)
+        composeRule.onNodeWithTag("confirm_create_folder").performClick()
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithTag("new_folder").fetchSemanticsNodes().any {
+                !it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled)
+            }
+        }
+        composeRule.onNodeWithTag("library_grid").performScrollToNode(androidx.compose.ui.test.hasText(name))
+        composeRule.onNodeWithText(name).assertIsDisplayed()
+    }
+
+    @Test
     fun nativeLongPressDrags_moveNoteAndFolderIntoFolderAndBackThroughParent() {
         val suffix = System.nanoTime()
         val destination = "Drag target $suffix"
         val source = "Drag source $suffix"
         val note = "Drag note $suffix"
-        fun createFolder(name: String) {
-            composeRule.onNodeWithText("New Folder").performClick()
-            composeRule.onNode(hasSetTextAction()).performTextInput(name)
-            composeRule.onNodeWithText("Create").performClick()
-            composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty()
-            }
-        }
-        createFolder(destination)
-        createFolder(source)
+        val workspace = "Drag workspace $suffix"
+        createLibraryFolder(workspace)
+        composeRule.onNodeWithContentDescription("Open empty folder $workspace").performClick()
+        createLibraryFolder(destination)
+        createLibraryFolder(source)
         composeRule.onNodeWithText("New Note").performClick()
         composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("editor_title").fetchSemanticsNodes().isNotEmpty() }
         renameOpenNote(note)
@@ -493,6 +581,7 @@ class MainActivityTest {
         // Cut again, then verify that the accepted fragment command survives reopening.
         gesture(false); saved(7)
         composeRule.onNodeWithText("Back").performClick()
+        composeRule.onNodeWithTag("library_grid").performScrollToNode(hasContentDescription("Open note $name"))
         composeRule.onNodeWithContentDescription("Open note $name").performClick()
         saved(7)
         composeRule.onNodeWithText("1/1").assertIsDisplayed()
@@ -556,7 +645,12 @@ class MainActivityTest {
         send(MotionEvent.ACTION_DOWN, from.x, from.y)
         // Long-press recognition runs on Compose's test clock, not shell wall time.
         composeRule.mainClock.advanceTimeBy(1_000)
+        val delta = to - from
+        val step = delta / delta.getDistance() * 40f
+        send(MotionEvent.ACTION_MOVE, from.x + step.x, from.y + step.y)
+        SystemClock.sleep(100)
         send(MotionEvent.ACTION_MOVE, to.x, to.y)
+        SystemClock.sleep(100)
         send(MotionEvent.ACTION_UP, to.x, to.y)
         composeRule.waitForIdle()
     }

@@ -6,12 +6,13 @@ import androidx.compose.foundation.background
 import android.graphics.Canvas
 import android.graphics.Point
 import android.view.View
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,7 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.andyvale.notetaking.core.document.canMoveFolder
 
 /** Only a same-process drag can supply this payload; external text/URIs are never interpreted. */
-internal data class LibraryDragItem(val id: String, val isFolder: Boolean)
+internal typealias LibraryDragItem = LibraryItemKey
 private const val LIBRARY_DRAG_MIME = "application/vnd.notetaking.library-item"
 
 internal fun LibraryUiState.canDrop(item: LibraryDragItem, destination: String?): Boolean {
@@ -59,6 +60,10 @@ internal fun LibraryIconGrid(
     onMoveDocument: (String, String?) -> Unit,
     onChooseFolderDestination: (String) -> Unit,
     onChooseNoteDestination: (String) -> Unit,
+    onSelectItem: (LibraryItemKey) -> Unit,
+    onStartMove: () -> Unit,
+    onToggleSelection: (LibraryItemKey) -> Unit,
+    onSelectRange: (LibraryItemKey, LibraryItemKey?, Set<LibraryItemKey>) -> Unit,
 ) {
     val current = state.folders.firstOrNull { it.id == state.currentFolderId }
     val folders = state.folders.filter { it.parentId == state.currentFolderId }
@@ -66,12 +71,14 @@ internal fun LibraryIconGrid(
     fun move(item: LibraryDragItem, destination: String?) {
         if (item.isFolder) onMoveFolder(item.id, destination) else onMoveDocument(item.id, destination)
     }
+    val gridState = rememberLazyGridState()
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Adaptive(128.dp),
         contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.testTag("library_grid"),
+        modifier = Modifier.testTag("library_grid").libraryRangeGesture(state, gridState, onToggleSelection, onSelectRange),
     ) {
         if (current != null) {
             item(key = "parent", contentType = "parent") {
@@ -96,6 +103,8 @@ internal fun LibraryIconGrid(
                 deleteDescription = stringResource(R.string.library_delete_named_folder, folder.name),
                 onChooseDestination = { onChooseFolderDestination(folder.id) },
                 dragItem = LibraryDragItem(folder.id, true), state = state,
+                onSelect = { onSelectItem(LibraryItemKey(folder.id, true)) }, onStartMove = onStartMove,
+                onToggle = { onToggleSelection(LibraryItemKey(folder.id, true)) },
                 dropEnabled = true, destination = folder.id, onDrop = { move(it, folder.id) },
             )
         }
@@ -110,6 +119,8 @@ internal fun LibraryIconGrid(
                 deleteDescription = stringResource(R.string.library_delete_named_note, document.summary.title),
                 onChooseDestination = { onChooseNoteDestination(document.summary.id) },
                 dragItem = LibraryDragItem(document.summary.id, false), state = state,
+                onSelect = { onSelectItem(LibraryItemKey(document.summary.id, false)) }, onStartMove = onStartMove,
+                onToggle = { onToggleSelection(LibraryItemKey(document.summary.id, false)) },
             )
         }
     }
@@ -123,6 +134,7 @@ private fun LibraryIconTile(
     deleteDescription: String = "", onChooseDestination: (() -> Unit)? = null,
     dragItem: LibraryDragItem? = null, dropEnabled: Boolean = false,
     destination: String? = null, onDrop: (LibraryDragItem) -> Unit = {},
+    onSelect: () -> Unit = {}, onToggle: () -> Unit = {}, onStartMove: () -> Unit = {},
 ) {
     var hovered by remember { mutableStateOf(false) }
     val latestState by rememberUpdatedState(state)
@@ -149,24 +161,30 @@ private fun LibraryIconTile(
     ) else Modifier
     val moveLabel = stringResource(R.string.library_move_action)
     val renameLabel = stringResource(R.string.library_rename_action)
+    val selectLabel = stringResource(R.string.library_select_action)
+    val selecting = state.isSelecting && dragItem != null
+    val selected = dragItem in state.selectedItems
     val actions = buildList {
-        if (onChooseDestination != null) add(CustomAccessibilityAction(moveLabel) { onChooseDestination(); true })
-        if (onRename != null) add(CustomAccessibilityAction(renameLabel) { onRename(); true })
+        if (dragItem != null && !state.isSelecting) add(CustomAccessibilityAction(selectLabel) { if (!state.isWorking) { onSelect(); true } else false })
+        if (!state.isSelecting && onChooseDestination != null) add(CustomAccessibilityAction(moveLabel) { onChooseDestination(); true })
+        if (!state.isSelecting && onRename != null) add(CustomAccessibilityAction(renameLabel) { onRename(); true })
     }
     Column(
         modifier = Modifier.fillMaxWidth().testTag("tile_$tag").then(dropModifier)
-            .background(if (hovered) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent, RoundedCornerShape(12.dp))
+            .background(when { hovered -> MaterialTheme.colorScheme.secondaryContainer
+                selected -> MaterialTheme.colorScheme.primaryContainer
+                else -> Color.Transparent }, RoundedCornerShape(12.dp))
             .semantics { customActions = actions },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(width = 120.dp, height = 104.dp)) {
             val view = LocalView.current
-            // One recognizer owns tap and long-press. Separate clickable and drag-source
-            // recognizers consume each other's down event on the installed Compose version.
-            val source = Modifier.combinedClickable(
-                enabled = !state.isWorking,
-                onClick = onOpen,
-                onLongClick = if (dragItem == null) null else ({
+            val source = Modifier.libraryItemGesture(
+                enabled = !state.isWorking, identity = dragItem, selecting = selecting, selected = selected,
+                onClick = if (selecting) onToggle else onOpen, onSelect = onSelect,
+                selectLabel = selectLabel,
+                onDrag = {
+                    onStartMove()
                     val image = requireNotNull(view.context.getDrawable(drawable))
                     val size = (104 * view.resources.displayMetrics.density).toInt()
                     val shadow = object : View.DragShadowBuilder() {
@@ -183,7 +201,7 @@ private fun LibraryIconTile(
                         ClipData(ClipDescription("Library item", arrayOf(LIBRARY_DRAG_MIME)), ClipData.Item("")),
                         shadow, dragItem, 0,
                     )
-                }),
+                },
             )
             Icon(
                 painter = painterResource(drawable), contentDescription = openDescription,
@@ -191,7 +209,15 @@ private fun LibraryIconTile(
                 modifier = Modifier.size(104.dp).align(Alignment.Center).then(source)
                     .semantics { customActions = actions }.testTag(tag),
             )
-            if (onDelete != null) IconButton(
+            if (selecting) IconButton(
+                onClick = onToggle, enabled = !state.isWorking,
+                modifier = Modifier.align(Alignment.TopStart).testTag("select_$tag").semantics { this.selected = selected },
+            ) {
+                Icon(painterResource(if (selected) R.drawable.ic_selection_checked else R.drawable.ic_selection_circle),
+                    contentDescription = stringResource(if (selected) R.string.library_deselect_named_item else R.string.library_select_named_item, title),
+                    tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+            }
+            if (onDelete != null && !state.isSelecting) IconButton(
                 onClick = onDelete, enabled = !state.isWorking,
                 modifier = Modifier.align(Alignment.BottomEnd).testTag("delete_$tag"),
             ) {
@@ -200,7 +226,7 @@ private fun LibraryIconTile(
             }
         }
         TextButton(
-            onClick = onRename ?: onOpen, enabled = !state.isWorking,
+            onClick = if (selecting) onToggle else onRename ?: onOpen, enabled = !state.isWorking,
             modifier = Modifier.widthIn(max = 136.dp).heightIn(min = 48.dp).testTag("title_$tag"),
             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
         ) {

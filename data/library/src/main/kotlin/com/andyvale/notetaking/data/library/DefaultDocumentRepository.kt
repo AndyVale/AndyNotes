@@ -2,6 +2,9 @@ package com.andyvale.notetaking.data.library
 
 import com.andyvale.notetaking.core.contracts.CommandSubmission
 import com.andyvale.notetaking.core.contracts.CreateDocumentOutcome
+import com.andyvale.notetaking.core.contracts.LibrarySelection
+import com.andyvale.notetaking.core.contracts.LibraryDeletionSummary
+import com.andyvale.notetaking.core.contracts.DeleteLibraryItemsOutcome
 import com.andyvale.notetaking.core.contracts.DeleteDocumentOutcome
 import com.andyvale.notetaking.core.contracts.DeleteFolderOutcome
 import com.andyvale.notetaking.core.contracts.DocumentRepository
@@ -293,6 +296,62 @@ internal class DefaultDocumentRepository @Inject constructor(
         }
     }
 
+    override suspend fun deleteItems(
+        selection: LibrarySelection,
+        confirmedSummary: LibraryDeletionSummary?,
+    ): DeleteLibraryItemsOutcome = repositoryMutex.withLock {
+        val validParent = selection.parentFolderId == null || index.folders.any { it.id == selection.parentFolderId }
+        val directFolders = index.folders.filter { it.parentId == selection.parentFolderId }.mapTo(mutableSetOf()) { it.id }
+        val directDocuments = index.placements.filter { it.folderId == selection.parentFolderId }
+            .mapTo(mutableSetOf()) { it.documentId }
+        if (!validParent || selection.itemCount == 0 || !directFolders.containsAll(selection.folderIds) ||
+            !directDocuments.containsAll(selection.documentIds) || !summaries.keys.containsAll(selection.documentIds)) {
+            return@withLock DeleteLibraryItemsOutcome.Failed("The selection changed. Select items in the current folder again.")
+        }
+        val children = index.folders.groupBy { it.parentId }
+        val folderIds = selection.folderIds.toMutableSet()
+        val pendingFolders = ArrayDeque(selection.folderIds)
+        while (pendingFolders.isNotEmpty()) {
+            for (child in children[pendingFolders.removeFirst()].orEmpty()) {
+                if (folderIds.add(child.id)) pendingFolders.addLast(child.id)
+            }
+        }
+        val documentIds = index.placements.filter { it.folderId in folderIds }
+            .mapTo(selection.documentIds.toMutableSet()) { it.documentId }
+        val summary = LibraryDeletionSummary(selection, folderIds, documentIds)
+        if (summary != confirmedSummary) return@withLock DeleteLibraryItemsOutcome.ConfirmationRequired(summary)
+        try {
+            persistIndex { current -> current.copy(
+                folders = current.folders.filterNot { it.id in folderIds },
+                placements = current.placements.filterNot { it.documentId in documentIds },
+                deletedDocumentIds = current.deletedDocumentIds + documentIds,
+            ) }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            return@withLock DeleteLibraryItemsOutcome.Failed("Nothing was deleted because the library change could not be saved.")
+        }
+        documentIds.mapNotNull { sessions.remove(it) }.forEach { it.closeForDeletion() }
+        documentIds.forEach(summaries::remove)
+        publishLibrary()
+        val failedCleanup = mutableSetOf<String>()
+        for (id in documentIds) {
+            try { store.delete(id) }
+            catch (cancellation: CancellationException) { throw cancellation }
+            catch (_: Exception) { failedCleanup += id }
+        }
+        val cleaned = documentIds - failedCleanup
+        if (cleaned.isNotEmpty()) {
+            try { persistIndex { it.copy(deletedDocumentIds = it.deletedDocumentIds - cleaned) } }
+            catch (cancellation: CancellationException) { throw cancellation }
+            catch (_: Exception) { /* Durable tombstones are retried by refresh. */ }
+        }
+        val warning = if (failedCleanup.isEmpty()) null else
+            "The selected items are deleted, but some private storage cleanup will be retried later."
+        publishLibrary(errorMessage = warning)
+        DeleteLibraryItemsOutcome.Deleted(warning)
+    }
+
     override suspend fun deleteDocument(
         documentId: String,
     ): DeleteDocumentOutcome = repositoryMutex.withLock {
@@ -434,7 +493,11 @@ internal class DefaultDocumentRepository @Inject constructor(
             onDurable = { durableDocument ->
                 applicationScope.launch {
                     repositoryMutex.withLock {
-                        if (durableDocument.id !in index.deletedDocumentIds) {
+                        // A durable callback can be queued behind deletion after its save job
+                        // has finished. Cleanup may already have cleared the tombstone; only
+                        // notes that still have a placement can republish library metadata.
+                        if (durableDocument.id !in index.deletedDocumentIds &&
+                            index.placements.any { it.documentId == durableDocument.id }) {
                             summaries[durableDocument.id] = durableDocument.toSummary()
                             publishLibrary()
                         }

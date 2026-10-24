@@ -46,6 +46,28 @@ sealed interface DeleteDocumentOutcome {
     data class Failed(val message: String) : DeleteDocumentOutcome
 }
 
+/** Direct children selected in one directory. Folder and document identities are distinct. */
+data class LibrarySelection(
+    val parentFolderId: String?,
+    val folderIds: Set<String> = emptySet(),
+    val documentIds: Set<String> = emptySet(),
+) {
+    val itemCount: Int get() = folderIds.size + documentIds.size
+}
+
+/** Exact deletion closure, used to re-confirm if folder contents change before confirmation. */
+data class LibraryDeletionSummary(
+    val selection: LibrarySelection,
+    val allFolderIds: Set<String>,
+    val allDocumentIds: Set<String>,
+)
+
+sealed interface DeleteLibraryItemsOutcome {
+    data class ConfirmationRequired(val summary: LibraryDeletionSummary) : DeleteLibraryItemsOutcome
+    data class Deleted(val cleanupWarning: String? = null) : DeleteLibraryItemsOutcome
+    data class Failed(val message: String) : DeleteLibraryItemsOutcome
+}
+
 enum class SaveStatus {
     SAVED,
     SAVING,
@@ -99,6 +121,16 @@ interface DocumentRepository {
     suspend fun renameDocument(documentId: String, title: String): LibraryMutationOutcome
 
     suspend fun moveDocument(documentId: String, targetFolderId: String?): LibraryMutationOutcome
+
+    /**
+     * Always confirms first. Revalidates direct-child membership and the entire deletion
+     * closure under the repository lock. Publishes all removals in one durable index update;
+     * physical cleanup failures retain tombstones and return an explicit warning.
+     */
+    suspend fun deleteItems(
+        selection: LibrarySelection,
+        confirmedSummary: LibraryDeletionSummary? = null,
+    ): DeleteLibraryItemsOutcome
 
     suspend fun deleteDocument(documentId: String): DeleteDocumentOutcome
 

@@ -614,3 +614,69 @@ Physical palm/pen comfort, fresh Android Studio sync, actual device rotation, an
 a fresh phone-emulator visual pass remain unverified for this revision. The final
 installed landscape editor was visually checked on a blank test canvas. Preserve
 the [physical calibration acceptance gate](#palm-rejection-and-calibration).
+
+## Library selection and deletion — 24 October 2026
+
+The local suite covers long-press selection before release, cancellation before
+recognition, movement before
+long-press timeout, tap deselection through icons/titles/circles, inclusive ranges
+in both directions, preserving earlier selections, canceled-swipe rollback,
+edge scrolling in a 400 × 500 dp window, and zero-selection deletion being disabled.
+ViewModel tests cover folder-only scope, missing-item pruning, leaving/canceling,
+confirmation cancellation, failure retention, and successful selection clearing.
+
+Repository tests cover mixed roots with nested contents, unrelated survivors,
+exact confirmation closure, changed-contents reconfirmation, wrong-directory and
+missing identities, all-or-nothing index-write failure, cleanup warnings and
+retry, reopening, closed sessions, and delayed save-notification races. The
+save-notification regression was verified to fail without the placement guard;
+with the guard, deleted notes cannot reappear after tombstones are cleaned up.
+
+App-window scenarios use unique synthetic workspace folders. They verify hold
+then release, tap toggling, shrinking swipe ranges, Back clearing without leaving,
+parent navigation clearing selection, nested deletion counts, cancel/reconfirm,
+and durable deletion after activity recreation/reopening. Native drag checks now
+move slightly beyond touch slop after the hold before traveling to the destination,
+matching the new move-versus-select distinction. Tests scroll to their own items
+instead of assuming every item fits in the current viewport. No user's notes are
+deleted to make fixtures fit.
+
+To review in Android Studio, run `app`, open a folder containing test notes and
+folders, and hold an icon until selection appears before lifting. Tap others, deselect one, sweep forward and
+back across rows, then drag a selection swipe near an edge to reach more items.
+Cancel or Back should clear selection. Hold-and-drag outside selection still
+moves an item into folders or onto `..`. Delete a synthetic selection only after
+checking the contents count; cancel first to verify the selection is retained.
+
+Physical finger/pen comfort, TalkBack exploration, an actual device rotation
+matrix, dark-theme review, and a fresh Android Studio sync remain manual checks.
+Bulk deletion has no Undo; use synthetic data for destructive acceptance checks.
+
+Verification: 127 local tests passed (document 26, contracts 3, storage 35,
+library 20, editor 19, Ink 24), along with app lint, debug assembly, and app-test
+assembly. All 16 app-window tests passed on the TCL 9469X Android 16 using the
+final production build and crowded-library-safe fixtures. Selection controls were
+visually reviewed on that landscape tablet and the API 37 phone emulator. The
+phone emulator was stopped after review; the updated app remains on the tablet.
+
+### Selection review revision
+
+A recognized long press now selects while the initiating finger is still down;
+release does not toggle it again. That recognizer survives the selection-state
+change, and screen-space movement prevents header reflow from starting a drag.
+Continuing the initiating hold beyond touch slop still starts a single-item move;
+new contacts in selection mode toggle or select ranges as before.
+
+Select all appears beside Cancel and selects every direct item in the current
+directory, including offscreen notes/folders, excluding `..` and descendants.
+Items remain individually deselectable afterward. The toolbar wraps its action
+group below the count on narrow screens. Local tests use an actual 400 dp
+Robolectric viewport rather than drawing a wider layout outside the default
+320 dp test window.
+
+This review revision passed 129 local tests (including 22 library tests), app lint,
+debug assembly, and three focused tablet app-window regressions: selection before
+finger lift with Select all/deselection, native hold-and-drag moves, and mixed
+nested-content deletion. The phone API 37 selection header was visually reviewed
+with Select all adjacent to Cancel on the wrapped action row. Physical comfort,
+TalkBack, and actual rotation remain manual acceptance checks.

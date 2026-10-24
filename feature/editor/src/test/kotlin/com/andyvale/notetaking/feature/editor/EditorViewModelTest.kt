@@ -325,6 +325,12 @@ private class FakeRepository(private val session: DocumentSession) : DocumentRep
         LibraryMutationOutcome.Failed("not needed")
     override suspend fun moveDocument(documentId: String, targetFolderId: String?) =
         LibraryMutationOutcome.Failed("not needed")
+    override suspend fun deleteItems(
+        selection: com.andyvale.notetaking.core.contracts.LibrarySelection,
+        confirmedSummary: com.andyvale.notetaking.core.contracts.LibraryDeletionSummary?,
+    ): com.andyvale.notetaking.core.contracts.DeleteLibraryItemsOutcome =
+        com.andyvale.notetaking.core.contracts.DeleteLibraryItemsOutcome.Failed("not needed")
+
     override suspend fun deleteDocument(documentId: String) =
         DeleteDocumentOutcome.Failed("not needed")
     override suspend fun deleteFolder(folderId: String, confirmNonEmpty: Boolean) =

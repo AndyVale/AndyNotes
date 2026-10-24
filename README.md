@@ -27,6 +27,11 @@ requirements. Design baseline: 20 October 2026; latest eraser verification:
   icons to drag notes or folder subtrees into folders or onto the `..` parent entry.
   Compact creation icons with green plus badges sit at the upper right; a root-only
   information icon beside Notes opens About.
+  A long press selects notes/folders immediately, before release; tap toggles and swipe selects
+  an inclusive grid range, with edge scrolling. Hold and drag still moves items.
+  Select all includes every item in the current folder, including those offscreen.
+  Selection is limited to that folder. One confirmation counts nested
+  contents, and deletion publishes all removals in one durable library update.
 - Durable note-title changes plus nested folder creation, navigation, note moves,
   and recursive folder deletion. Deleting a non-empty folder requires a clear
   confirmation showing how many notes and subfolders will be removed.

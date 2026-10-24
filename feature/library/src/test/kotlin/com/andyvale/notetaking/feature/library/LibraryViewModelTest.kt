@@ -1,5 +1,8 @@
 package com.andyvale.notetaking.feature.library
 
+import com.andyvale.notetaking.core.contracts.LibrarySelection
+import com.andyvale.notetaking.core.contracts.LibraryDeletionSummary
+import com.andyvale.notetaking.core.contracts.DeleteLibraryItemsOutcome
 import com.andyvale.notetaking.core.contracts.CreateDocumentOutcome
 import com.andyvale.notetaking.core.contracts.DeleteDocumentOutcome
 import com.andyvale.notetaking.core.contracts.DeleteFolderOutcome
@@ -22,6 +25,8 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 
@@ -106,6 +111,93 @@ class LibraryViewModelTest {
             assertEquals("document", repository.deletedDocumentId)
             assertNull(viewModel.uiState.value.pendingNoteDeletion)
         }
+    @Test fun selectionTogglesRangesAndClearsOnNavigationAndPrunesMissingItems() = runTest(dispatcher.scheduler) {
+        val a = LibraryItemKey("a", true)
+        val b = LibraryItemKey("b", true)
+        val n = LibraryItemKey("n", false)
+        val library = LibraryState(false, folders = listOf(LibraryFolder("a", "A", null, 0), LibraryFolder("b", "B", null, 0)),
+            documents = listOf(LibraryDocument(DocumentSummary("n", "Note", 0, 0), null)))
+        val repo = FakeRepository(library)
+        val vm = LibraryViewModel(repo)
+        runCurrent()
+        vm.selectItem(a)
+        vm.selectItem(LibraryItemKey("missing", true))
+        assertEquals(setOf(a), vm.uiState.value.selectedItems)
+        vm.selectRange(b, n, setOf(a))
+        assertEquals(setOf(a, b, n), vm.uiState.value.selectedItems)
+        vm.selectRange(b, b, setOf(a))
+        assertEquals(setOf(a, b), vm.uiState.value.selectedItems)
+        vm.selectRange(b, null, setOf(a)) // A canceled swipe restores its baseline.
+        assertEquals(setOf(a), vm.uiState.value.selectedItems)
+        vm.toggleSelection(a)
+        assertTrue(vm.uiState.value.isSelecting)
+        assertTrue(vm.uiState.value.selectedItems.isEmpty())
+        vm.openFolder("a")
+        assertFalse(vm.uiState.value.isSelecting)
+        vm.selectItem(n) // Not a direct child of A.
+        assertTrue(vm.uiState.value.selectedItems.isEmpty())
+        vm.navigateUp()
+        vm.selectItem(n)
+        repo.libraryState.value = library.copy(documents = emptyList())
+        runCurrent()
+        assertTrue(vm.uiState.value.selectedItems.isEmpty())
+        vm.selectItem(a)
+        vm.clearSelection()
+        assertFalse(vm.uiState.value.isSelecting)
+    }
+
+    @Test fun selectAllUsesCurrentDirectoryIncludingOffscreenItemsAndExcludesDescendants() = runTest(dispatcher.scheduler) {
+        val docs = (0..49).map { LibraryDocument(DocumentSummary("note-$it", "Note $it", 0, 0), "a") }
+        val repo = FakeRepository(LibraryState(false, folders = listOf(
+            LibraryFolder("a", "A", null, 0), LibraryFolder("child", "Child", "a", 0),
+            LibraryFolder("nested", "Nested", "child", 0)), documents = docs +
+            LibraryDocument(DocumentSummary("deep", "Deep", 0, 0), "child")))
+        val vm = LibraryViewModel(repo)
+        runCurrent()
+        vm.openFolder("a")
+        vm.selectItem(LibraryItemKey("child", true))
+        vm.selectAll()
+        assertEquals(51, vm.uiState.value.selectedItems.size)
+        assertTrue(LibraryItemKey("nested", true) !in vm.uiState.value.selectedItems)
+        assertTrue(LibraryItemKey("deep", false) !in vm.uiState.value.selectedItems)
+        vm.toggleSelection(LibraryItemKey("note-0", false))
+        assertEquals(50, vm.uiState.value.selectedItems.size)
+        vm.clearSelection()
+        vm.selectAll()
+        assertTrue(vm.uiState.value.selectedItems.isEmpty())
+    }
+
+    @Test fun bulkDeletionConfirmsKeepsSelectionOnCancelOrFailureAndClearsAfterSuccess() = runTest(dispatcher.scheduler) {
+        val folder = LibraryFolder("a", "A", null, 0)
+        val key = LibraryItemKey("a", true)
+        val repo = FakeRepository(LibraryState(false, folders = listOf(folder)))
+        val vm = LibraryViewModel(repo)
+        runCurrent()
+        vm.selectItem(key)
+        val summary = LibraryDeletionSummary(LibrarySelection(null, setOf("a")), setOf("a", "child"), setOf("nested"))
+        repo.bulkOutcomes += DeleteLibraryItemsOutcome.ConfirmationRequired(summary)
+        vm.requestSelectedDeletion()
+        vm.requestSelectedDeletion() // Busy state prevents duplicate requests.
+        runCurrent()
+        assertEquals(1, repo.bulkCalls.size)
+        assertEquals(summary, vm.uiState.value.pendingBulkDeletion)
+        vm.dismissSelectedDeletion()
+        assertEquals(setOf(key), vm.uiState.value.selectedItems)
+        repo.bulkOutcomes += DeleteLibraryItemsOutcome.ConfirmationRequired(summary)
+        vm.requestSelectedDeletion(); runCurrent()
+        repo.bulkOutcomes += DeleteLibraryItemsOutcome.Failed("Nothing deleted")
+        vm.confirmSelectedDeletion(); runCurrent()
+        assertEquals("Nothing deleted", vm.uiState.value.errorMessage)
+        assertEquals(setOf(key), vm.uiState.value.selectedItems)
+        repo.bulkOutcomes += DeleteLibraryItemsOutcome.ConfirmationRequired(summary)
+        vm.requestSelectedDeletion(); runCurrent()
+        repo.bulkOutcomes += DeleteLibraryItemsOutcome.Deleted()
+        vm.confirmSelectedDeletion(); runCurrent()
+        assertEquals(summary, repo.bulkCalls.last().second)
+        assertFalse(vm.uiState.value.isSelecting)
+        assertTrue(vm.uiState.value.selectedItems.isEmpty())
+    }
+
 }
 
 private class FakeRepository(initialState: LibraryState) : DocumentRepository {
@@ -114,6 +206,8 @@ private class FakeRepository(initialState: LibraryState) : DocumentRepository {
     val deleteOutcomes = ArrayDeque<DeleteFolderOutcome>()
     val deleteConfirmations = mutableListOf<Boolean>()
     var deletedDocumentId: String? = null
+    val bulkOutcomes = ArrayDeque<DeleteLibraryItemsOutcome>()
+    val bulkCalls = mutableListOf<Pair<LibrarySelection, LibraryDeletionSummary?>>()
 
     override suspend fun refresh() = Unit
 
@@ -145,6 +239,11 @@ private class FakeRepository(initialState: LibraryState) : DocumentRepository {
         documentId: String,
         targetFolderId: String?,
     ): LibraryMutationOutcome = LibraryMutationOutcome.Completed
+
+    override suspend fun deleteItems(selection: LibrarySelection, confirmedSummary: LibraryDeletionSummary?): DeleteLibraryItemsOutcome {
+        bulkCalls += selection to confirmedSummary
+        return bulkOutcomes.removeFirst()
+    }
 
     override suspend fun deleteDocument(documentId: String): DeleteDocumentOutcome {
         deletedDocumentId = documentId

@@ -192,13 +192,13 @@ No source code was reused from Xournal++ or a third-party recognition engine as
 part of this design. Licensing and project distribution policy remain to be
 settled before adopting such code or selecting a licensed backend.
 
-### Library multi-selection — agreed next feature
+### Library multi-selection — original agreement
 
 The user chose hold-and-release selection, retaining hold-and-drag moves outside
 selection mode. Once selecting, a swipe selects a contiguous range in visible
 folder order; tapping an already selected item deselects it. Selection is limited
-to the current folder and clears on leaving it. Multi-item deletion remains
-unimplemented. This feature takes priority over further editor polish.
+to the current folder and clears on leaving it. This was originally deferred;
+implementation is recorded in the 24 October milestone below.
 
 ### Indexed erasing — 23 October 2026 review milestone
 
@@ -227,7 +227,8 @@ recentering. TextFieldValue preserves cursor/composition and saveable drafts.
 Baseline tablet typing moved the old focused field 36 pixels; the new docked-IME
 regression held its top at 200 pixels through typing. See [test evidence](testing.md).
 This is a UI-only change with no document or preference schema migration. Library
-multi-selection remains the next separately reviewed milestone.
+multi-selection was the next separately reviewed milestone; its implementation
+is recorded below.
 
 ### Canvas containment and menu contacts — 24 October 2026
 
@@ -241,3 +242,24 @@ multi-selection remains the next separately reviewed milestone.
   threshold or new calibration requirement was approved. Uncalibrated short palm
   taps may remain indistinguishable from fingers; physical acceptance is separate.
 - No document schema, Ink dependency, or redo capability changes are included.
+
+### Library multi-selection deletion — 24 October 2026
+
+- User-approved interaction, revised during review: a long press selects before
+  release. Continuing the initiating hold into a move retains native dragging. Selection-mode taps toggle, swipes choose inclusive visual ranges,
+  and leaving the folder clears selection. Back first exits selection.
+- Implemented defaults: ranges union with the pre-swipe selection and shrink when
+  reversed; cancellation restores that baseline. Edge scrolling reaches further
+  items. Zero selected items keeps selection mode with deletion disabled.
+- Bulk deletion always confirms, including all nested note/folder counts. The
+  repository validates same-directory identities and the exact affected closure
+  at confirmation. Changed contents require a new confirmation. One index commit
+  removes the complete set with durable tombstones; cleanup failures are explicit.
+- No schema migration, library deletion undo, multi-item moving, or dependency
+  upgrades are included. See [library behavior](library-navigation.md).
+
+Selection review revision: the user requested immediate long-press selection and
+Select all beside Cancel. Select all covers direct children, including offscreen
+items, and preserves directory-only scope. The initiating contact retains its
+move gesture; new contacts use selection toggles/ranges. Header reflow must not
+cancel or accidentally convert that initiating contact into a move.

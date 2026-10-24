@@ -122,5 +122,6 @@ and historical sweeps in both modes. The app-window test verifies both
 erasers, undo, durable revisions, and reopening through the production owner.
 Physical crowded-note acceptance and fresh Android Studio sync remain manual
 review items. Open the root project, run `app`, and try both erasers on a crowded
-note before approving this milestone. Paper/tool-menu/rename UI revisions are the
-next approved-plan milestone, followed separately by library multi-selection.
+note before approving this milestone. At this review, paper/tool-menu/rename UI
+revisions were the next milestone, followed by library multi-selection. Later
+implementation status is recorded in [decisions](decisions.md).

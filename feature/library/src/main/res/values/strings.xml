@@ -43,4 +43,21 @@
     <string name="library_delete_note_title">Delete note?</string>
     <string name="library_delete_note_message">Delete “%1$s”? This cannot be undone.</string>
     <string name="library_delete_note_action">Delete note</string>
+    <string name="library_select_all_action">Select all</string>
+    <string name="library_select_action">Select</string>
+    <string name="library_select_named_item">Select %1$s</string>
+    <string name="library_deselect_named_item">Deselect %1$s</string>
+    <string name="library_selected_count">%1$d selected</string>
+    <string name="library_selection_hint">Swipe across items to select a range</string>
+    <string name="library_delete_selected_action">Delete selected items</string>
+    <string name="library_delete_selected_title">Delete selected items?</string>
+    <string name="library_delete_selected_message">Delete %1$s, including %2$s and %3$s? Folder contents are included. This cannot be undone.</string>
+    <plurals name="library_selected_item_count">
+        <item quantity="one">%1$d selected item</item>
+        <item quantity="other">%1$d selected items</item>
+    </plurals>
+    <plurals name="library_folder_count">
+        <item quantity="one">%1$d folder</item>
+        <item quantity="other">%1$d folders</item>
+    </plurals>
 </resources>

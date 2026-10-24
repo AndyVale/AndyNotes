@@ -20,8 +20,8 @@ fun LibraryRoute(
     val backState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
     NavigationBackHandler(
         state = backState,
-        isBackEnabled = state.currentFolderId != null,
-        onBackCompleted = viewModel::navigateUp,
+        isBackEnabled = state.isSelecting || state.currentFolderId != null,
+        onBackCompleted = { if (state.isSelecting) viewModel.clearSelection() else viewModel.navigateUp() },
     )
     val currentOnOpenDocument by rememberUpdatedState(onOpenDocument)
     LaunchedEffect(viewModel) {
@@ -50,5 +50,13 @@ fun LibraryRoute(
         onDismissFolderDeletion = viewModel::dismissFolderDeletion,
         onRetry = viewModel::retryLoad,
         onAbout = onAbout,
+        onSelectItem = viewModel::selectItem,
+        onSelectAll = viewModel::selectAll,
+        onToggleSelection = viewModel::toggleSelection,
+        onSelectRange = viewModel::selectRange,
+        onClearSelection = viewModel::clearSelection,
+        onDeleteSelected = viewModel::requestSelectedDeletion,
+        onConfirmSelectedDeletion = viewModel::confirmSelectedDeletion,
+        onDismissSelectedDeletion = viewModel::dismissSelectedDeletion,
     )
 }

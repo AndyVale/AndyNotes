@@ -2,6 +2,9 @@ package com.andyvale.notetaking.feature.library
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.andyvale.notetaking.core.contracts.LibrarySelection
+import com.andyvale.notetaking.core.contracts.LibraryDeletionSummary
+import com.andyvale.notetaking.core.contracts.DeleteLibraryItemsOutcome
 import com.andyvale.notetaking.core.contracts.CreateDocumentOutcome
 import com.andyvale.notetaking.core.contracts.DeleteDocumentOutcome
 import com.andyvale.notetaking.core.contracts.DeleteFolderOutcome
@@ -32,6 +35,9 @@ data class LibraryUiState(
     val pendingDeletion: FolderDeletionSummary? = null,
     val pendingNoteDeletion: NoteDeletionSummary? = null,
     val errorMessage: String? = null,
+    val isSelecting: Boolean = false,
+    val selectedItems: Set<LibraryItemKey> = emptySet(),
+    val pendingBulkDeletion: LibraryDeletionSummary? = null,
 )
 
 data class NoteDeletionSummary(
@@ -59,7 +65,13 @@ class LibraryViewModel @Inject constructor(
                 mutableUiState.update { current ->
                     val currentFolderId = current.currentFolderId
                         ?.takeIf { folderId -> library.folders.any { it.id == folderId } }
+                    val visible = library.folders.filter { it.parentId == currentFolderId }.map { LibraryItemKey(it.id, true) }.toSet() +
+                        library.documents.filter { it.folderId == currentFolderId }.map { LibraryItemKey(it.summary.id, false) }
+                    val selected = if (currentFolderId != current.currentFolderId) emptySet() else current.selectedItems.intersect(visible)
                     current.copy(
+                        selectedItems = selected,
+                        isSelecting = current.isSelecting && currentFolderId == current.currentFolderId,
+                        pendingBulkDeletion = current.pendingBulkDeletion.takeIf { selected == current.selectedItems },
                         isLoading = library.isLoading,
                         currentFolderId = currentFolderId,
                         folders = library.folders,
@@ -71,7 +83,76 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    fun selectItem(item: LibraryItemKey) {
+        val state = mutableUiState.value
+        if (state.isWorking || item !in state.visibleItemKeys()) return
+        mutableUiState.update { it.copy(isSelecting = true, selectedItems = it.selectedItems + item,
+            pendingBulkDeletion = null, pendingDeletion = null, pendingNoteDeletion = null) }
+    }
+
+    fun selectAll() {
+        val state = mutableUiState.value
+        if (!state.isSelecting || state.isWorking) return
+        mutableUiState.update { it.copy(selectedItems = it.visibleItemKeys().toSet(), pendingBulkDeletion = null) }
+    }
+
+    fun toggleSelection(item: LibraryItemKey) {
+        val state = mutableUiState.value
+        if (state.isWorking || item !in state.visibleItemKeys()) return
+        mutableUiState.update { it.copy(isSelecting = true,
+            selectedItems = if (item in it.selectedItems) it.selectedItems - item else it.selectedItems + item,
+            pendingBulkDeletion = null) }
+    }
+
+    fun selectRange(anchor: LibraryItemKey, end: LibraryItemKey?, baseline: Set<LibraryItemKey>) {
+        val state = mutableUiState.value
+        if (!state.isSelecting || state.isWorking) return
+        mutableUiState.update { it.copy(selectedItems = if (end == null) baseline.intersect(state.visibleItemKeys().toSet()) else
+            librarySelectionRange(state.visibleItemKeys(), anchor, end, baseline),
+            pendingBulkDeletion = null) }
+    }
+
+    fun clearSelection() {
+        if (mutableUiState.value.isWorking) return
+        mutableUiState.update { it.copy(isSelecting = false, selectedItems = emptySet(), pendingBulkDeletion = null) }
+    }
+
+    fun requestSelectedDeletion() {
+        val state = mutableUiState.value
+        if (!state.isSelecting || state.selectedItems.isEmpty() || !beginOperation()) return
+        val selection = LibrarySelection(state.currentFolderId,
+            state.selectedItems.filter { it.isFolder }.mapTo(mutableSetOf()) { it.id },
+            state.selectedItems.filterNot { it.isFolder }.mapTo(mutableSetOf()) { it.id })
+        deleteSelection(selection, null)
+    }
+
+    fun confirmSelectedDeletion() {
+        val pending = mutableUiState.value.pendingBulkDeletion ?: return
+        if (!beginOperation(preserveConfirmation = true)) return
+        deleteSelection(pending.selection, pending)
+    }
+
+    fun dismissSelectedDeletion() {
+        if (!mutableUiState.value.isWorking) mutableUiState.update { it.copy(pendingBulkDeletion = null) }
+    }
+
+    private fun deleteSelection(selection: LibrarySelection, confirmed: LibraryDeletionSummary?) {
+        viewModelScope.launch {
+            when (val outcome = repository.deleteItems(selection, confirmed)) {
+                is DeleteLibraryItemsOutcome.ConfirmationRequired -> mutableUiState.update {
+                    it.copy(isWorking = false, pendingBulkDeletion = outcome.summary)
+                }
+                is DeleteLibraryItemsOutcome.Deleted -> {
+                    finishOperation(outcome.cleanupWarning)
+                    clearSelection()
+                }
+                is DeleteLibraryItemsOutcome.Failed -> finishOperation(outcome.message)
+            }
+        }
+    }
+
     fun createNote() {
+        if (mutableUiState.value.isSelecting) return
         if (!beginOperation()) return
         val folderId = mutableUiState.value.currentFolderId
         viewModelScope.launch {
@@ -173,18 +254,25 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun openFolder(folderId: String) {
+        if (mutableUiState.value.isWorking) return
         if (mutableUiState.value.folders.any { it.id == folderId }) {
-            mutableUiState.update { it.copy(currentFolderId = folderId, errorMessage = null) }
+            mutableUiState.update { it.copy(currentFolderId = folderId, errorMessage = null, isSelecting = false,
+                selectedItems = emptySet(), pendingBulkDeletion = null) }
         }
     }
 
     fun navigateUp() {
+        if (mutableUiState.value.isWorking) return
         val state = mutableUiState.value
         val parentId = state.folders.firstOrNull { it.id == state.currentFolderId }?.parentId
-        mutableUiState.update { it.copy(currentFolderId = parentId, errorMessage = null) }
+        mutableUiState.update { it.copy(currentFolderId = parentId, errorMessage = null, isSelecting = false,
+            selectedItems = emptySet(), pendingBulkDeletion = null) }
     }
 
     fun openDocument(documentId: String) {
+        if (mutableUiState.value.isWorking) return
+        if (mutableUiState.value.isSelecting) { toggleSelection(LibraryItemKey(documentId, false)); return }
+        clearSelection()
         mutableEvents.tryEmit(LibraryEvent.OpenDocument(documentId))
     }
 
@@ -208,6 +296,7 @@ class LibraryViewModel @Inject constructor(
         mutableUiState.update {
             it.copy(
                 isWorking = true,
+                pendingBulkDeletion = if (preserveConfirmation) it.pendingBulkDeletion else null,
                 pendingDeletion = if (preserveConfirmation) it.pendingDeletion else null,
                 pendingNoteDeletion = if (preserveConfirmation) it.pendingNoteDeletion else null,
                 errorMessage = null,
@@ -220,6 +309,7 @@ class LibraryViewModel @Inject constructor(
         mutableUiState.update {
             it.copy(
                 isWorking = false,
+                pendingBulkDeletion = null,
                 pendingDeletion = null,
                 pendingNoteDeletion = null,
                 errorMessage = message,

@@ -2,6 +2,8 @@ package com.andyvale.notetaking.data.library
 
 import com.andyvale.notetaking.core.contracts.CommandSubmission
 import com.andyvale.notetaking.core.contracts.CreateDocumentOutcome
+import com.andyvale.notetaking.core.contracts.DeleteLibraryItemsOutcome
+import com.andyvale.notetaking.core.contracts.LibrarySelection
 import com.andyvale.notetaking.core.contracts.DeleteDocumentOutcome
 import com.andyvale.notetaking.core.contracts.DeleteFolderOutcome
 import com.andyvale.notetaking.core.contracts.IdentityGenerator
@@ -377,6 +379,117 @@ class DefaultDocumentRepositoryTest {
         scope.cancel()
     }
 
+    @Test
+    fun bulkDeletionConfirmsExactClosureAndRemovesMixedItemsAtomicallyAcrossReopen() = runTest {
+        val store = FakeDocumentStore(blankDocument())
+        store.write(blankDocument().copy(id = "nested"))
+        store.write(blankDocument().copy(id = "keep"))
+        val indexStore = bulkIndex()
+        val scope = testApplicationScope()
+        val repo = repository(store, scope, indexStore)
+        advanceUntilIdle()
+        val selection = LibrarySelection(null, setOf("a", "empty"), setOf("document"))
+        val before = indexStore.index
+        val pending = (repo.deleteItems(selection) as DeleteLibraryItemsOutcome.ConfirmationRequired).summary
+        assertEquals(setOf("a", "b", "empty"), pending.allFolderIds)
+        assertEquals(setOf("document", "nested"), pending.allDocumentIds)
+        assertEquals(before, indexStore.index)
+        assertTrue(store.deletedDocumentIds.isEmpty())
+        val session = (repo.openDocument("nested") as OpenDocumentOutcome.Opened).session
+        assertTrue(repo.deleteItems(selection, pending) is DeleteLibraryItemsOutcome.Deleted)
+        assertEquals(setOf("keep"), store.documentIds)
+        assertEquals(listOf("keeper"), repo.libraryState.value.folders.map { it.id })
+        assertEquals(listOf("keep"), repo.libraryState.value.documents.map { it.summary.id })
+        assertTrue(session.submit(addStrokeCommand()) is CommandSubmission.Rejected)
+        val reopened = repository(store, scope, indexStore)
+        advanceUntilIdle()
+        assertEquals(listOf("keep"), reopened.libraryState.value.documents.map { it.summary.id })
+        assertEquals(listOf("keeper"), reopened.libraryState.value.folders.map { it.id })
+        scope.cancel()
+    }
+
+    @Test
+    fun bulkDeletionWriteFailureChangesNothingAndCleanupFailureStaysHiddenUntilRetry() = runTest {
+        val store = FakeDocumentStore(blankDocument())
+        store.write(blankDocument().copy(id = "nested"))
+        store.write(blankDocument().copy(id = "keep"))
+        val indexStore = bulkIndex()
+        val scope = testApplicationScope()
+        val repo = repository(store, scope, indexStore)
+        advanceUntilIdle()
+        val selection = LibrarySelection(null, setOf("a"), setOf("document"))
+        val pending = (repo.deleteItems(selection) as DeleteLibraryItemsOutcome.ConfirmationRequired).summary
+        val before = repo.libraryState.value
+        indexStore.failWrites = true
+        assertTrue(repo.deleteItems(selection, pending) is DeleteLibraryItemsOutcome.Failed)
+        assertEquals(before, repo.libraryState.value)
+        assertTrue(store.deletedDocumentIds.isEmpty())
+        indexStore.failWrites = false
+        store.failDeletes = setOf("nested")
+        val deleted = repo.deleteItems(selection, pending) as DeleteLibraryItemsOutcome.Deleted
+        assertTrue(deleted.cleanupWarning != null)
+        assertTrue("nested" in indexStore.index.deletedDocumentIds)
+        assertTrue("nested" in store.documentIds)
+        repo.refresh()
+        assertEquals(listOf("keep"), repo.libraryState.value.documents.map { it.summary.id })
+        store.failDeletes = emptySet()
+        repo.refresh()
+        assertTrue(indexStore.index.deletedDocumentIds.isEmpty())
+        assertEquals(setOf("keep"), store.documentIds)
+        scope.cancel()
+    }
+
+    @Test
+    fun changedContentsRequireFreshConfirmationAndInvalidMembershipNeverDeletes() = runTest {
+        val store = FakeDocumentStore(blankDocument())
+        val scope = testApplicationScope()
+        val indexStore = FakeLibraryIndexStore(LibraryIndex(folders = listOf(
+            LibraryFolder("a", "A", null, 0), LibraryFolder("b", "B", "a", 0)),
+            placements = listOf(DocumentPlacement("document", null))))
+        val repo = repository(store, scope, indexStore)
+        advanceUntilIdle()
+        val selection = LibrarySelection(null, setOf("a"))
+        val old = (repo.deleteItems(selection) as DeleteLibraryItemsOutcome.ConfirmationRequired).summary
+        val added = repo.createBlankDocument("Later", "b") as CreateDocumentOutcome.Created
+        val fresh = (repo.deleteItems(selection, old) as DeleteLibraryItemsOutcome.ConfirmationRequired).summary
+        assertEquals(setOf(added.documentId), fresh.allDocumentIds)
+        assertTrue(store.deletedDocumentIds.isEmpty())
+        assertTrue(repo.deleteItems(LibrarySelection(null)) is DeleteLibraryItemsOutcome.Failed)
+        assertTrue(repo.deleteItems(LibrarySelection(null, setOf("b"))) is DeleteLibraryItemsOutcome.Failed)
+        assertTrue(repo.deleteItems(LibrarySelection("a", documentIds = setOf("document"))) is DeleteLibraryItemsOutcome.Failed)
+        repo.moveFolder("b", null)
+        assertTrue(repo.deleteItems(selection, fresh) is DeleteLibraryItemsOutcome.ConfirmationRequired)
+        repo.moveFolder("a", "b")
+        assertTrue(repo.deleteItems(selection, old) is DeleteLibraryItemsOutcome.Failed)
+        assertTrue(store.deletedDocumentIds.isEmpty())
+        scope.cancel()
+    }
+
+    @Test
+    fun queuedDurableCallbackCannotRepublishNoteAfterBulkDeletionClearsTombstone() = runTest {
+        val store = FakeDocumentStore(blankDocument())
+        val scope = testApplicationScope()
+        val indexStore = FakeLibraryIndexStore(LibraryIndex(placements = listOf(DocumentPlacement("document", null))))
+        val repo = repository(store, scope, indexStore)
+        advanceUntilIdle()
+        val session = (repo.openDocument("document") as OpenDocumentOutcome.Opened).session
+        val selection = LibrarySelection(null, documentIds = setOf("document"))
+        val pending = (repo.deleteItems(selection) as DeleteLibraryItemsOutcome.ConfirmationRequired).summary
+        session.submit(addStrokeCommand())
+        val deletion = async { repo.deleteItems(selection, pending) }
+        advanceUntilIdle()
+        assertTrue(deletion.await() is DeleteLibraryItemsOutcome.Deleted)
+        assertTrue(indexStore.index.deletedDocumentIds.isEmpty())
+        assertTrue(repo.libraryState.value.documents.isEmpty())
+        assertTrue(store.documentIds.isEmpty())
+        scope.cancel()
+    }
+
+    private fun bulkIndex() = FakeLibraryIndexStore(LibraryIndex(folders = listOf(
+        LibraryFolder("a", "A", null, 0), LibraryFolder("b", "B", "a", 0),
+        LibraryFolder("empty", "Empty", null, 0), LibraryFolder("keeper", "Keeper", null, 0)),
+        placements = listOf(DocumentPlacement("document", null), DocumentPlacement("nested", "b"), DocumentPlacement("keep", "keeper"))))
+
     private fun TestScope.testApplicationScope(): CoroutineScope =
         CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
 
@@ -442,6 +555,7 @@ private class FakeDocumentStore(
 ) : DocumentStore {
     private val documents = mutableMapOf<String, NoteDocument>()
     val deletedDocumentIds = mutableListOf<String>()
+    var failDeletes: Set<String> = emptySet()
 
     init {
         if (initialDocument != null) documents[initialDocument.id] = initialDocument
@@ -469,6 +583,7 @@ private class FakeDocumentStore(
 
     override suspend fun delete(documentId: String) {
         deletedDocumentIds += documentId
+        if (documentId in failDeletes) error("private storage unavailable")
         documents.remove(documentId)
     }
 }
