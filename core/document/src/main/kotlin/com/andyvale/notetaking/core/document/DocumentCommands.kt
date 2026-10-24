@@ -103,8 +103,9 @@ fun NoteDocument.applyCommand(
                 page.copy(widthPoints = settings.widthPoints, heightPoints = settings.heightPoints, background = settings.background)
             else page
         }
-        if (updated == pages) return CommandResult.Rejected("The pages already use these settings.")
-        return updatedDocument(updatedAtEpochMillis, updated)
+        val preset = if (command.target == PaperSettingsTarget.ALL_PAGES) settings else newPagePreset
+        if (updated == pages && preset == newPagePreset) return CommandResult.Rejected("The pages already use these settings.")
+        return updatedDocument(updatedAtEpochMillis, updated, preset)
     }
 
     if (command is DocumentCommand.AddPage) {
@@ -249,12 +250,14 @@ fun NoteDocument.applyCommand(
 private fun NoteDocument.updatedDocument(
     updatedAtEpochMillis: Long,
     updatedPages: List<NotePage>,
+    updatedNewPagePreset: PaperSettings? = newPagePreset,
 ): CommandResult = try {
     CommandResult.Applied(
         copy(
             revision = revision + 1,
             updatedAtEpochMillis = updatedAtEpochMillis,
             pages = updatedPages,
+            newPagePreset = updatedNewPagePreset,
         ).requireValid(),
     )
 } catch (failure: IllegalArgumentException) {

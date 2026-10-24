@@ -94,6 +94,11 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
     private var activeRegularEraser = false
     private var activeEraserRadius = EraserSize.DEFAULT.radiusPoints
+    /** Eligible canvas tap or pen DOWN; does not consume or delay writing. */
+    var onMenuDismissRequested: () -> Unit = {}
+    private val menuTapDetector = SingleFingerTapDetector(ViewConfiguration.get(context),
+        isInBounds = { x, y -> x >= 0f && y >= 0f && x < width && y < height },
+        onTap = { onMenuDismissRequested() })
     var onUndo: () -> Unit = {}
     private val undoDetector = TwoFingerUndoDetector(
         ViewConfiguration.get(context),
@@ -131,6 +136,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private val fingerFilter = FingerContactFilter(
         onEvent = ::handleFingerEvent,
         onCancel = { event, rollback ->
+            menuTapDetector.reset()
             undoDetector.reset()
             cancelFingerNavigation(event)
             if (rollback) restoreGestureViewport()
@@ -215,7 +221,9 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
 
     init {
-        clipChildren = false
+        // The page transform can extend beyond the viewport, but no child may cover UI.
+        clipChildren = true
+        clipToPadding = true
         committedView.onPreviewDrawn = { onEraserPreviewDrawnForTesting?.invoke() }
         contentDescription = context.getString(R.string.ink_surface_description)
         addView(
@@ -245,6 +253,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         if (activeMode != null) cancelInteraction(null)
         if (this.page?.id != page.id) {
             undoDetector.reset()
+            menuTapDetector.reset()
             fingerFilter.reset()
             cancelFingerNavigation()
             gestureViewport = null
@@ -277,6 +286,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 
     private fun resetInputForWindowTransition() {
         undoDetector.reset()
+        menuTapDetector.reset()
         fingerFilter.reset()
         cancelFingerNavigation()
         restoreGestureViewport()
@@ -306,8 +316,10 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             (actionToolType == MotionEvent.TOOL_TYPE_STYLUS ||
                 actionToolType == MotionEvent.TOOL_TYPE_ERASER)
         ) {
+            menuTapDetector.reset()
             undoDetector.reset()
             cancelFingerNavigation(event)
+            onMenuDismissRequested()
             motionPredictor.record(event)
             return startInteraction(event)
         }
@@ -385,6 +397,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 
     override fun onDetachedFromWindow() {
         undoDetector.reset()
+        menuTapDetector.reset()
         fingerFilter.reset()
         cancelFingerNavigation()
         gestureViewport = null
@@ -624,6 +637,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
 
     private fun handleFingerEvent(event: MotionEvent, allowUndo: Boolean) {
+        if (allowUndo) menuTapDetector.onTouchEvent(event) else menuTapDetector.reset()
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             gestureViewport = floatArrayOf(viewportScale, viewportPanX, viewportPanY)
         }

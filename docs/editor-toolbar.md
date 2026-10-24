@@ -26,8 +26,12 @@ sizes. Existing nonlinear size mappings are unchanged.
 Tool controls and popup positions are inset 24 dp from the safe screen edge.
 Icons are visually small but have 48 dp touch targets. Popup content scrolls in
 short windows. The popup is nonfocusable, so it does not take canvas focus. An
-observer on the canvas dismisses it on contact without consuming the event; the
-same pen DOWN starts writing. Finger contact just dismisses. Header/page actions
+observer in the Ink adapter dismisses it on pen contact without consuming the event;
+the same pen DOWN starts writing. Canvas fingers pass through the shared navigation
+contact filter. Only a single short tap dismisses on release; holds, drags, eligible
+multi-finger gestures, rejected contacts, and canceled contacts keep menus open.
+Blank toolbar space uses the same filter and tap policy, respecting consumed UI
+contacts. Header/page actions
 close menus; Back closes a tool menu before navigating away. A common tool-menu
 container accepts tool-specific settings for future selectors/highlighters.
 
@@ -72,8 +76,9 @@ Content scrolls in short windows; three target buttons remain at the bottom:
 
 - **This page** changes only the current page's size and background.
 - **Future pages** saves this note's new-page preset without adding a page.
-- **All pages** changes all existing pages atomically, leaving the separate
-  future-page preset unchanged.
+- **All pages** changes all existing pages and the future-page preset atomically.
+  It also updates the preset when the existing pages already match the selection;
+  undo restores both the pages and their previous preset.
 
 Selections remain drafts until a target is pressed. Cancel or outside dismissal
 makes no change. Older notes without a preset inherit the current page's format;
@@ -86,6 +91,15 @@ Cancel makes no change; confirmation preserves the content outside the new page
 for later enlargement. A stale confirmation is checked again against the current
 revision. Current/all/preset changes are each one command/revision/undo entry and
 use the normal background durable writer. See [snapshot compatibility](storage-and-formats.md).
+
+## Canvas viewport boundary
+
+The weighted canvas below the toolbar is explicitly clipped in Compose, and its
+native Ink container clips children. Page backgrounds, cached committed strokes,
+live ink, eraser previews, and hover previews share this boundary. Zoom and pan
+continue to use canvas-local dimensions; enlarged pages extend beyond the visible
+canvas without painting over the toolbar. Toolbar bounds and touch targets remain
+independent of the page transform. This adds no full-page bitmap or hardware layer.
 
 ## Stable note renaming
 

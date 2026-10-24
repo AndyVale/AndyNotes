@@ -314,7 +314,7 @@ class EditorViewModel @AssistedInject constructor(
         val document = currentSession.state.value.document
         if (target == PaperSettingsTarget.FUTURE_PAGES && document.newPagePreset == settings) return
         if (target == PaperSettingsTarget.CURRENT_PAGE && document.pages.any { it.id == pageId && it.paperSettings() == settings }) return
-        if (target == PaperSettingsTarget.ALL_PAGES && document.pages.all { it.paperSettings() == settings }) return
+        if (target == PaperSettingsTarget.ALL_PAGES && document.newPagePreset == settings && document.pages.all { it.paperSettings() == settings }) return
         submit(currentSession, DocumentCommand.ChangePaperSettings(identityGenerator.nextIdentity(), pageId, settings, target))
     }
 

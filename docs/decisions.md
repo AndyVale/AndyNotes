@@ -140,8 +140,8 @@ Ink, persistence, PDF, Xournal++, recognition, or vault gates.
   these controls before moving on to library multi-selection.
 - Implemented paper behavior: new-page presets persist per note; resizing keeps original ink
   size/position and warns before leaving content outside the page. Confirmation
-  retains that content. All pages affects existing pages without changing the
-  separate new-page preset. See [editor toolbar](editor-toolbar.md).
+  retains that content. Revised on 24 October 2026 at the user's request: All pages
+  changes existing pages and the new-page preset together as one undoable edit. See [editor toolbar](editor-toolbar.md).
 
 ### Library organization — 21 October 2026
 
@@ -228,3 +228,16 @@ Baseline tablet typing moved the old focused field 36 pixels; the new docked-IME
 regression held its top at 200 pixels through typing. See [test evidence](testing.md).
 This is a UI-only change with no document or preference schema migration. Library
 multi-selection remains the next separately reviewed milestone.
+
+### Canvas containment and menu contacts — 24 October 2026
+
+- The page transform is confined visually to the canvas beneath the toolbar,
+  including live ink and previews. Keep both Compose and native child clipping.
+- Tool-menu dismissal shares the canvas contact policy: pen DOWN dismisses and
+  writes immediately; an eligible single finger dismisses on a short stationary
+  release. Blank toolbar space follows the same tap rule. Holds, cancellation,
+  and multi-finger gestures do not dismiss menus.
+- The user selected pen-or-short-finger-tap dismissal. No guessed universal palm
+  threshold or new calibration requirement was approved. Uncalibrated short palm
+  taps may remain indistinguishable from fingers; physical acceptance is separate.
+- No document schema, Ink dependency, or redo capability changes are included.

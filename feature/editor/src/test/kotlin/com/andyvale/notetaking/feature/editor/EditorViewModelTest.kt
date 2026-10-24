@@ -78,11 +78,30 @@ class EditorViewModelTest {
         reopened.requestPaperSettings(all, PaperSettingsTarget.ALL_PAGES)
         runCurrent()
         assertTrue(reopened.uiState.value.document!!.pages.all { it.paperSettings() == all })
-        assertEquals(preset, reopened.uiState.value.document?.newPagePreset)
+        assertEquals(all, reopened.uiState.value.document?.newPagePreset)
         reopened.undo()
         runCurrent()
         assertEquals(preset, reopened.currentPageForTest().paperSettings())
+        assertEquals(preset, reopened.uiState.value.document?.newPagePreset)
         assertEquals(blankDocument().pages[0], reopened.uiState.value.document?.pages?.first())
+    }
+
+    @Test
+    fun allPagesUpdatesMatchingPagesWithDifferentFuturePresetAndNewPagesUseIt() = runTest(dispatcher.scheduler) {
+        val document = blankDocument()
+        val session = FakeDocumentSession(document.copy(newPagePreset = PaperSettings(300f, 400f, PageBackground.Ruled())))
+        val repository = FakeRepository(session)
+        val vm = EditorViewModel("document", repository, SequenceIds(), FakeColorPreferences())
+        runCurrent()
+        val settings = document.pages.single().paperSettings()
+        vm.requestPaperSettings(settings, PaperSettingsTarget.ALL_PAGES)
+        runCurrent()
+        assertEquals(settings, vm.uiState.value.document?.newPagePreset)
+        val reopened = EditorViewModel("document", repository, SequenceIds(), FakeColorPreferences())
+        runCurrent()
+        reopened.addPage()
+        runCurrent()
+        assertEquals(settings, reopened.currentPageForTest().paperSettings())
     }
 
     @Test

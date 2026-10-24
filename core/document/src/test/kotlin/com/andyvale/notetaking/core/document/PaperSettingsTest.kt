@@ -10,7 +10,7 @@ class PaperSettingsTest {
     private val initial = DocumentFactory.blankA4("doc", "page", "layer", 1)
     private val small = PaperSettings(300f, 400f, PageBackground.Ruled())
 
-    @Test fun futurePresetDoesNotChangeExistingPagesAndAllDoesNotChangePreset() {
+    @Test fun futurePresetDoesNotChangeExistingPagesAndAllIncludesFuturePages() {
         val preset = (initial.applyCommand(DocumentCommand.ChangePaperSettings("future", "page", small,
             PaperSettingsTarget.FUTURE_PAGES), 2) as CommandResult.Applied).document
         assertEquals(initial.pages, preset.pages)
@@ -18,9 +18,21 @@ class PaperSettingsTest {
         assertEquals(1L, preset.revision)
         val all = (preset.applyCommand(DocumentCommand.ChangePaperSettings("all", "page",
             small.copy(widthPoints = 500f), PaperSettingsTarget.ALL_PAGES), 3) as CommandResult.Applied).document
-        assertEquals(small, all.newPagePreset)
+        assertEquals(small.copy(widthPoints = 500f), all.newPagePreset)
         assertEquals(500f, all.pages.single().widthPoints, 0f)
         assertEquals(2L, all.revision)
+    }
+
+    @Test fun allUpdatesPresetEvenWhenEveryExistingPageAlreadyMatches() {
+        val settings = initial.pages.single().paperSettings()
+        val document = initial.copy(newPagePreset = small)
+        val result = (document.applyCommand(DocumentCommand.ChangePaperSettings("all", "page", settings,
+            PaperSettingsTarget.ALL_PAGES), 2) as CommandResult.Applied).document
+        assertEquals(settings, result.newPagePreset)
+        assertEquals(document.pages, result.pages)
+        assertEquals(1L, result.revision)
+        assertTrue(result.applyCommand(DocumentCommand.ChangePaperSettings("again", "page", settings,
+            PaperSettingsTarget.ALL_PAGES), 3) is CommandResult.Rejected)
     }
 
     @Test fun currentAndAllTargetsPreserveEveryLayerAndStrokeAndAdvanceOneRevision() {

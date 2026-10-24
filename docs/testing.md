@@ -571,3 +571,46 @@ the [commit rules](../AGENTS.md#git-and-reversible-changes).
 - [Compose testing](https://developer.android.com/develop/ui/compose/testing)
 - [Macrobenchmark](https://developer.android.com/topic/performance/benchmarking/macrobenchmark-overview)
 - [Xournal++ reference release](https://github.com/xournalpp/xournalpp/releases/tag/v1.3.8)
+
+## Canvas containment and palm-aware menus — 24 October 2026
+
+The relevant local suites pass 103 tests: document 26, contracts 3, storage 31,
+editor 19, and Ink 24. App lint, debug assembly, and both instrumentation APK
+assemblies pass. All 14 app-window tests and all 16 native Ink device tests pass
+on the TCL 9469X (Android 16), using in-place installation without clearing notes.
+
+Coverage verifies All pages updates both existing pages and the future preset,
+including already-matching pages with a differing preset. Repository tests verify
+one durable undo entry restores both and the edit can be reapplied; app-window
+tests verify preview, undo, reopening, and the format of the page actually added.
+The current session has no redo API; no redo control was added for this revision.
+Schema 3 and the existing snapshot compatibility policy remain unchanged.
+
+The canvas regression injects repeated pinch zoom, confirms visible enlargement,
+pans in all four directions, and compares toolbar pixels exactly against the
+pre-gesture image. Live stylus input adjacent to the top canvas edge also leaves
+those pixels unchanged. Toolbar controls remain clickable afterward. Existing
+native tests cover portrait/landscape transform sizes, hover, both erasers,
+cancellation, and hardware-rendered previews; existing narrow-window/large-text
+local coverage remains passing.
+
+Menu tests verify held and canceled canvas contacts keep the popup open, valid
+single-finger taps dismiss only on release, and blank toolbar space follows the
+same hold/tap rule. Filter tests cover palms held through pen use, fresh fingers
+with an excluded palm still down, measured palms, growing contact sizes, pointer
+reordering, multi-finger chords, cancellation, and consumed toolbar contacts.
+The existing real-window first-contact pen test still verifies durable writing
+through menu dismissal; undo, zoom, and pan retain their existing device coverage.
+
+To try it, run `app` from Android Studio, open a note, and apply a paper selection
+to All pages; the next-page preview and newly added pages should match. Long-press
+a tool, rest a palm without lifting, and verify the menu remains open. A short
+finger tap outside closes it on release; pen contact closes it and writes
+immediately. Zoom/pan toward every canvas edge while checking toolbar visibility.
+
+No measured palm profile was installed, and no universal size/pressure threshold
+was added. A brief uncalibrated palm tap can still look like a valid finger tap.
+Physical palm/pen comfort, fresh Android Studio sync, actual device rotation, and
+a fresh phone-emulator visual pass remain unverified for this revision. The final
+installed landscape editor was visually checked on a blank test canvas. Preserve
+the [physical calibration acceptance gate](#palm-rejection-and-calibration).

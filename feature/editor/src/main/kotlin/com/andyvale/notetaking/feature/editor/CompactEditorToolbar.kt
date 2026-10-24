@@ -26,6 +26,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import com.andyvale.notetaking.engine.ink.ToolMenuContactObserver
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,7 +74,7 @@ internal fun CompactEditorToolbar(
     onAddPage: () -> Unit, onDeletePage: () -> Unit, onPaper: () -> Unit, onUndo: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().testTag("editor_toolbar")) {
-        Row(Modifier.fillMaxWidth().dismissOnBlankPress { onOpenTool(null) }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().dismissOnFilteredContact { onOpenTool(null) }, verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text(stringResource(R.string.editor_back_action)) }
             TextButton(onClick = onRename, modifier = Modifier.weight(1f).testTag("editor_title")) {
                 Text(state.document?.title ?: stringResource(R.string.editor_default_title), modifier = Modifier.fillMaxWidth(),
@@ -86,7 +89,7 @@ internal fun CompactEditorToolbar(
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 16.dp).testTag("save_status"))
         }
-        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 24.dp).dismissOnBlankPress { onOpenTool(null) },
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 24.dp).dismissOnFilteredContact { onOpenTool(null) },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             itemVerticalAlignment = Alignment.CenterVertically) {
             ToolMenuButton("pen_tool", stringResource(R.string.editor_pen_tool), R.drawable.ic_pen,
@@ -140,15 +143,24 @@ internal fun CompactEditorToolbar(
 }
 
 @Composable
-private fun Modifier.dismissOnBlankPress(onDismiss: () -> Unit): Modifier {
+internal fun Modifier.dismissOnFilteredContact(onDismiss: () -> Unit): Modifier {
     val currentDismiss by rememberUpdatedState(onDismiss)
-    return pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Final)
-                if (event.changes.any { it.pressed && !it.previousPressed && !it.isConsumed }) currentDismiss()
+    val context = LocalContext.current
+    val observer = remember(context) { ToolMenuContactObserver(context) { currentDismiss() } }
+    return pointerInput(observer) {
+        try {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Final)
+                    event.motionEvent?.let { motion ->
+                        observer.onTouchEvent(motion, eligible = event.changes.none {
+                            it.isConsumed || it.position.x < 0f || it.position.y < 0f ||
+                                it.position.x >= size.width || it.position.y >= size.height
+                        })
+                    }
+                }
             }
-        }
+        } finally { observer.reset() }
     }
 }
 

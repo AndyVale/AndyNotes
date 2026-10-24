@@ -17,6 +17,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class FingerContactFilterTest {
+    private var taps = 0
+    private val tapDetector = SingleFingerTapDetector(
+        ViewConfiguration.get(ApplicationProvider.getApplicationContext<Context>()), onTap = { taps++ })
     private var undos = 0
     private val actions = mutableListOf<Int>()
     private val ids = mutableListOf<List<Int>>()
@@ -28,11 +31,12 @@ class FingerContactFilterTest {
     private var profile: PalmSizeProfile? = null
     private val filter = FingerContactFilter(
         onEvent = { e, allowUndo ->
+            if (allowUndo) tapDetector.onTouchEvent(e) else tapDetector.reset()
             actions += e.actionMasked
             ids += (0 until e.pointerCount).map(e::getPointerId)
             if (allowUndo) detector.onTouchEvent(e) else detector.reset()
         },
-        onCancel = { _, rollback -> cancellations += rollback; detector.reset() },
+        onCancel = { _, rollback -> cancellations += rollback; detector.reset(); tapDetector.reset() },
         profileForDevice = { profile },
     )
     private val palm = Contact(7, major = 60f)
@@ -171,6 +175,66 @@ class FingerContactFilterTest {
         assertNull(PalmSizeProfile.fromMeasurements(Float.NaN, 50f))
         assertNull(PalmSizeProfile.fromMeasurements(10f, Float.POSITIVE_INFINITY))
         assertTrue(PalmSizeProfile.fromMeasurements(10f, 30f) != null)
+    }
+
+    @Test fun singleTapDismissesOnlyAfterReleaseWhileHeldPalmNeverDismisses() {
+        suppressPalmWithPen()
+        send(100, MotionEvent.ACTION_POINTER_DOWN, palm, first, actionId = first.id)
+        assertEquals(0, taps)
+        send(150, MotionEvent.ACTION_POINTER_UP, first, palm, actionId = first.id)
+        assertEquals(1, taps)
+        send(200, MotionEvent.ACTION_UP, palm)
+        assertEquals(1, taps)
+    }
+
+    @Test fun holdsMovementChordsAndLateCancellationNeverDismiss() {
+        send(0, MotionEvent.ACTION_DOWN, first)
+        send(600, MotionEvent.ACTION_UP, first)
+        send(700, MotionEvent.ACTION_DOWN, first)
+        send(720, MotionEvent.ACTION_MOVE, first.copy(x = 500f))
+        send(740, MotionEvent.ACTION_UP, first)
+        send(800, MotionEvent.ACTION_DOWN, first)
+        send(820, MotionEvent.ACTION_POINTER_DOWN, second, first, actionId = second.id)
+        send(840, MotionEvent.ACTION_POINTER_UP, first, second, actionId = second.id)
+        send(860, MotionEvent.ACTION_UP, first)
+        send(900, MotionEvent.ACTION_DOWN, first)
+        send(920, MotionEvent.ACTION_UP, first, flags = MotionEvent.FLAG_CANCELED)
+        send(1000, MotionEvent.ACTION_DOWN, first)
+        send(1020, MotionEvent.ACTION_CANCEL, first)
+        assertEquals(0, taps)
+    }
+
+    @Test fun measuredPalmAndGrowingContactNeverDismissButFreshFingerCan() {
+        profile = PalmSizeProfile.fromMeasurements(12f, 50f)
+        send(0, MotionEvent.ACTION_DOWN, palm)
+        send(30, MotionEvent.ACTION_UP, palm)
+        send(100, MotionEvent.ACTION_DOWN, first)
+        send(120, MotionEvent.ACTION_MOVE, first.copy(major = 60f))
+        send(140, MotionEvent.ACTION_UP, first)
+        assertEquals(0, taps)
+        send(200, MotionEvent.ACTION_DOWN, first)
+        send(230, MotionEvent.ACTION_UP, first)
+        assertEquals(1, taps)
+    }
+
+    @Test fun consumedToolbarContactsNeverDismissAndPenDownIsImmediate() {
+        val observer = ToolMenuContactObserver(ApplicationProvider.getApplicationContext()) { taps++ }
+        fun observe(time: Long, action: Int, eligible: Boolean, contact: Contact = first) {
+            val e = event(time, action, listOf(contact))
+            try { observer.onTouchEvent(e, eligible) } finally { e.recycle() }
+        }
+        observe(0, MotionEvent.ACTION_DOWN, false)
+        observe(40, MotionEvent.ACTION_UP, true)
+        observe(100, MotionEvent.ACTION_DOWN, true)
+        observe(140, MotionEvent.ACTION_UP, false)
+        assertEquals(0, taps)
+        observe(200, MotionEvent.ACTION_DOWN, true)
+        assertEquals(0, taps)
+        observe(240, MotionEvent.ACTION_UP, true)
+        assertEquals(1, taps)
+        observe(300, MotionEvent.ACTION_DOWN, true, first.copy(tool = MotionEvent.TOOL_TYPE_STYLUS))
+        assertEquals(2, taps)
+        observer.reset()
     }
 
     private fun suppressPalmWithPen() {

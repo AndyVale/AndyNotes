@@ -88,7 +88,8 @@ behavior still need the user's acceptance on the actual tablet.
 ## Shared palm and gesture arbitration — 23 October 2026
 
 The View-based adapter projects raw input onto one finger stream shared by undo,
-ScaleGestureDetector, and two-finger pan. Stable pointer IDs are retained while
+ScaleGestureDetector, two-finger pan, and single-finger tool-menu dismissal.
+Stable pointer IDs are retained while
 indexes, action indexes, down times, and first/last eligible-contact boundaries
 are rebuilt. MOVE history is preserved; projected events are recycled. Contacts
 excluded from this stream cannot contribute to gesture centroids or tap counts.
@@ -136,6 +137,27 @@ contacts that firmware or the system does not deliver. The
 [Android palm cookbook](https://developer.android.com/develop/adaptive-apps/cookbook/stylus-palm-rejection)
 and [AOSP input guidance](https://source.android.com/docs/core/interaction/input/touch-devices#palm-rejection)
 describe these cancellation signals and the device-level detector configuration.
+
+## Filtered tool-menu dismissal — 24 October 2026
+
+The adapter exposes a non-consuming menu-dismiss callback: pen/eraser DOWN calls
+it before starting the same input operation. Fingers use the existing projected
+stream and dismiss only on a single short, stationary tap's uncanceled UP.
+Recognition uses platform touch slop and long-press timeout, checks historical
+movement, and resets on lifecycle transitions and rejected/rebased gestures.
+A resting palm excluded during pen use stays excluded until lift; fresh fingers
+can tap while that palm remains down. Blank toolbar space reuses the same filter
+and tap detector, excluding consumed or out-of-bounds UI contacts. UI controls
+retain normal tap/long-press behavior.
+
+This is not an uncalibrated palm classifier. A short palm contact delivered as a
+valid finger tap can still dismiss a menu without a measured profile or Android
+rejection signal. Holding the palm down never dismisses on contact or on a late
+release. Calibration is still optional and was not performed in this revision.
+
+The editor clips both its Compose canvas and native child rendering to the canvas
+viewport. Zoomed paper, live/committed ink, eraser previews, and hover cannot paint
+over controls. Input transforms and cache bounds remain canvas-local.
 
 ## Coordinates and stored input
 

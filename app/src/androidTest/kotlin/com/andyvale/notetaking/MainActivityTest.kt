@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
@@ -282,6 +283,16 @@ class MainActivityTest {
         composeRule.onNodeWithTag("previous_page").performClick()
         composeRule.onNodeWithTag("paper_settings").performClick()
         composeRule.onNodeWithText("Page size: A4").assertIsDisplayed()
+        composeRule.onNodeWithTag("apply_paper_ALL_PAGES").performClick()
+        composeRule.onNodeWithContentDescription("Paper settings. Next page: Blank, 210 × 297 mm").assertIsDisplayed()
+        composeRule.waitUntil(10_000) { composeRule.onAllNodesWithText("Saved · revision 8").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("Back").performClick()
+        composeRule.onNodeWithTag("library_grid").performScrollToNode(icon)
+        composeRule.onNode(icon).performClick()
+        composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("ink_surface").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("add_page").performClick()
+        composeRule.onNodeWithTag("paper_settings").performClick()
+        composeRule.onNodeWithText("Page size: A4").assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").performClick()
     }
 
@@ -317,6 +328,128 @@ class MainActivityTest {
         }
         composeRule.onNodeWithTag("tool_menu").assertDoesNotExist()
         composeRule.onNodeWithText("1/1").assertIsDisplayed()
+    }
+
+    @Test
+    fun menuIgnoresHeldAndCanceledContactsButAcceptsShortTap() {
+        composeRule.onNodeWithText("New Note").performClick()
+        composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("ink_surface").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
+        val canvas = composeRule.onNodeWithTag("ink_surface").fetchSemanticsNode().boundsInWindow
+        val x = canvas.center.x
+        val y = canvas.bottom - 80f
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        var down = 0L
+        fun send(action: Int, flags: Int = 0) {
+            if (action == MotionEvent.ACTION_DOWN) down = SystemClock.uptimeMillis()
+            val properties = arrayOf(MotionEvent.PointerProperties().apply { id = 7; toolType = MotionEvent.TOOL_TYPE_FINGER })
+            val coordinates = arrayOf(MotionEvent.PointerCoords().apply { this.x = x; this.y = y; touchMajor = 60f; pressure = 1f })
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1, properties, coordinates,
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, flags)
+            try { check(automation.injectInputEvent(event, true)) } finally { event.recycle() }
+        }
+        send(MotionEvent.ACTION_DOWN)
+        composeRule.onNodeWithTag("tool_menu").assertIsDisplayed()
+        SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout().toLong() + 50)
+        send(MotionEvent.ACTION_UP)
+        composeRule.onNodeWithTag("tool_menu").assertIsDisplayed()
+        send(MotionEvent.ACTION_DOWN)
+        send(MotionEvent.ACTION_UP, MotionEvent.FLAG_CANCELED)
+        composeRule.onNodeWithTag("tool_menu").assertIsDisplayed()
+        send(MotionEvent.ACTION_DOWN)
+        SystemClock.sleep(40)
+        send(MotionEvent.ACTION_UP)
+        composeRule.onNodeWithTag("tool_menu").assertDoesNotExist()
+        // Blank toolbar space follows the same release-only rule.
+        composeRule.onNodeWithTag("eraser_tool").performTouchInput { longClick() }
+        composeRule.onNodeWithTag("save_status").performTouchInput {
+            down(center)
+            advanceEventTime(android.view.ViewConfiguration.getLongPressTimeout().toLong() + 50)
+            up()
+        }
+        composeRule.onNodeWithTag("tool_menu").assertIsDisplayed()
+        composeRule.onNodeWithTag("save_status").performTouchInput { click() }
+        composeRule.onNodeWithTag("tool_menu").assertDoesNotExist()
+    }
+
+    @Test
+    fun zoomPanAndLiveInkNeverPaintOverToolbar() {
+        composeRule.onNodeWithText("New Note").performClick()
+        composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("ink_surface").fetchSemanticsNodes().isNotEmpty() }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val automation = instrumentation.uiAutomation
+        automation.waitForIdle(300, 5_000)
+        val toolbar = composeRule.onNodeWithTag("editor_toolbar").fetchSemanticsNode().boundsInWindow
+        val canvas = composeRule.onNodeWithTag("ink_surface").fetchSemanticsNode().boundsInWindow
+        fun toolbarPixels(): IntArray {
+            val bitmap = requireNotNull(automation.takeScreenshot())
+            val width = toolbar.width.toInt()
+            val height = toolbar.height.toInt()
+            return IntArray(width * height).also {
+                bitmap.getPixels(it, 0, width, toolbar.left.toInt(), toolbar.top.toInt(), width, height)
+                bitmap.recycle()
+            }
+        }
+        val before = toolbarPixels()
+        fun canvasEdgePixel(): Int {
+            val bitmap = requireNotNull(automation.takeScreenshot())
+            return bitmap.getPixel(canvas.left.toInt() + 2, canvas.center.y.toInt()).also { bitmap.recycle() }
+        }
+        val unzoomedEdge = canvasEdgePixel()
+        var down = SystemClock.uptimeMillis()
+        fun fingers(action: Int, span: Float, dy: Float = 0f, dx: Float = 0f) {
+            val count = if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP) 1 else 2
+            val props = Array(count) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = MotionEvent.TOOL_TYPE_FINGER } }
+            val coords = Array(count) { i -> MotionEvent.PointerCoords().apply {
+                x = canvas.center.x + dx + if (i == 0) -span else span
+                y = canvas.center.y + dy
+                pressure = 1f
+            } }
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, count, props, coords,
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            try { check(automation.injectInputEvent(event, true)) } finally { event.recycle() }
+        }
+        repeat(4) {
+            down = SystemClock.uptimeMillis()
+            fingers(MotionEvent.ACTION_DOWN, 20f)
+            fingers(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 20f)
+            for (step in 1..10) {
+                SystemClock.sleep(16)
+                fingers(MotionEvent.ACTION_MOVE, 20f + step * (canvas.width * 0.4f - 20f) / 10)
+            }
+            fingers(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), canvas.width * 0.4f)
+            fingers(MotionEvent.ACTION_UP, canvas.width * 0.4f)
+        }
+        automation.waitForIdle(300, 5_000)
+        org.junit.Assert.assertNotEquals("Pinch must visibly enlarge the page", unzoomedEdge, canvasEdgePixel())
+        for ((horizontal, vertical) in listOf(-1f to 0f, 1f to 0f, 0f to -1f, 0f to 1f)) {
+            down = SystemClock.uptimeMillis()
+            fingers(MotionEvent.ACTION_DOWN, 40f)
+            fingers(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 40f)
+            for (step in 1..5) {
+                SystemClock.sleep(16)
+                fingers(MotionEvent.ACTION_MOVE, 40f, vertical * step * canvas.height * 0.07f, horizontal * step * canvas.width * 0.07f)
+            }
+            fingers(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 40f, vertical * canvas.height * 0.35f, horizontal * canvas.width * 0.35f)
+            fingers(MotionEvent.ACTION_UP, 40f, vertical * canvas.height * 0.35f, horizontal * canvas.width * 0.35f)
+            automation.waitForIdle(300, 5_000)
+            org.junit.Assert.assertArrayEquals(before, toolbarPixels())
+        }
+        down = SystemClock.uptimeMillis()
+        fun pen(action: Int) {
+            val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_STYLUS })
+            val coords = arrayOf(MotionEvent.PointerCoords().apply { x = canvas.center.x; y = canvas.top + 1f; pressure = 1f })
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1, props, coords,
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_STYLUS, 0)
+            try { check(automation.injectInputEvent(event, true)) } finally { event.recycle() }
+        }
+        pen(MotionEvent.ACTION_DOWN)
+        try {
+            SystemClock.sleep(100)
+            org.junit.Assert.assertArrayEquals(before, toolbarPixels())
+        } finally { pen(MotionEvent.ACTION_CANCEL) }
+        composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
+        composeRule.onNodeWithTag("tool_menu").assertIsDisplayed()
     }
 
     @Test

@@ -15,6 +15,10 @@ import com.andyvale.notetaking.core.document.InkBrush
 import com.andyvale.notetaking.core.document.InkBrushFamily
 import com.andyvale.notetaking.core.document.LibraryFolder
 import com.andyvale.notetaking.core.document.NoteDocument
+import com.andyvale.notetaking.core.document.PaperSettings
+import com.andyvale.notetaking.core.document.PaperSettingsTarget
+import com.andyvale.notetaking.core.document.PageBackground
+import com.andyvale.notetaking.core.document.paperSettings
 import com.andyvale.notetaking.core.document.StrokeSample
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +39,34 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultDocumentRepositoryTest {
+    @Test
+    fun allPaperSettingsAndFuturePresetAreOneDurableUndoableEdit() = runTest {
+        val initial = blankDocument().copy(newPagePreset = PaperSettings(300f, 400f, PageBackground.Ruled()))
+        val store = FakeDocumentStore(initial)
+        val scope = testApplicationScope()
+        val repository = repository(store, scope)
+        advanceUntilIdle()
+        val session = (repository.openDocument(initial.id) as OpenDocumentOutcome.Opened).session
+        val settings = PaperSettings(500f, 600f, PageBackground.SquareGrid())
+        val command = DocumentCommand.ChangePaperSettings("all-paper", initial.pages.single().id, settings, PaperSettingsTarget.ALL_PAGES)
+        assertTrue(session.submit(command) is CommandSubmission.Accepted)
+        advanceUntilIdle()
+        assertEquals(settings, store.document?.newPagePreset)
+        assertTrue(store.document!!.pages.all { it.paperSettings() == settings })
+        assertEquals(1L, session.state.value.document.revision)
+        assertTrue(session.undo() is CommandSubmission.Accepted)
+        advanceUntilIdle()
+        assertEquals(initial.pages, store.document?.pages)
+        assertEquals(initial.newPagePreset, store.document?.newPagePreset)
+        assertFalse(session.state.value.canUndo)
+        // The session has no redo API; reapplying is a new ordinary command.
+        assertTrue(session.submit(command.copy(commandId = "reapply-paper")) is CommandSubmission.Accepted)
+        advanceUntilIdle()
+        assertEquals(settings, store.document?.newPagePreset)
+        assertTrue(store.document!!.pages.all { it.paperSettings() == settings })
+        scope.cancel()
+    }
+
     @Test
     fun acceptedEdit_isSavingUntilDurableWriteCompletes() = runTest {
         val initial = blankDocument()

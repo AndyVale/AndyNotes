@@ -45,12 +45,16 @@ requirements. Design baseline: 20 October 2026; latest eraser verification:
   custom colors, up to 12 stable pinned favorites, and four recent choices remembered
   across notes/restarts. Pen/eraser icon buttons retain fixed positions across modes.
   The centered paper dialog provides standard/custom dimensions, orientation, and
-  This page/Future pages/All pages targets, with a persistent per-note preset and
+  This page/Future pages/All pages targets. All pages also sets the persistent
+  future-page preset in the same undoable edit. The dialog gives
   a warning before shrinking would hide handwriting. Clickable paper tiles and a
   labeled size dropdown clarify the choices. Open-note renaming stays top-aligned
   with the keyboard visible and preserves the draft/cursor while editing.
   See [editor toolbar](docs/editor-toolbar.md).
-- A shared contact filter for undo, pinch zoom, and pan. Contacts suppressed during
+  Zoomed/panned paper and ink stay inside the canvas below the toolbar. Tool menus
+  close on pen contact or a filtered short finger tap on release; held and canceled
+  contacts keep them open.
+- A shared contact filter for undo, pinch zoom, pan, and tool-menu dismissal. Contacts suppressed during
   pen use remain excluded until they lift, allowing fresh gesture fingers after
   the pen lifts. Per-pointer cancellation preserves unrelated pen input and rolls
   back affected viewport gestures. Optional debug calibration supplies a measured

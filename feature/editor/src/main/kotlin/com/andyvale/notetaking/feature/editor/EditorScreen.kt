@@ -28,7 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.clipToBounds
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.andyvale.notetaking.core.contracts.SaveStatus
@@ -168,14 +168,8 @@ fun EditorScreen(
                     .fillMaxWidth()
                     .weight(1f)
                     .testTag("editor_canvas")
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                                if (event.changes.any { it.pressed && !it.previousPressed }) dismissTool()
-                            }
-                        }
-                    }
+                    .then(if (!showInkSurface) Modifier.dismissOnFilteredContact(dismissTool) else Modifier)
+                    .clipToBounds()
                     .background(Color(0xFFE8E8E8)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -196,6 +190,7 @@ fun EditorScreen(
                             view.regularEraserSize = state.regularEraserSize
                             view.eraserTool = state.eraserTool
                             view.onStrokePartsErased = onStrokePartsErased
+                            view.onMenuDismissRequested = dismissTool
                             view.onUndo = { if (state.canUndo) onUndo() }
                             view.onStrokeCompleted = onStrokeCompleted
                             view.onStrokesErased = onStrokesErased
