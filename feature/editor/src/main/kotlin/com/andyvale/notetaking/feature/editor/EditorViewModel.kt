@@ -81,11 +81,11 @@ class EditorViewModel @AssistedInject constructor(
     private var session: DocumentSession? = null
 
     private var exportJob:kotlinx.coroutines.Job?=null
-    fun exportPdf(destination:String) {
+    fun exportPdf(destination:String,mode:com.andyvale.notetaking.core.contracts.PdfExportMode = com.andyvale.notetaking.core.contracts.PdfExportMode.VIEWING_PRINTING) {
         if(exportJob?.isActive==true)return
         exportJob=viewModelScope.launch {
             try {
-                when(val outcome=checkNotNull(pdfTransfer).exportPdf(documentId,destination) { progress ->
+                when(val outcome=checkNotNull(pdfTransfer).exportPdf(documentId,destination,mode) { progress ->
                     mutableUiState.update { it.copy(pdfProgress=progress) }
                 }) {
                     com.andyvale.notetaking.core.contracts.PdfExportOutcome.Exported -> pdfFeedback("PDF exported successfully.")

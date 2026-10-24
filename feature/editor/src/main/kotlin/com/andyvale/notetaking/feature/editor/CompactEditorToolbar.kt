@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.andyvale.notetaking.core.contracts.PdfExportMode
 import com.andyvale.notetaking.core.contracts.SaveStatus
 import com.andyvale.notetaking.core.document.PageBackground
 import com.andyvale.notetaking.engine.ink.EraserSize
@@ -73,7 +74,7 @@ internal fun CompactEditorToolbar(
     onRetryColors: () -> Unit, onPreviousPage: () -> Unit, onNextPage: () -> Unit,
     onAddPage: () -> Unit, onDeletePage: () -> Unit, onPaper: () -> Unit, onUndo: () -> Unit,
     onLassoSettings: (LassoSettings) -> Unit,
-    onExportPdf: ()->Unit = {},
+    onExportPdf: (PdfExportMode)->Unit = {},
 ) {
     Column(Modifier.fillMaxWidth().testTag("editor_toolbar")) {
         Row(Modifier.fillMaxWidth().dismissOnFilteredContact { onOpenTool(null) }, verticalAlignment = Alignment.CenterVertically) {
@@ -88,9 +89,20 @@ internal fun CompactEditorToolbar(
                     Icon(painterResource(R.drawable.ic_more),stringResource(R.string.editor_more_actions))
                 }
                 androidx.compose.material3.DropdownMenu(expanded=overflow,onDismissRequest={overflow=false}) {
-                    androidx.compose.material3.DropdownMenuItem(text={Text(stringResource(R.string.editor_export_pdf))},
-                        onClick={overflow=false;onExportPdf()},enabled=state.document!=null,
+                    androidx.compose.material3.DropdownMenuItem(
+                        text={ Column {
+                            Text(stringResource(R.string.editor_export_pdf_print))
+                            Text(stringResource(R.string.editor_export_pdf_print_detail),style=MaterialTheme.typography.bodySmall)
+                        } },
+                        onClick={overflow=false;onExportPdf(PdfExportMode.VIEWING_PRINTING)},enabled=state.document!=null,
                         modifier=Modifier.testTag("export_pdf"))
+                    androidx.compose.material3.DropdownMenuItem(
+                        text={ Column {
+                            Text(stringResource(R.string.editor_export_pdf_annotations))
+                            Text(stringResource(R.string.editor_export_pdf_annotations_detail),style=MaterialTheme.typography.bodySmall)
+                        } },
+                        onClick={overflow=false;onExportPdf(PdfExportMode.WITH_ANNOTATIONS)},enabled=state.document!=null,
+                        modifier=Modifier.testTag("export_pdf_annotations"))
                 }
             }
             Text(when (state.saveStatus) {

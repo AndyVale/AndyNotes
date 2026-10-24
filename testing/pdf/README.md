@@ -57,3 +57,13 @@ unchanged rendered regions and repeated-export pixel identity. The backend
 verifier adds all rotations, UserUnit, scans, crowded paths and static annotation
 overlap. Neither substitutes a Python rewrite for an Android-created output.
 See [actual evidence and remaining limits](../../docs/pdf-backend.md).
+
+### Viewing/printing versus annotation output
+
+The native suite now writes the versioned PDF3 request with an explicit export
+mode. It produces two viewing/printing exports and one annotation-layer export
+per supported fixture. Independent checks require ordinary-content handwriting
+with annotation rendering disabled, preserve original annotation objects in the
+annotation variant, and compare both modes' pixels. This regression failed on the
+previous Stamp-only output. App tests add ink to a paper page as well, verify both
+menu actions, and export both modes from the same durable revision.

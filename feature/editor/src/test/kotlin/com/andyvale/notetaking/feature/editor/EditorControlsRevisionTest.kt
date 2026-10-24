@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.andyvale.notetaking.core.contracts.PdfExportMode
 import com.andyvale.notetaking.core.document.DocumentFactory
 import com.andyvale.notetaking.core.document.PageBackground
 import com.andyvale.notetaking.core.document.PaperSettings
@@ -57,10 +58,21 @@ class EditorControlsRevisionTest {
         rule.onNodeWithContentDescription("Paper settings. Next page: Ruled, 25.4 × 50.8 mm").assertIsDisplayed()
     }
 
+    @Test fun overflowOffersDistinctViewingAndAnnotationExportActions() {
+        val modes=mutableListOf<PdfExportMode>()
+        rule.setContent { MaterialTheme { Screen(initial,{},modes::add) } }
+        rule.onNodeWithTag("editor_overflow").performClick()
+        rule.onNodeWithTag("export_pdf").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("export_pdf_annotations").assertDoesNotExist()
+        rule.onNodeWithTag("editor_overflow").performClick()
+        rule.onNodeWithTag("export_pdf_annotations").assertIsDisplayed().performClick()
+        assertEquals(listOf(PdfExportMode.VIEWING_PRINTING,PdfExportMode.WITH_ANNOTATIONS),modes)
+    }
+
     @androidx.compose.runtime.Composable
-    private fun Screen(state: EditorUiState,select: (InkTool)->Unit) {
+    private fun Screen(state: EditorUiState,select: (InkTool)->Unit,export: (PdfExportMode)->Unit = {}) {
         EditorScreen(state,onBack={},onSelectTool=select,onSelectPenSize={},onSelectEraserSize={},
             onStrokeCompleted={false},onStrokesErased={false},onPreviousPage={},onNextPage={},onAddPage={},onDeletePage={},
-            onConfirmPageDeletion={},onDismissPageDeletion={},onChangeBackground={},onUndo={},onRetrySave={},showInkSurface=false)
+            onConfirmPageDeletion={},onDismissPageDeletion={},onChangeBackground={},onUndo={},onRetrySave={},showInkSurface=false,onExportPdf=export)
     }
 }

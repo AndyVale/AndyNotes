@@ -123,8 +123,10 @@ class PdfBackendDeviceTest {
                 val shapes=withContext(Dispatchers.Default) { prepareInkVectorOutlines(listOf(sourceStroke)) }
                 assertTrue(shapes.isNotEmpty())
                 DataOutputStream(request.outputStream()).use { data ->
-                    data.writeInt(0x50444631); data.writeInt(count)
-                    repeat(count) {
+                    data.writeInt(0x50444633);data.writeInt(0);data.writeInt(count)
+                    repeat(count) { page ->
+                        data.writeInt(page);data.writeFloat(metadata[page*12+10].toFloat());data.writeFloat(metadata[page*12+11].toFloat())
+                        data.writeInt(0);data.writeFloat(24f);data.writeInt(0xffd7dee8.toInt())
                         data.writeInt(shapes.size)
                         shapes.forEach { shape ->
                             data.writeInt(shape.colorArgb); data.writeInt(shape.contours.size)
@@ -155,6 +157,9 @@ class PdfBackendDeviceTest {
                             width=(width*scale).roundToInt(),height=(height*scale).roundToInt()).status)
                     }
                 }
+                java.io.RandomAccessFile(request,"rw").use { it.seek(4);it.writeInt(1) }
+                val annotated=File(root,"${name.removeSuffix(".pdf")}-annotations.pdf")
+                assertEquals("OK",call(backend,PdfOperation.EXPORT,source,annotated,request).status)
                 assertArrayEquals(hash,MessageDigest.getInstance("SHA-256").digest(source.readBytes()))
             }
         }

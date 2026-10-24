@@ -121,7 +121,7 @@ class AndroidPdfTransfer @Inject constructor(
         }
     }
 
-    override suspend fun exportPdf(documentId:String,destinationToken:String,progress:(PdfProgress)->Unit):PdfExportOutcome = transfers.withLock {
+    override suspend fun exportPdf(documentId:String,destinationToken:String,mode:PdfExportMode,progress:(PdfProgress)->Unit):PdfExportOutcome = transfers.withLock {
         withContext(Dispatchers.IO) {
             recoverTemporaryFiles()
             val request=temporary(".vectors");val result=temporary(".pdf");val validation=temporary(".metadata");val empty=temporary(".empty")
@@ -138,7 +138,7 @@ class AndroidPdfTransfer @Inject constructor(
                 val source=references.singleOrNull()?.let { checkNotNull(captured).assets.getValue(it) }
                 try {
                     DataOutputStream(request.outputStream()).use { output ->
-                        output.writeInt(0x50444632);output.writeInt(document.pages.size)
+                        output.writeInt(0x50444633);output.writeInt(if(mode==PdfExportMode.VIEWING_PRINTING) 0 else 1);output.writeInt(document.pages.size)
                         document.pages.forEachIndexed { index,page ->
                             currentCoroutineContext().ensureActive()
                             progress(PdfProgress("Preparing page ${index+1} of ${document.pages.size}…",index.toFloat()/document.pages.size))

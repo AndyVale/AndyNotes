@@ -404,3 +404,28 @@ active document structures are refused. See [actual evidence and limits](pdf-bac
 General Text selects/copies existing PDF text only. OCR and typed text remain
 later, as do bulk PDF export and appending another PDF. Editable Xournal++
 **import and export** remain explicit later requirements.
+
+### PDF export policies after viewer feedback — 24 October 2026
+
+The user confirmed Files by Google omitted annotation-layer handwriting while
+another viewer and reimport showed it. The user explicitly chose two actions in
+the editor overflow menu: PDF for viewing/printing and PDF with annotations.
+This supersedes the single-policy original-annotation preservation default above.
+
+Viewing/printing bakes visible static annotation appearances into vector page
+content, then appends vector handwriting. PDF text stays selectable. With
+annotations retains original annotation objects and adds a separate printable
+vector handwriting Stamp group on each PDF or paper page. The UI explains that
+some viewers may hide annotation layers. This is group editability where supported,
+not a promise of individual editable PDF Ink strokes or editable original PDF text.
+The private original/note remains unchanged and editable in the app in both cases.
+
+QPDF owns the vector flattening; PDFium can generate missing supported appearance
+streams during a discarded 1×1 render. The bitmap never becomes export content.
+Unsupported missing appearances cause a clear failure. Original page content,
+boxes, rotation and UserUnit stay under QPDF ownership. The existing isolated
+export worker and durable snapshot boundary remain; schema 4 is unchanged.
+
+The library Import file control now uses an original vector tray/arrow icon,
+followed by New Folder and New Note, with the same compact action geometry. Its
+label is generic for future formats, while the current picker accepts PDF only.

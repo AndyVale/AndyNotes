@@ -31,6 +31,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.draw.clipToBounds
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.andyvale.notetaking.core.contracts.PdfExportMode
 import com.andyvale.notetaking.core.contracts.SaveStatus
 import com.andyvale.notetaking.core.document.DocumentElement
 import com.andyvale.notetaking.core.document.DocumentFactory
@@ -51,14 +52,19 @@ fun EditorRoute(
         creationCallback = { factory -> factory.create(documentId) },
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var exportMode by rememberSaveable { mutableStateOf(PdfExportMode.VIEWING_PRINTING) }
     val exportPicker=androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        uri?.let { viewModel.exportPdf(it.toString()) }
+        uri?.let { viewModel.exportPdf(it.toString(),exportMode) }
     }
     EditorScreen(
         state = state,
         pdfPages=pdfPages,
-        onExportPdf={ exportPicker.launch((state.document?.title ?: "Note")+".pdf") },
+        onExportPdf={ mode ->
+            exportMode=mode
+            val suffix=if(mode==PdfExportMode.WITH_ANNOTATIONS) "-annotations.pdf" else ".pdf"
+            exportPicker.launch((state.document?.title ?: "Note")+suffix)
+        },
         onCancelPdf=viewModel::cancelPdf,
         onPdfFeedback=viewModel::pdfFeedback,
         onBack = onBack,
@@ -128,7 +134,7 @@ fun EditorScreen(
     newStrokeIdentity: () -> String = { java.util.UUID.randomUUID().toString() },
     onSelectionError: () -> Unit = {},
     pdfPages: com.andyvale.notetaking.engine.pdf.PdfPageProvider? = null,
-    onExportPdf: () -> Unit = {},
+    onExportPdf: (PdfExportMode) -> Unit = {},
     onCancelPdf: () -> Unit = {},
     onPdfFeedback: (String)->Unit = {},
 ) {

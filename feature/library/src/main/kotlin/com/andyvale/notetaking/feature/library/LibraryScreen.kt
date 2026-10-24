@@ -85,7 +85,7 @@ fun LibraryScreen(
 ) {
     state.pdfProgress?.let { progress ->
         AlertDialog(onDismissRequest={if(progress.canCancel)onCancelPdf()},
-            title={Text(stringResource(R.string.library_import_pdf))},
+            title={Text(stringResource(R.string.library_import_file))},
             text={Column {Text(progress.message);androidx.compose.material3.CircularProgressIndicator()}},
             confirmButton={},dismissButton={if(progress.canCancel)TextButton(onClick=onCancelPdf) {Text(stringResource(R.string.library_cancel_action))}})
     }
@@ -135,14 +135,12 @@ fun LibraryScreen(
                         }
                     }
                 } else {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        TextButton(onClick=onImportPdf,enabled=!state.isWorking,modifier=Modifier.testTag("import_pdf")) {
-                            Text(stringResource(R.string.library_import_pdf))
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).widthIn(min=120.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     currentFolder?.name ?: stringResource(R.string.library_title),
@@ -173,6 +171,14 @@ fun LibraryScreen(
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            LibraryCreateAction(
+                                drawable = R.drawable.ic_import,
+                                label = stringResource(R.string.library_import_file),
+                                enabled = !state.isWorking,
+                                tag = "import_file",
+                                showAddBadge = false,
+                                onClick = onImportPdf,
+                            )
                             LibraryCreateAction(
                                 drawable = R.drawable.ic_folder_empty,
                                 label = stringResource(R.string.library_new_folder_action),
@@ -403,6 +409,7 @@ private fun LibraryCreateAction(
     label: String,
     enabled: Boolean,
     tag: String,
+    showAddBadge: Boolean = true,
     onClick: () -> Unit,
 ) {
     TextButton(
@@ -418,7 +425,7 @@ private fun LibraryCreateAction(
                     tint = Color.Unspecified,
                     modifier = Modifier.size(36.dp).align(Alignment.BottomStart),
                 )
-                Icon(
+                if(showAddBadge) Icon(
                     painterResource(R.drawable.ic_add_badge), contentDescription = null,
                     tint = Color.Unspecified,
                     modifier = Modifier.size(14.dp).align(Alignment.TopEnd),

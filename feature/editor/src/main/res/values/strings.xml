@@ -92,4 +92,8 @@
     <string name="editor_pdf_background_failed">The PDF background is missing, damaged or unavailable. Reopen the note or import the original PDF again.</string>
     <string name="editor_pdf_text_failed">Text extraction is unavailable for this PDF page.</string>
     <string name="editor_all_paper_future">All paper pages and future pages</string>
+    <string name="editor_export_pdf_print">PDF for viewing/printing</string>
+    <string name="editor_export_pdf_print_detail">Bakes annotations into pages for compatible display</string>
+    <string name="editor_export_pdf_annotations">PDF with annotations</string>
+    <string name="editor_export_pdf_annotations_detail">Keeps annotation layers; some viewers may hide them</string>
 </resources>

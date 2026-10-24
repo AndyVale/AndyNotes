@@ -224,9 +224,9 @@ TalkBack exploration remain manual checks. See
 ## PDF controls — planned after backend review
 
 The first PDF milestone adds a standalone backend proof only; the editor toolbar
-is unchanged. The approved subsequent controls are Import PDF in the library,
+is unchanged. The approved subsequent controls are Import file in the library,
 a general Text icon after Lasso and before Undo, explicit Copy for selected PDF
-text, and Export PDF in editor overflow. Text creates no ink or document revisions;
+text, and the two PDF export choices in editor overflow. Text creates no ink or document revisions;
 entering it clears stroke selection, and leaving it clears PDF text selection.
 Image-only pages need clear no-text feedback without OCR or an editable text box.
 
@@ -238,14 +238,20 @@ See [PDF proof and delivery boundaries](pdf-backend.md).
 
 ## PDF controls — 24 October 2026
 
-Import PDF in the library uses Android's document picker and opens the new note.
+Import file in the library uses Android's document picker and opens the new note.
 The fixed Text icon follows Lasso and precedes Undo. Entering Text clears stroke
 selection; leaving it clears the page-local PDF text range. Tap a word or drag a
 range, adjust the reachable handles, then press Copy. Scans give explicit no-text
 feedback. Text creates no ink, document revisions or Undo entries.
 
-The editor overflow menu contains Export PDF, which opens a destination picker
-and shows progress/cancellation. PDF backgrounds retain fixed size/pattern.
+The editor overflow menu offers PDF for viewing/printing and PDF with annotations.
+Both open a destination picker and show progress/cancellation. The first bakes
+static appearances and ink into vector page content for viewer compatibility;
+the second retains original annotation objects plus a separate handwriting group
+per page. Its subtitle warns that some viewers may hide annotations. Handwriting
+is grouped, rather than individually editable PDF Ink strokes. The chosen mode
+survives picker/activity recreation, and annotation filenames add `-annotations`.
+PDF backgrounds retain fixed size/pattern.
 Current-page paper changes are disabled there; mixed notes label the bulk target
 All paper pages and future pages. Add inserts the future preset, otherwise A4,
 without duplicating the PDF. The preview uses that same rule. Paper, PDF pixels,

@@ -1036,3 +1036,27 @@ pointer reordering, canceled palm lifts, two-finger handoff and combining-mark/
 supplementary-character clipboard content. Phone and tablet editor screenshots
 were visually reviewed, along with a Poppler rendering of the annotated export.
 No fresh Android Studio sync or physical pen/palm review was performed.
+
+## PDF export mode regression — 24 October 2026
+
+The Files by Google report exposed a gap: prior comparisons enabled annotation
+rendering and thus accepted a page-wide Stamp invisible in annotation-omitting
+viewers. The new independent check fails on that previous output. Viewing/printing
+now compares identically with annotations enabled/disabled, while the annotation
+variant preserves original annotations plus one handwriting group per ink page.
+Both variants render identically with annotations enabled on the synthetic suite.
+
+174 local tests passed, including export-menu mode dispatch and the import/create
+icon action order. Repository lint, app/test assembly and all four native ABI
+builds passed. Four native tests and three app workflow tests passed on both
+TCL/API 36 and ARM64/API 33. Independent checks passed 15 native outputs/42 pages
+per device, plus mixed app outputs with handwriting on both PDF and paper pages.
+The original text, page geometry, vectors and source hashes are preserved;
+repeated exports stay identical. The compatible synthetic PDF visibly shows ink
+in Files by Google. Phone/tablet header layouts were visually reviewed.
+
+The user's Study folder and its files are protected test data: do not delete,
+clear the app, or target that subtree for destructive tests. Acceptance tests
+create and clean only their own uniquely identified synthetic notes/files; after
+the explicit Study preservation request, no library-changing tablet tests were run.
+Future schema/import/export checks must preserve that folder too.

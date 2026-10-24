@@ -29,6 +29,11 @@ def main():
     paper=output.pages[1]
     assert tuple(map(float,paper.mediabox))==(0,0,420,595)
     assert len(paper.images)==0 and b' S' in paper.get_contents().get_data()
+    assert not output.pages[0].get('/Annots'), 'viewing export still depends on annotation rendering'
+    layered=PdfReader(args.directory/'with-annotations.pdf',strict=True)
+    assert len(layered.pages)==len(output.pages)
+    assert layered.pages[0]['/Annots'][-1].get_object()['/Subtype']=='/Stamp'
+    assert layered.pages[1]['/Annots'][-1].get_object()['/Subtype']=='/Stamp', 'paper handwriting must remain separate too'
     only=PdfReader(args.directory/'paper-only.pdf',strict=True)
     assert len(only.pages)==1 and not only.pages[0].images
     assert abs(float(only.pages[0].mediabox.width)-595.2756)<0.001
@@ -37,6 +42,13 @@ def main():
         before=render(args.pdftoppm,source_path,tmp/'original')
         after=render(args.pdftoppm,first,tmp/'edited')
         again=render(args.pdftoppm,args.directory/'annotated-mixed-repeat.pdf',tmp/'repeat')
+        layered_pixels=render(args.pdftoppm,args.directory/'with-annotations.pdf',tmp/'layered')
+        for a,b in zip(after,layered_pixels):
+            assert ImageChops.difference(Image.open(a),Image.open(b)).getbbox() is None, 'PDF/paper export modes differ visually'
+        no_annotations=render(args.pdftoppm,first,tmp/'without-annotations',hide_annotations=True)
+        for a,b in zip(after,no_annotations):
+            assert ImageChops.difference(Image.open(a),Image.open(b)).getbbox() is None, 'viewing export lost annotation content'
+
         for old,new in enumerate([0,2,3,4,5]):
             a,b=Image.open(before[old]).convert('RGB'),Image.open(after[new]).convert('RGB')
             difference=ImageChops.difference(a,b)

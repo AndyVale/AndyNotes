@@ -25,7 +25,8 @@ requirements. Design baseline: 20 October 2026; latest eraser verification:
 - An adaptive library icon grid with empty/filled folder icons, note icons, and
   bin controls. Tap item titles or the open folder/note title to rename. Long-press
   icons to drag notes or folder subtrees into folders or onto the `..` parent entry.
-  Compact creation icons with green plus badges sit at the upper right; a root-only
+  Import file, New Folder and New Note icons sit together at the upper right;
+  creation icons retain green plus badges. A root-only
   information icon beside Notes opens About.
   A long press selects notes/folders immediately, before release; tap toggles and swipe selects
   an inclusive grid range, with edge scrolling. Hold and drag still moves items.
@@ -91,7 +92,7 @@ requirements. Design baseline: 20 October 2026; latest eraser verification:
 - Pure model/geometry tests, repository failure/recovery tests, Robolectric Compose
   behavior tests, Hilt instrumented app tests, real private-file tests, synthetic
   stylus/finger tests, and JaCoCo reporting.
-- Offline PDF import through **Import PDF** in the current library folder. The app
+- Offline PDF import through **Import file** in the current library folder. The app
   owns the original bytes; pages keep their original size, crop, rotation and scale.
   Pen, erasers and lasso edit handwriting above the immutable PDF background.
   Add creates a paper page using the future preset, otherwise A4. Paper settings
@@ -99,9 +100,13 @@ requirements. Design baseline: 20 October 2026; latest eraser verification:
 - A **Text** tool after Lasso selects existing PDF words/ranges with pen or eligible
   finger, shows selection handles, and copies via an explicit Copy button. Textless
   scans remain viewable/annotatable; OCR and typed text are deferred.
-- **Export PDF** in the editor overflow menu exports every page from one durable
-  revision. Original PDF text/vectors stay intact; handwriting and paper patterns
-  export as vectors. Progress and cancellation are available. Encrypted PDFs,
+- The editor overflow menu offers **PDF for viewing/printing** and **PDF with
+  annotations**, exporting every page from one durable revision. Viewing/printing
+  bakes visible static annotation appearances and handwriting into ordinary vector
+  page content for compatible display. Annotation export preserves original
+  annotation objects and keeps handwriting as one separate vector group per page;
+  some viewers may hide that layer. Original PDF text stays selectable in both.
+  Handwriting and paper patterns export as vectors. Progress and cancellation are available. Encrypted PDFs,
   forms and unsupported active structures are refused clearly. Runtime processing
   stays on-device in private isolated workers with bounded results; there is no
   network service. PDFium chromium/8111, QPDF 12.4.2 and their notices are pinned.

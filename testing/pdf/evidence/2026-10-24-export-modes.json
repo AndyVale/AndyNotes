@@ -1,0 +1,52 @@
+{
+  "recorded_date": "2026-10-24",
+  "scope": "Two explicit PDF export modes and generic library import action",
+  "old_output_regression": "handwriting absent when annotations disabled; reproduced before fix",
+  "devices": {
+    "tcl": {
+      "device": "TCL API 36",
+      "native_tests_passed": 4,
+      "app_workflow_tests_passed": 3,
+      "independent_exports": 15,
+      "exported_pages": 42,
+      "source_assets_unchanged": true,
+      "repeated_exports_identical": true,
+      "modes_render_identically": true
+    },
+    "api33": {
+      "device": "ARM64 Pixel 6 emulator API 33",
+      "native_tests_passed": 4,
+      "app_workflow_tests_passed": 3,
+      "independent_exports": 15,
+      "exported_pages": 42,
+      "source_assets_unchanged": true,
+      "repeated_exports_identical": true,
+      "modes_render_identically": true
+    }
+  },
+  "local_tests_passed": 174,
+  "lint": "passed",
+  "assembly": "passed",
+  "app_exports": {
+    "tcl": {
+      "pages": 6,
+      "text_geometry_original_vectors": "pass",
+      "paper_vectors": "pass",
+      "unaffected_regions": "identical",
+      "repeated_exports": "identical"
+    },
+    "api33": {
+      "pages": 6,
+      "text_geometry_original_vectors": "pass",
+      "paper_vectors": "pass",
+      "unaffected_regions": "identical",
+      "repeated_exports": "identical"
+    }
+  },
+  "actual_viewer": "Compatible synthetic output visibly shows ink in installed Files by Google",
+  "visual_layouts": "Import file / New Folder / New Note reviewed on phone and tablet",
+  "stored_format": "schema 4 unchanged",
+  "actual_viewer_version": "Files by Google 1.12735.987346843.0-release",
+  "annotation_and_paper_modes_render_identically": true,
+  "study_protection": "No library-changing tablet tests after the explicit preservation request"
+}

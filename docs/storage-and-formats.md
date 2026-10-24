@@ -360,8 +360,11 @@ and future pages changes only paper pages plus the preset, in one Undo command.
 Export awaits a durable revision and atomically pins assets, preserves page order,
 and builds/validates a private temporary PDF. It copies original PDF content,
 fonts, text and vectors; pressure-aware Ink mesh outlines and ordinary paper
-patterns become vector paths. Original static annotations are preserved; where
-needed a final printable vector Stamp puts handwriting above them. Repeated
+patterns become vector paths. Viewing/printing bakes visible original static
+annotation appearances into page content before appending ordinary vector ink.
+With annotations preserves original annotation objects and adds one printable
+vector handwriting Stamp per PDF/paper page. Some viewers omit annotation layers;
+the UI offers both policies explicitly. The private original stays unchanged. Repeated
 export starts from original bytes, preventing double-applied handwriting.
 
 Only after validation does export open the selected destination. Success follows

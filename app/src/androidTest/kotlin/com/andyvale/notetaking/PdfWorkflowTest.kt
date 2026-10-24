@@ -70,6 +70,7 @@ class PdfWorkflowTest {
                     checkAccepted(session.submit(DocumentCommand.EditStrokes("pdf-transform",page.id,mapOf(stroke.id to stroke),mapOf(stroke.id to moved))))
                     val paper=NotePage("pdf-paper",420f,595f,PageBackground.Ruled(),listOf(NoteLayer("pdf-paper-layer",emptyList())))
                     checkAccepted(session.submit(DocumentCommand.AddPage("pdf-plus",page.id,paper)))
+                    checkAccepted(session.submit(DocumentCommand.AddStroke("pdf-paper-ink",paper.id,paper.layers.first().id,stroke.copy(id="paper-stroke"))))
                     checkAccepted(session.submit(DocumentCommand.DeletePage("pdf-delete",original.pages.last().id)))
                     checkAccepted(session.undo())
                     val destination=documentUri("round-trip")
@@ -87,6 +88,9 @@ class PdfWorkflowTest {
                     assertEquals(420.0,(reimported.pages[1].background as PageBackground.Pdf).geometry.widthPoints,0.0)
                     val after=assets.openPdf(pdf.asset).use { java.security.MessageDigest.getInstance("SHA-256").digest(it.readBytes()) }
                     assertArrayEquals(before,after)
+                    val layered=documentUri("with-annotations")
+                    assertEquals(PdfExportOutcome.Exported,transfer.exportPdf(original.id,layered.toString(),PdfExportMode.WITH_ANNOTATIONS) {})
+                    context.contentResolver.openInputStream(layered)!!.use { input -> File(evidence,"with-annotations.pdf").outputStream().use { input.copyTo(it) } }
                     val second=documentUri("repeat")
                     assertEquals(PdfExportOutcome.Exported,transfer.exportPdf(original.id,second.toString()) {})
                     context.contentResolver.openInputStream(second)!!.use { input -> File(evidence,"annotated-mixed-repeat.pdf").outputStream().use { input.copyTo(it) } }
@@ -107,6 +111,7 @@ class PdfWorkflowTest {
             }
             compose.onNodeWithTag("editor_overflow").performClick()
             compose.onNodeWithTag("export_pdf").assertIsDisplayed()
+            compose.onNodeWithTag("export_pdf_annotations").assertIsDisplayed()
         } finally {
             runBlocking { withContext(Dispatchers.IO) {
                 importedId?.let { repository.deleteDocument(it) };reopenedId?.let { repository.deleteDocument(it) }

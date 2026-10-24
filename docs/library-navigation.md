@@ -173,3 +173,12 @@ relevant local suites (127 tests total), app lint, debug assembly, and all 16
 app-window tests passed. Phone API 37 and landscape TCL selection layouts were
 visually checked. Physical touch comfort, TalkBack, dark theme, and actual device
 rotation remain acceptance checks; synthetic input does not establish them.
+
+## Import action placement — 24 October 2026
+
+The header actions are Import file, New Folder, New Note, in that order. Import
+uses an original blue tray/green inward-arrow vector, the same compact action
+bounds and a small label; it has no creation plus badge. Creation actions retain
+their green badges. The title/About group stays at the start of the header and
+the actions at its end, wrapping at narrow widths. Import file is intentionally
+a generic label for future formats; the current picker still filters to PDFs.

@@ -33,6 +33,7 @@ class LibraryScreenTest {
     fun newNoteAndExistingNote_exposeTheirActions() {
         var aboutCount = 0
         var createCount = 0
+        var importCount = 0
         var openedId: String? = null
         composeRule.setContent {
             MaterialTheme {
@@ -53,16 +54,22 @@ class LibraryScreenTest {
                     onDismissFolderDeletion = {},
                     onRetry = {},
                     onAbout = { aboutCount += 1 },
+                    onImportPdf = { importCount += 1 },
                 )
             }
         }
 
+        composeRule.onNodeWithTag("import_file").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Import file").assertIsDisplayed()
+        val actions=listOf("import_file","new_folder","new_note").map { composeRule.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
+        org.junit.Assert.assertTrue(actions.zipWithNext().all { (a,b) -> a.right<=b.left && a.top==b.top })
         composeRule.onNodeWithTag("library_info").assertIsDisplayed().performClick()
         composeRule.onNodeWithText("New Note").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("note_note-id").performClick()
 
         assertEquals(1, aboutCount)
         assertEquals(1, createCount)
+        assertEquals(1, importCount)
         assertEquals("note-id", openedId)
     }
 

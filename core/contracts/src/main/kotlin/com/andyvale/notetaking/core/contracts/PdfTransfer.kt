@@ -23,10 +23,15 @@ sealed interface PdfExportOutcome {
     data object Exported : PdfExportOutcome
     data class Failed(val message: String) : PdfExportOutcome
 }
+/** Viewing output bakes static appearances; annotation output retains PDF annotation layers.
+ * Handwriting is a vector Stamp group per page, not individual editable PDF Ink strokes.
+ */
+enum class PdfExportMode { VIEWING_PRINTING, WITH_ANNOTATIONS }
+
 /** Tokens are user-selected document-provider URIs, interpreted only by the Android adapter. */
 interface PdfTransfer {
     suspend fun importPdf(sourceToken: String, parentFolderId: String?, progress: (PdfProgress) -> Unit): PdfImportOutcome
-    suspend fun exportPdf(documentId: String, destinationToken: String, progress: (PdfProgress) -> Unit): PdfExportOutcome
+    suspend fun exportPdf(documentId: String, destinationToken: String, mode: PdfExportMode = PdfExportMode.VIEWING_PRINTING, progress: (PdfProgress) -> Unit): PdfExportOutcome
 }
 
 /** Derived, page-local text, never canonical document content or a recognition result. */

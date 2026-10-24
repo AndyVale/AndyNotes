@@ -14,6 +14,7 @@
 #include <qpdf/QPDFExc.hh>
 #include <qpdf/QPDFPageDocumentHelper.hh>
 #include <qpdf/QPDFPageObjectHelper.hh>
+#include <qpdf/QPDFAnnotationObjectHelper.hh>
 #include <qpdf/QPDFWriter.hh>
 #include <qpdf/Pipeline.hh>
 #include "fpdfview.h"
@@ -185,6 +186,54 @@ struct MemoryWriter : FPDF_FILEWRITE {
         };
     }
 };
+// PDFium generates missing vector appearances during annotation rendering. Copy
+// only those appearances back into QPDF, preserving original page content/boxes.
+// The 1x1 bitmap is discarded; exported annotations are never rasterized.
+void prepareAnnotationAppearances(Source& source) {
+    std::vector<size_t> needed;
+    auto needsAppearance=[](QPDFObjectHandle annotation) {
+        QPDFAnnotationObjectHelper helper(annotation);
+        return (helper.getFlags() & (an_invisible | an_hidden | an_no_view))==0 &&
+            helper.getSubtype()!="/Link" && helper.getSubtype()!="/Popup" &&
+            helper.getAppearanceStream("/N").isNull();
+    };
+    for(size_t i=0;i<source.pages.size();++i) {
+        auto annotations=source.pages[i].getObjectHandle().getKey("/Annots");
+        if(annotations.isArray()) for(auto annotation:annotations.aitems()) {
+            if(needsAppearance(annotation)) { needed.push_back(i);break; }
+        }
+    }
+    if(needed.empty())return;
+    Document document(source.bytes);
+    auto bitmap=FPDFBitmap_Create(1,1,0);require(bitmap,"LIMIT");
+    try {
+        for(auto index:needed) {
+            Page page(document.value,int(index));
+            FPDF_RenderPageBitmap(bitmap,page.value,0,0,1,1,0,FPDF_ANNOT);
+        }
+    } catch(...) { FPDFBitmap_Destroy(bitmap);throw; }
+    FPDFBitmap_Destroy(bitmap);
+    MemoryWriter bytes;require(FPDF_SaveAsCopy(document.value,&bytes,FPDF_NO_INCREMENTAL),"IO");
+    QPDF generated;generated.setSuppressWarnings(true);generated.setAttemptRecovery(false);
+    generated.processMemoryFile("private annotation appearances",bytes.data.data(),bytes.data.size());
+    generated.setImmediateCopyFrom(true);
+    auto pages=QPDFPageDocumentHelper::get(generated).getAllPages();
+    for(auto index:needed) {
+        auto original=source.pages[index].getObjectHandle().getKey("/Annots");
+        auto updated=pages[index].getObjectHandle().getKey("/Annots");
+        require(updated.isArray() && updated.getArrayNItems()==original.getArrayNItems(),"INVALID");
+        for(int i=0;i<original.getArrayNItems();++i) {
+            auto annotation=original.getArrayItem(i);
+            if(!needsAppearance(annotation))continue;
+            auto replacement=updated.getArrayItem(i);
+            require(QPDFAnnotationObjectHelper(replacement).getAppearanceStream("/N").isStream(),"UNSUPPORTED");
+            auto appearance=replacement.getKey("/AP");
+            if(!appearance.isIndirect())appearance=generated.makeIndirectObject(appearance);
+            annotation.replaceKey("/AP",source.pdf.copyForeignObject(appearance));
+        }
+    }
+}
+
 class Output : public Pipeline {
     int fd;
     size_t total = 0;
@@ -251,17 +300,21 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_andyvale_notetaking_engine_pdf_PdfNative_export(JNIEnv* env, jobject, jint fd, jint requestFd, jint outputFd) {
     try {
         Request request(requestFd);
-        auto magic=request.integer(); require(magic==0x50444631 || magic==0x50444632,"INVALID");
+        auto magic=request.integer(); require(magic==0x50444631 || magic==0x50444632 || magic==0x50444633,"INVALID");
+        auto mode=magic==0x50444633 ? request.integer() : 2; require(mode<=2,"INVALID");
         auto count=request.integer(); require(count>0 && count<=MaxPages,"LIMIT");
         std::unique_ptr<Source> src;
         if(magic==0x50444631) { src=std::make_unique<Source>(fd); require(count==src->pages.size(),"INVALID"); }
         std::vector<int> sourceIndices;
         Document ink;
+        Document paper;
+        std::vector<int> paperIndices;
+        int paperCount=0;
         std::vector<bool> hasInk;
         for (size_t index=0; index<count; ++index) {
             int sourceIndex=int(index); int pattern=0; float spacing=24; uint32_t paperColor=0xffd7dee8;
             PageInfo info{};
-            if(magic==0x50444632) {
+            if(magic!=0x50444631) {
                 sourceIndex=static_cast<int32_t>(request.integer());
                 info.w=request.real();info.h=request.real();
                 require(info.w>0 && info.w<=14400 && info.h>0 && info.h<=14400,"LIMIT");
@@ -271,17 +324,20 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_export(JNIEnv* env, jobject, j
             }
             if(sourceIndex>=0) {
                 require(src && size_t(sourceIndex)<src->pages.size(),"INVALID");
-                if(magic==0x50444632) require(std::abs(info.w-src->metadata[sourceIndex].w)<0.01 && std::abs(info.h-src->metadata[sourceIndex].h)<0.01,"INVALID");
+                if(magic!=0x50444631) require(std::abs(info.w-src->metadata[sourceIndex].w)<0.01 && std::abs(info.h-src->metadata[sourceIndex].h)<0.01,"INVALID");
                 info=src->metadata[sourceIndex];
             }
             sourceIndices.push_back(sourceIndex);
             Page page(FPDFPage_New(ink.value,int(index),info.w,info.h));
+            std::unique_ptr<Page> paperPage;
+            paperIndices.push_back(sourceIndex<0 ? paperCount : -1);
+            if(sourceIndex<0)paperPage=std::make_unique<Page>(FPDFPage_New(paper.value,paperCount++,info.w,info.h));
             if(sourceIndex<0 && pattern>0) {
                 auto line=[&](float x1,float y1,float x2,float y2) {
                     auto path=FPDFPageObj_CreateNewPath(x1,y1);require(path,"LIMIT");
                     if(!FPDFPath_LineTo(path,x2,y2) || !FPDFPageObj_SetStrokeColor(path,(paperColor>>16)&255,(paperColor>>8)&255,paperColor&255,(paperColor>>24)&255) ||
                         !FPDFPageObj_SetStrokeWidth(path,0.6f) || !FPDFPath_SetDrawMode(path,0,1)) { FPDFPageObj_Destroy(path); throw Failure("INVALID"); }
-                    FPDFPage_InsertObject(page.value,path);
+                    FPDFPage_InsertObject(paperPage->value,path);
                 };
                 for(float y=spacing;y<info.h;y+=spacing) line(0,float(info.h)-y,float(info.w),float(info.h)-y);
                 if(pattern==2) for(float x=spacing;x<info.w;x+=spacing) line(x,0,x,float(info.h));
@@ -310,22 +366,36 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_export(JNIEnv* env, jobject, j
                 } catch (...) { if (path) FPDFPageObj_Destroy(path); throw; }
             }
             require(FPDFPage_GenerateContent(page.value), "INVALID");
+            if(paperPage)require(FPDFPage_GenerateContent(paperPage->value),"INVALID");
         }
         require(request.offset == request.bytes.size(), "INVALID");
         MemoryWriter buffer; require(FPDF_SaveAsCopy(ink.value,&buffer,FPDF_NO_INCREMENTAL), "IO");
         QPDF overlay; overlay.setSuppressWarnings(true); overlay.setAttemptRecovery(false);
         overlay.processMemoryFile("private vector overlay",buffer.data.data(),buffer.data.size());
         auto overlayPages = QPDFPageDocumentHelper::get(overlay).getAllPages();
+        MemoryWriter paperBytes;
+        QPDF paperPdf;std::vector<QPDFPageObjectHelper> paperPages;
+        if(paperCount>0) {
+            require(FPDF_SaveAsCopy(paper.value,&paperBytes,FPDF_NO_INCREMENTAL),"IO");
+            paperPdf.setSuppressWarnings(true);paperPdf.setAttemptRecovery(false);
+            paperPdf.processMemoryFile("private vector paper",paperBytes.data.data(),paperBytes.data.size());
+            paperPages=QPDFPageDocumentHelper::get(paperPdf).getAllPages();
+        }
+        if(mode==0 && src)prepareAnnotationAppearances(*src);
         // QPDF owns page structure/copying. PDFium only constructs vector overlay pages.
         QPDF result; result.emptyPDF();
         auto& dest = QPDFPageDocumentHelper::get(result);
         for(size_t i=0;i<count;++i) {
             if(sourceIndices[i]>=0) dest.addPage(src->pages[sourceIndices[i]],false);
-            else dest.addPage(overlayPages[i],false);
+            else dest.addPage(paperPages[paperIndices[i]],false);
+        }
+        if(mode==0) {
+            dest.flattenAnnotations(0,an_invisible | an_hidden | an_no_view);
+            require(!result.anyWarnings(),"UNSUPPORTED");
         }
         auto pages = dest.getAllPages();
         for (size_t i=0; i<pages.size(); ++i) {
-            if (!hasInk[i] || sourceIndices[i]<0) continue;
+            if (!hasInk[i]) continue;
             auto& page = pages[i];
             auto form = result.copyForeignObject(overlayPages[i].getFormXObjectForPage());
             auto resources = page.getAttribute("/Resources",true);
@@ -335,7 +405,7 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_export(JNIEnv* env, jobject, j
             resources.mergeResources(QPDFObjectHandle::parse("<< /XObject << >> >>"));
             resources.getKey("/XObject").replaceKey(name,form);
             auto existing=page.getObjectHandle().getKey("/Annots");
-            if(existing.isArray() && existing.getArrayNItems()>0) {
+            if(mode==1 || (mode==2 && existing.isArray() && existing.getArrayNItems()>0)) {
                 // Keep original static annotations intact, with handwriting above them.
                 // A printable vector Stamp appearance avoids rasterizing their appearance
                 // or hiding it beneath PDF annotation rendering order.
@@ -347,6 +417,9 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_export(JNIEnv* env, jobject, j
                 dict.replaceKey("/BBox",box);dict.replaceKey("/Resources",resources);
                 auto stamp=QPDFObjectHandle::parse("<< /Type /Annot /Subtype /Stamp /F 4 /AP << >> >>");
                 stamp.replaceKey("/Rect",box);stamp.getKey("/AP").replaceKey("/N",appearance);
+                if(!existing.isArray()) {
+                    existing=QPDFObjectHandle::newArray();page.getObjectHandle().replaceKey("/Annots",existing);
+                }
                 existing.appendItem(result.makeIndirectObject(stamp));
             } else {
                 page.addPageContents(result.newStream("q\n"),true);
