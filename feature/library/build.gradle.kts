@@ -32,6 +32,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(libs.androidx.activity.compose)
     val composeBom = platform(libs.androidx.compose.bom)
 
     implementation(project(":core:contracts"))

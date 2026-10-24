@@ -45,13 +45,22 @@ import com.andyvale.notetaking.engine.ink.PenSize
 fun EditorRoute(
     documentId: String,
     onBack: () -> Unit,
+    pdfPages: com.andyvale.notetaking.engine.pdf.PdfPageProvider? = null,
 ) {
     val viewModel = hiltViewModel<EditorViewModel, EditorViewModel.Factory>(
         creationCallback = { factory -> factory.create(documentId) },
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val exportPicker=androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        uri?.let { viewModel.exportPdf(it.toString()) }
+    }
     EditorScreen(
         state = state,
+        pdfPages=pdfPages,
+        onExportPdf={ exportPicker.launch((state.document?.title ?: "Note")+".pdf") },
+        onCancelPdf=viewModel::cancelPdf,
+        onPdfFeedback=viewModel::pdfFeedback,
         onBack = onBack,
         onRenameDocument = viewModel::renameDocument,
         onSelectTool = viewModel::selectTool,
@@ -118,6 +127,10 @@ fun EditorScreen(
     onSelectionColorHandled: (String) -> Unit = {},
     newStrokeIdentity: () -> String = { java.util.UUID.randomUUID().toString() },
     onSelectionError: () -> Unit = {},
+    pdfPages: com.andyvale.notetaking.engine.pdf.PdfPageProvider? = null,
+    onExportPdf: () -> Unit = {},
+    onCancelPdf: () -> Unit = {},
+    onPdfFeedback: (String)->Unit = {},
 ) {
     var showRename by rememberSaveable { mutableStateOf(false) }
     var openTool by rememberSaveable { mutableStateOf<String?>(null) }
@@ -140,6 +153,7 @@ fun EditorScreen(
                 .padding(innerPadding),
         ) {
             CompactEditorToolbar(
+                onExportPdf=onExportPdf,
                 state = state, pageIndex = currentPageIndex, openTool = openTool,
                 onOpenTool = { openTool = it },
                 onBack = { openTool = null; onBack() },
@@ -191,11 +205,14 @@ fun EditorScreen(
                     state.isLoading || state.penColors.isLoading -> CircularProgressIndicator()
                     page == null -> Text(stringResource(R.string.editor_unavailable))
                     showInkSurface -> AndroidView(
-                        factory = { context -> InkEditorView(context) },
+                        factory = { context -> PdfEditorSurface(context,pdfPages) },
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("ink_surface"),
-                        update = { view ->
+                        update = { surface ->
+                            val view=surface.ink
+                            surface.feedback=onPdfFeedback
+                            view.onPdfFeedback=onPdfFeedback
                             view.tool = state.selectedTool
                             view.penSize = state.penSize
                             view.penColorArgb = state.penColors.colors.selectedArgb
@@ -213,6 +230,7 @@ fun EditorScreen(
                             view.onSelectionError = onSelectionError
                             view.newStrokeIdentity=newStrokeIdentity
                             view.updatePageSelection(page,state.selectedStrokeIds)
+                            surface.showPage(page)
                             state.selectionColorRequest?.let { request ->
                                 if(view.recolorSelection(request.pageId,request.strokeIds,request.argb)) onSelectionColorHandled(request.id)
                             }
@@ -229,8 +247,14 @@ fun EditorScreen(
         }
     }
 
+    state.pdfProgress?.let { progress ->
+        AlertDialog(onDismissRequest={ if(progress.canCancel)onCancelPdf() },
+            title={ Text(stringResource(R.string.editor_export_pdf)) },
+            text={ Column { Text(progress.message);CircularProgressIndicator() } },
+            confirmButton={},dismissButton={ if(progress.canCancel) TextButton(onClick=onCancelPdf) { Text(stringResource(R.string.editor_cancel_action)) } })
+    }
     if (showPaper && currentPage != null) {
-        PaperSettingsDialog(currentPage, document?.newPagePreset, onDismiss = { showPaper = false }, onApply = { settings, target ->
+        PaperSettingsDialog(currentPage, document?.newPagePreset, mixedPdf=document?.pages?.any { it.background is PageBackground.Pdf }==true, onDismiss = { showPaper = false }, onApply = { settings, target ->
             showPaper = false
             onApplyPaperSettings(settings, target)
         })

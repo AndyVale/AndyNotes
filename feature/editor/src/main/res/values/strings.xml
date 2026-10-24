@@ -85,4 +85,11 @@
     <string name="editor_lasso_exclusive">Exclusive</string>
     <string name="editor_selection_color">Selected strokes · Color</string>
     <string name="editor_selection_mixed_colors">Selected strokes · Mixed colors</string>
+    <string name="editor_export_pdf">Export PDF</string>
+    <string name="editor_more_actions">More actions</string>
+    <string name="editor_text_tool">Text selection</string>
+    <string name="editor_pdf_loading">Loading PDF page…</string>
+    <string name="editor_pdf_background_failed">The PDF background is missing, damaged or unavailable. Reopen the note or import the original PDF again.</string>
+    <string name="editor_pdf_text_failed">Text extraction is unavailable for this PDF page.</string>
+    <string name="editor_all_paper_future">All paper pages and future pages</string>
 </resources>

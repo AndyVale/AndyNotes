@@ -106,6 +106,8 @@ dependencies {
 
     implementation(composeBom)
     implementation(project(":data:library"))
+    implementation(project(":data:transfer"))
+    implementation(project(":engine:pdf"))
     implementation(project(":feature:editor"))
     implementation(project(":feature:library"))
     implementation(libs.androidx.activity.compose)
@@ -148,4 +150,8 @@ dependencies {
 
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+}
+
+androidComponents.onVariants { variant ->
+    variant.androidTest?.sources?.assets?.addStaticSourceDirectory(rootProject.file("testing/pdf/fixtures").absolutePath)
 }

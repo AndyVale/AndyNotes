@@ -61,9 +61,9 @@ private fun dimensionText(mm: Double) = String.format(Locale.ROOT, "%.2f", mm).t
 /** Draft values live only in this dialog; applying one target produces one document operation. */
 @Composable
 internal fun PaperSettingsDialog(page: NotePage, future: PaperSettings?, onDismiss: () -> Unit,
-    onApply: (PaperSettings, PaperSettingsTarget) -> Unit) {
-    val initialWidth = millimeters(page.widthPoints)
-    val initialHeight = millimeters(page.heightPoints)
+    mixedPdf:Boolean=false, onApply: (PaperSettings, PaperSettingsTarget) -> Unit) {
+    val initialWidth = millimeters(if(page.background is PageBackground.Pdf) com.andyvale.notetaking.core.document.PaperSizes.A4_WIDTH_POINTS else page.widthPoints)
+    val initialHeight = millimeters(if(page.background is PageBackground.Pdf) com.andyvale.notetaking.core.document.PaperSizes.A4_HEIGHT_POINTS else page.heightPoints)
     val initialPreset = PaperPreset.entries.firstOrNull { it != PaperPreset.CUSTOM &&
         abs(minOf(initialWidth, initialHeight) - it.widthMm) < 0.1 &&
         abs(maxOf(initialWidth, initialHeight) - it.heightMm) < 0.1 } ?: PaperPreset.CUSTOM
@@ -72,7 +72,7 @@ internal fun PaperSettingsDialog(page: NotePage, future: PaperSettings?, onDismi
     var height by rememberSaveable { mutableStateOf(dimensionText(initialHeight)) }
     var formatMenu by rememberSaveable { mutableStateOf(false) }
     var background by rememberSaveable { mutableStateOf(when (page.background) {
-        PageBackground.Blank -> 0; is PageBackground.Ruled -> 1; is PageBackground.SquareGrid -> 2
+        is PageBackground.Pdf -> 0; PageBackground.Blank -> 0; is PageBackground.Ruled -> 1; is PageBackground.SquareGrid -> 2
     }) }
     val widthMm = width.replace(',', '.').toDoubleOrNull()
     val heightMm = height.replace(',', '.').toDoubleOrNull()
@@ -167,9 +167,9 @@ internal fun PaperSettingsDialog(page: NotePage, future: PaperSettings?, onDismi
                     listOf(PaperSettingsTarget.CURRENT_PAGE to R.string.editor_apply_current_page,
                         PaperSettingsTarget.FUTURE_PAGES to R.string.editor_apply_future_pages,
                         PaperSettingsTarget.ALL_PAGES to R.string.editor_apply_all_pages).forEach { (target, label) ->
-                        TextButton(onClick = { apply(target) }, enabled = dimensionsValid,
+                        TextButton(onClick = { apply(target) }, enabled = dimensionsValid && !(target==PaperSettingsTarget.CURRENT_PAGE && page.background is PageBackground.Pdf),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("apply_paper_${target.name}")) {
-                            Text(stringResource(label))
+                            Text(stringResource(if(target==PaperSettingsTarget.ALL_PAGES && mixedPdf) R.string.editor_all_paper_future else label))
                         }
                     }
                 }

@@ -38,6 +38,7 @@ data class LibraryUiState(
     val isSelecting: Boolean = false,
     val selectedItems: Set<LibraryItemKey> = emptySet(),
     val pendingBulkDeletion: LibraryDeletionSummary? = null,
+    val pdfProgress: com.andyvale.notetaking.core.contracts.PdfProgress? = null,
 )
 
 data class NoteDeletionSummary(
@@ -52,12 +53,34 @@ sealed interface LibraryEvent {
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val repository: DocumentRepository,
+    private val pdfTransfer:com.andyvale.notetaking.core.contracts.PdfTransfer?=null,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = mutableUiState.asStateFlow()
 
     private val mutableEvents = MutableSharedFlow<LibraryEvent>(extraBufferCapacity = 1)
     val events: SharedFlow<LibraryEvent> = mutableEvents.asSharedFlow()
+
+    private var importJob:kotlinx.coroutines.Job?=null
+    fun importPdf(token:String) {
+        if(!beginOperation())return
+        val folder=mutableUiState.value.currentFolderId
+        importJob=viewModelScope.launch {
+            try {
+                when(val outcome=checkNotNull(pdfTransfer).importPdf(token,folder) { progress ->
+                    mutableUiState.update { it.copy(pdfProgress=progress) }
+                }) {
+                    is com.andyvale.notetaking.core.contracts.PdfImportOutcome.Imported -> mutableEvents.emit(LibraryEvent.OpenDocument(outcome.documentId))
+                    is com.andyvale.notetaking.core.contracts.PdfImportOutcome.Failed -> mutableUiState.update { it.copy(errorMessage=outcome.message) }
+                }
+            } catch(cancellation:kotlinx.coroutines.CancellationException) {
+                mutableUiState.update { it.copy(errorMessage="PDF import canceled.") };throw cancellation
+            } catch(_:Exception) {
+                mutableUiState.update { it.copy(errorMessage="PDF import failed. Check available storage and try again.") }
+            } finally { mutableUiState.update { it.copy(isWorking=false,pdfProgress=null) } }
+        }
+    }
+    fun cancelPdf() { if(mutableUiState.value.pdfProgress?.canCancel==true) importJob?.cancel() }
 
     init {
         viewModelScope.launch {

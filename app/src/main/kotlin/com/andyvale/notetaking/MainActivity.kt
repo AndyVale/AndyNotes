@@ -10,12 +10,13 @@ import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @javax.inject.Inject lateinit var pdfPages:com.andyvale.notetaking.engine.pdf.PdfPageProvider
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             NoteTakingTheme {
-                NoteTakingApp()
+                NoteTakingApp(pdfPages=pdfPages)
             }
         }
     }

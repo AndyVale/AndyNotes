@@ -434,3 +434,15 @@ integration must use its existing viewport/clipping and shared contact filter,
 keep original PDFs immutable, suppress ink in Text mode, and cancel provisional
 text selection before navigation when a second eligible finger arrives. Physical
 palm/stylus behavior over PDF backgrounds remains unverified.
+
+## PDF text input — 24 October 2026
+
+TEXT is a derived selection mode with no ink capture or document commands. It
+receives stylus input or the same eligible-finger stream as lasso/navigation;
+there is no separate palm classifier. A second eligible finger cancels provisional
+text selection before viewport navigation. Per-contact cancellation restores the
+previous range. PDF glyph rectangles use physical rotated top-left page coordinates
+and the existing canvas transform. Highlights clip to the page; handles and Copy
+stay reachable within the canvas. Explicit Copy writes Unicode scalars to the
+system clipboard, separate from the private stroke clipboard. Textless scans do
+not invoke OCR. Physical palm/handle comfort still needs user validation.

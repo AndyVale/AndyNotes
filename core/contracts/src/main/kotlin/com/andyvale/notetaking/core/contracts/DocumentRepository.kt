@@ -109,6 +109,13 @@ interface DocumentRepository {
         parentFolderId: String? = null,
     ): CreateDocumentOutcome
 
+    suspend fun importDocument(document: NoteDocument, parentFolderId: String?): CreateDocumentOutcome =
+        CreateDocumentOutcome.Failed("Import is unavailable.")
+
+    /** Capture one exact immutable revision after its contents have reached private durable storage. */
+    suspend fun durableSnapshot(documentId: String): NoteDocument? = null
+    suspend fun pdfExportSnapshot(documentId:String):PdfExportSnapshot? = durableSnapshot(documentId)?.let { PdfExportSnapshot(it,emptyMap()) }
+
     suspend fun openDocument(documentId: String): OpenDocumentOutcome
 
     suspend fun createFolder(name: String, parentFolderId: String?): LibraryMutationOutcome

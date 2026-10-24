@@ -28,7 +28,10 @@ def assert_structure(name, source, output, expected):
         assert before.get_contents().get_data() in after.get_contents().get_data(), (name,i,'original content changed')
         assert len(before.images) == len(after.images), (name,i,'unexpected rasterization')
         ba, aa = before.get('/Annots',[]), after.get('/Annots',[])
-        assert len(ba) == len(aa), (name,i,'annotation count')
+        assert len(aa) == len(ba) + (1 if ba else 0), (name,i,'annotation count')
+        if ba:
+            added=aa[-1].get_object()
+            assert added['/Subtype']=='/Stamp' and int(added['/F']) & 4 and added['/AP']['/N'], (name,i,'printable vector overlay')
         for a,b in zip(ba,aa):
             a,b=a.get_object(),b.get_object()
             assert a['/Subtype']==b['/Subtype'] and a['/Rect']==b['/Rect'], (name,i,'static annotation')
@@ -54,7 +57,7 @@ def main():
     results=[]
     with tempfile.TemporaryDirectory(prefix='note-pdf-proof-') as temporary:
         tmp=Path(temporary)
-        for name in ['static.pdf','user-unit.pdf','scan.pdf','crowded.pdf']:
+        for name in ['static.pdf','annotation-overlap.pdf','user-unit.pdf','scan.pdf','crowded.pdf']:
             expected=manifest['files'][name]
             original=ROOT/'fixtures'/name
             assert sha256((args.proof_directory/name).read_bytes()).hexdigest()==expected['sha256'], 'source asset mutated'

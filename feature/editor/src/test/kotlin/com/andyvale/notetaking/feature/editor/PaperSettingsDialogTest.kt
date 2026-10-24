@@ -57,7 +57,7 @@ class PaperSettingsDialogTest {
     @Test fun entirePaperTilesSelectPatternAndFormatControlReportsExpansion() {
         val applied=mutableListOf<PaperSettings>()
         val page=DocumentFactory.blankA4("doc","page","layer",1).pages.single()
-        composeRule.setContent { MaterialTheme { PaperSettingsDialog(page,null,{}, { settings,_ -> applied+=settings }) } }
+        composeRule.setContent { MaterialTheme { PaperSettingsDialog(page,null,{}, onApply={ settings,_ -> applied+=settings }) } }
         composeRule.onNodeWithTag("paper_style_0").assertIsSelected()
         // Tap near the bottom of each tile, on its sheet rather than its label.
         composeRule.onNodeWithTag("paper_style_1").performTouchInput { click(bottomCenter-androidx.compose.ui.geometry.Offset(0f,5f)) }

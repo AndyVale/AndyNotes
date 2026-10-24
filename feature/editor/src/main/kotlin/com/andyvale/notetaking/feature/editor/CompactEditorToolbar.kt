@@ -73,6 +73,7 @@ internal fun CompactEditorToolbar(
     onRetryColors: () -> Unit, onPreviousPage: () -> Unit, onNextPage: () -> Unit,
     onAddPage: () -> Unit, onDeletePage: () -> Unit, onPaper: () -> Unit, onUndo: () -> Unit,
     onLassoSettings: (LassoSettings) -> Unit,
+    onExportPdf: ()->Unit = {},
 ) {
     Column(Modifier.fillMaxWidth().testTag("editor_toolbar")) {
         Row(Modifier.fillMaxWidth().dismissOnFilteredContact { onOpenTool(null) }, verticalAlignment = Alignment.CenterVertically) {
@@ -80,6 +81,17 @@ internal fun CompactEditorToolbar(
             TextButton(onClick = onRename, modifier = Modifier.weight(1f).testTag("editor_title")) {
                 Text(state.document?.title ?: stringResource(R.string.editor_default_title), modifier = Modifier.fillMaxWidth(),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            }
+            var overflow by rememberSaveable { mutableStateOf(false) }
+            Box {
+                IconButton(onClick={ overflow=true },modifier=Modifier.testTag("editor_overflow")) {
+                    Icon(painterResource(R.drawable.ic_more),stringResource(R.string.editor_more_actions))
+                }
+                androidx.compose.material3.DropdownMenu(expanded=overflow,onDismissRequest={overflow=false}) {
+                    androidx.compose.material3.DropdownMenuItem(text={Text(stringResource(R.string.editor_export_pdf))},
+                        onClick={overflow=false;onExportPdf()},enabled=state.document!=null,
+                        modifier=Modifier.testTag("export_pdf"))
+                }
             }
             Text(when (state.saveStatus) {
                 SaveStatus.SAVED -> stringResource(R.string.editor_saved_status, state.durableRevision)
@@ -149,6 +161,9 @@ internal fun CompactEditorToolbar(
                     }
                 }
             }
+            ToolMenuButton("text_tool",stringResource(R.string.editor_text_tool),R.drawable.ic_text,
+                selected=state.selectedTool==InkTool.TEXT,expanded=false,
+                onClick={onSelectTool(InkTool.TEXT);onOpenTool(null)},onLongClick={onSelectTool(InkTool.TEXT);onOpenTool(null)}) {}
             ToolbarIcon(R.drawable.ic_undo, R.string.editor_undo_action, "undo", state.canUndo, onUndo)
             val count = state.document?.pages?.size ?: 0
             Row(verticalAlignment = Alignment.CenterVertically) {

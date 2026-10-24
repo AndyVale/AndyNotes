@@ -6,6 +6,7 @@ import kotlin.math.pow
 enum class InkTool {
     PEN,
     LASSO,
+    TEXT,
     STROKE_ERASER,
     REGULAR_ERASER,
 }

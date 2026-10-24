@@ -32,6 +32,10 @@ data class NotePage(
 @Serializable
 sealed interface PageBackground {
     @Serializable
+    @SerialName("pdf")
+    data class Pdf(val asset: PdfAssetReference, val pageIndex: Int, val geometry: PdfPageGeometry) : PageBackground
+
+    @Serializable
     @SerialName("blank")
     data object Blank : PageBackground
 
@@ -134,6 +138,10 @@ fun NoteDocument.requireValid(): NoteDocument = apply {
         require(page.widthPoints.isFinite() && page.widthPoints > 0f)
         require(page.heightPoints.isFinite() && page.heightPoints > 0f)
         page.background.requireValid()
+        (page.background as? PageBackground.Pdf)?.let { pdf ->
+            require(page.widthPoints == pdf.geometry.widthPoints.toFloat() &&
+                page.heightPoints == pdf.geometry.heightPoints.toFloat()) { "PDF page dimensions must match the original geometry." }
+        }
         require(page.layers.isNotEmpty()) { "Every page must contain an editable layer." }
         page.layers.forEach { layer ->
             require(layer.id.isNotBlank()) { "Layer identity must not be blank." }
@@ -150,6 +158,13 @@ fun NoteDocument.requireValid(): NoteDocument = apply {
 
 fun PageBackground.requireValid(): PageBackground = apply {
     when (this) {
+        is PageBackground.Pdf -> {
+            require(pageIndex >= 0)
+            require(asset.documentId.matches(Regex("[A-Za-z0-9_-]{1,100}")))
+            require(asset.assetId.matches(Regex("[A-Za-z0-9_-]{1,100}")))
+            require(asset.sha256.matches(Regex("[a-f0-9]{64}")))
+            geometry.requireValid()
+        }
         PageBackground.Blank -> Unit
         is PageBackground.Ruled -> require(spacingPoints.isFinite() && spacingPoints > 0f) {
             "Ruled-paper spacing must be positive."

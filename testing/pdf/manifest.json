@@ -129,6 +129,132 @@
       ],
       "expected_rejection": null
     },
+    "annotation-overlap.pdf": {
+      "sha256": "e235a85ca1024830c92181b74c8b98de42ca4d7e53a94da2dfdc4fe33708f68c",
+      "bytes": 136508,
+      "pages": [
+        {
+          "media_box": [
+            0,
+            0,
+            595.2756,
+            841.8898
+          ],
+          "crop_box": [
+            0,
+            0,
+            595.2756,
+            841.8898
+          ],
+          "rotation": 0,
+          "user_unit": 1,
+          "display_points": [
+            595.2756,
+            841.8898
+          ],
+          "text_contains": [
+            "1 - Text, vectors, and transparency",
+            "Selectable PDF text remains text.",
+            "Café Ελληνικά Кириллица ﬁ ﬂ 😀",
+            "Left column",
+            "Right column"
+          ]
+        },
+        {
+          "media_box": [
+            0,
+            0,
+            420.25,
+            595.75
+          ],
+          "crop_box": [
+            12.5,
+            22.25,
+            401.125,
+            570.5
+          ],
+          "rotation": 0,
+          "user_unit": 1,
+          "display_points": [
+            388.625,
+            548.25
+          ],
+          "text_contains": [
+            "Rotation 0 - fractional crop"
+          ]
+        },
+        {
+          "media_box": [
+            0,
+            0,
+            420.25,
+            595.75
+          ],
+          "crop_box": [
+            12.5,
+            22.25,
+            401.125,
+            570.5
+          ],
+          "rotation": 90,
+          "user_unit": 1,
+          "display_points": [
+            548.25,
+            388.625
+          ],
+          "text_contains": [
+            "Rotation 90 - fractional crop"
+          ]
+        },
+        {
+          "media_box": [
+            0,
+            0,
+            420.25,
+            595.75
+          ],
+          "crop_box": [
+            12.5,
+            22.25,
+            401.125,
+            570.5
+          ],
+          "rotation": 180,
+          "user_unit": 1,
+          "display_points": [
+            388.625,
+            548.25
+          ],
+          "text_contains": [
+            "Rotation 180 - fractional crop"
+          ]
+        },
+        {
+          "media_box": [
+            0,
+            0,
+            420.25,
+            595.75
+          ],
+          "crop_box": [
+            12.5,
+            22.25,
+            401.125,
+            570.5
+          ],
+          "rotation": 270,
+          "user_unit": 1,
+          "display_points": [
+            548.25,
+            388.625
+          ],
+          "text_contains": [
+            "Rotation 270 - fractional crop"
+          ]
+        }
+      ],
+      "expected_rejection": null
+    },
     "user-unit.pdf": {
       "sha256": "78ad7e06a762089a555870dc6e6f80f87d56c3335de6a55a9a908b5bb58b4152",
       "bytes": 44355,

@@ -12,7 +12,7 @@ import com.andyvale.notetaking.feature.library.LibraryRoute
 import com.andyvale.notetaking.ui.AboutBuildScreen
 
 @Composable
-fun NoteTakingApp() {
+fun NoteTakingApp(pdfPages:com.andyvale.notetaking.engine.pdf.PdfPageProvider?=null) {
     val backStack = rememberNavBackStack(AppDestination.Library)
 
     NavDisplay(
@@ -42,6 +42,7 @@ fun NoteTakingApp() {
                 is AppDestination.Editor -> NavEntry(destination) {
                     EditorRoute(
                         documentId = destination.documentId,
+                        pdfPages=pdfPages,
                         onBack = { backStack.removeLastOrNull() },
                     )
                 }

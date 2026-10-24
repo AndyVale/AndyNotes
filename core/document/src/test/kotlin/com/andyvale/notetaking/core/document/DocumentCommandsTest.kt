@@ -123,6 +123,24 @@ class DocumentCommandsTest {
         assertTrue(result is CommandResult.Rejected)
     }
 
+    @Test
+    fun importedPdfIsFixedWhileBulkPaperChangesUpdateOnlyPaperAndFuturePreset() {
+        val initial = blankDocument()
+        val geometry = PdfPageGeometry(PdfBox(0.0,0.0,420.25,595.5),PdfBox(0.0,0.0,420.25,595.5),
+            0,1.0,420.25,595.5,PdfTransform(1.0,0.0,0.0,-1.0,0.0,595.5))
+        val pdf = initial.pages.single().copy(id="pdf",widthPoints=420.25f,heightPoints=595.5f,
+            background=PageBackground.Pdf(PdfAssetReference("document","original","a".repeat(64)),0,geometry),
+            layers=listOf(NoteLayer("pdf-layer",emptyList())))
+        val note=initial.copy(pages=listOf(pdf)+initial.pages).requireValid()
+        val settings=PaperSettings(300f,400f,PageBackground.Ruled())
+        assertTrue(note.applyCommand(DocumentCommand.ChangePaperSettings("fixed","pdf",settings,PaperSettingsTarget.CURRENT_PAGE),20) is CommandResult.Rejected)
+        val changed=(note.applyCommand(DocumentCommand.ChangePaperSettings("all","pdf",settings,PaperSettingsTarget.ALL_PAGES),20) as CommandResult.Applied).document
+        assertEquals(pdf,changed.pages.first())
+        assertEquals(settings,changed.pages.last().paperSettings())
+        assertEquals(settings,changed.newPagePreset)
+        assertEquals(PaperSettings(PaperSizes.A4_WIDTH_POINTS,PaperSizes.A4_HEIGHT_POINTS,PageBackground.Blank),pdf.paperSettings())
+    }
+
     private fun blankDocument(): NoteDocument = DocumentFactory.blankA4(
         documentId = "document",
         pageId = "page",

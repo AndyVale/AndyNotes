@@ -33,6 +33,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         set(value) {
             if (field == value) return
             field = value
+            pdfText.enabled=value==InkTool.TEXT
             pasteHold.cancel()
             if(value==InkTool.STROKE_ERASER || value==InkTool.REGULAR_ERASER) selection.dismissPaste()
             refreshHoverPreview()
@@ -111,6 +112,14 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     /** True accepts one completed edit; the owner must publish the resulting page via [setPage]. */
     var onStrokesErased: (Set<String>) -> Boolean = { false }
 
+    var onPdfFeedback: (String)->Unit = {}
+    private val pdfText=PdfTextSelection(context) { onPdfFeedback(it) }
+    fun setPdfText(pageId:String, text:com.andyvale.notetaking.core.contracts.PdfTextPage) {
+        if(page?.id==pageId) pdfText.setText(text)
+    }
+    fun setPdfBackground(pageId:String, bitmap:android.graphics.Bitmap?) {
+        if(page?.id==pageId) committedView.setPdfBackground(bitmap)
+    }
     private val committedView = CommittedInkView(context)
     private val inProgressView = InProgressStrokesView(context)
     private val hoverPreviewView = HoverPreviewView(context)
@@ -179,6 +188,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private val fingerFilter = FingerContactFilter(
         onEvent = ::handleFingerEvent,
         onCancel = { event, rollback ->
+            pdfText.cancel()
             selection.cancelFinger()
             menuTapDetector.reset()
             undoDetector.reset()
@@ -283,6 +293,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
         )
         addView(selection.overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(pdfText.overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         inProgressView.addFinishedStrokesListener(this)
         inProgressView.eagerInit()
     }
@@ -298,6 +309,9 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         }
         if (activeMode != null) cancelInteraction(null)
         if (this.page?.id != page.id) {
+            committedView.setPdfBackground(null)
+            pdfText.setPage(page.widthPoints,page.heightPoints)
+            if(page.background !is PageBackground.Pdf) pdfText.setText(com.andyvale.notetaking.core.contracts.PdfTextPage(emptyList()))
             undoDetector.reset()
             menuTapDetector.reset()
             fingerFilter.reset()
@@ -308,6 +322,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         this.page = page
         contentDescription = context.getString(
             when (page.background) {
+                is PageBackground.Pdf -> R.string.ink_surface_pdf_description
                 PageBackground.Blank -> R.string.ink_surface_blank_description
                 is PageBackground.Ruled -> R.string.ink_surface_ruled_description
                 is PageBackground.SquareGrid -> R.string.ink_surface_grid_description
@@ -340,6 +355,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         gestureViewport = null
         cancelInteraction(null)
         pasteHold.cancel()
+        pdfText.cancel()
         selection.cancelActiveGesture()
         clearHoverPreview()
     }
@@ -358,7 +374,20 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             parent?.requestDisallowInterceptTouchEvent(false)
         }
         val actionToolType = event.getToolType(event.actionIndex)
-        fingerFilter.onTouchEvent(event, penActive = activeMode != null || selection.penActive || pasteHold.isActive)
+        fingerFilter.onTouchEvent(event, penActive = activeMode != null || selection.penActive || pasteHold.isActive || pdfText.penActive)
+        if(tool==InkTool.TEXT) {
+            val containsPen=(0 until event.pointerCount).any { index ->
+                event.getToolType(index)==MotionEvent.TOOL_TYPE_STYLUS || event.getToolType(index)==MotionEvent.TOOL_TYPE_ERASER
+            }
+            if(containsPen || pdfText.penActive) {
+                if((event.actionMasked==MotionEvent.ACTION_DOWN || event.actionMasked==MotionEvent.ACTION_POINTER_DOWN) &&
+                    (actionToolType==MotionEvent.TOOL_TYPE_STYLUS || actionToolType==MotionEvent.TOOL_TYPE_ERASER)) {
+                    onMenuDismissRequested();undoDetector.reset();cancelFingerNavigation(event)
+                }
+                pdfText.handle(event,true)
+            }
+            return true
+        }
         if(pasteHold.onEvent(event,tool==InkTool.PEN || tool==InkTool.LASSO)) return true
         if (activeMode == null && selection.handlePen(event, tool == InkTool.LASSO)) {
             if (actionToolType == MotionEvent.TOOL_TYPE_STYLUS &&
@@ -676,6 +705,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         inProgressView.motionEventToViewTransform = Matrix()
         committedView.setTransform(currentPage, documentToView)
         selection.setTransform(documentToView)
+        pdfText.setTransform(documentToView)
         refreshHoverPreview()
     }
 
@@ -701,6 +731,9 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private fun handleFingerEvent(event: MotionEvent, allowUndo: Boolean) {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             gestureViewport = floatArrayOf(viewportScale, viewportPanX, viewportPanY)
+        }
+        if (tool==InkTool.TEXT && pdfText.handle(event,false)) {
+            menuTapDetector.reset();return
         }
         if (selection.handleFinger(event)) {
             menuTapDetector.reset(); undoDetector.reset(); cancelFingerNavigation(event)
@@ -754,7 +787,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     )
 
     private fun refreshHoverPreview() {
-        if (!isStylusHoverActive || tool == InkTool.LASSO || !mapToDocument(hoverX, hoverY)) {
+        if (!isStylusHoverActive || (tool == InkTool.LASSO || tool==InkTool.TEXT) || !mapToDocument(hoverX, hoverY)) {
             hoverPreviewView.hide()
             return
         }
@@ -1000,7 +1033,7 @@ private class CommittedInkView(context: Context) : View(context) {
     }
 
     fun setPage(page: NotePage) {
-        if (this.page?.id != page.id) { cache.clear(); nextGroup = 0 }
+        if (this.page?.id != page.id) { pdfBackground=null;cache.clear();nextGroup=0 }
         this.page = page
         val oldChunks = java.util.IdentityHashMap<CachedStroke, RenderChunk>()
         chunks.forEach { oldChunks[it.strokes.first()] = it }
@@ -1192,8 +1225,15 @@ private class CommittedInkView(context: Context) : View(context) {
         super.onDetachedFromWindow()
     }
 
+    private var pdfBackground:android.graphics.Bitmap?=null
+    private val pdfPaint=Paint(Paint.FILTER_BITMAP_FLAG)
+    fun setPdfBackground(bitmap:android.graphics.Bitmap?) { pdfBackground=bitmap;invalidate() }
+
     private fun drawPaperBackground(canvas: Canvas, page: NotePage) {
         when (val background = page.background) {
+            is PageBackground.Pdf -> pdfBackground?.let { bitmap ->
+                canvas.drawBitmap(bitmap,null,RectF(0f,0f,page.widthPoints,page.heightPoints),pdfPaint)
+            }
             PageBackground.Blank -> Unit
             is PageBackground.Ruled -> {
                 paperLinePaint.color = background.lineColorArgb.toInt()

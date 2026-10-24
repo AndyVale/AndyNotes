@@ -31,8 +31,13 @@ fun LibraryRoute(
             }
         }
     }
+    val importPicker=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { viewModel.importPdf(it.toString()) }
+    }
     LibraryScreen(
         state = state,
+        onImportPdf={importPicker.launch(arrayOf("application/pdf"))},
+        onCancelPdf=viewModel::cancelPdf,
         onCreateNote = viewModel::createNote,
         onCreateFolder = viewModel::createFolder,
         onOpenFolder = viewModel::openFolder,

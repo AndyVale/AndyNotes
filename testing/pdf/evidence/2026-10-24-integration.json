@@ -1,0 +1,123 @@
+{
+  "recorded_date": "2026-10-24",
+  "scope": "PDFium 8111 native and app integration; synthetic content only",
+  "devices": {
+    "tcl": {
+      "device": "TCL 9469X API 36",
+      "native_tests_passed": 4,
+      "app_workflow_tests_passed": 3,
+      "independent_native_exports": 10,
+      "timings_ms": {
+        "INSPECT": {
+          "samples": 17,
+          "workerMillis": {
+            "p95": 30,
+            "max": 30
+          },
+          "roundTripMillis": {
+            "p95": 320,
+            "max": 320
+          }
+        },
+        "TEXT": {
+          "samples": 58,
+          "workerMillis": {
+            "p95": 54,
+            "max": 58
+          },
+          "roundTripMillis": {
+            "p95": 343,
+            "max": 365
+          }
+        },
+        "RENDER": {
+          "samples": 29,
+          "workerMillis": {
+            "p95": 160,
+            "max": 167
+          },
+          "roundTripMillis": {
+            "p95": 433,
+            "max": 498
+          }
+        },
+        "EXPORT": {
+          "samples": 11,
+          "workerMillis": {
+            "p95": 60,
+            "max": 60
+          },
+          "roundTripMillis": {
+            "p95": 372,
+            "max": 372
+          }
+        }
+      },
+      "measured_operations": 121
+    },
+    "api33": {
+      "device": "Pixel 6 ARM64 emulator API 33",
+      "native_tests_passed": 4,
+      "app_workflow_tests_passed": 3,
+      "independent_native_exports": 10,
+      "timings_ms": {
+        "INSPECT": {
+          "samples": 17,
+          "workerMillis": {
+            "p95": 31,
+            "max": 31
+          },
+          "roundTripMillis": {
+            "p95": 159,
+            "max": 159
+          }
+        },
+        "TEXT": {
+          "samples": 58,
+          "workerMillis": {
+            "p95": 13,
+            "max": 15
+          },
+          "roundTripMillis": {
+            "p95": 138,
+            "max": 174
+          }
+        },
+        "RENDER": {
+          "samples": 29,
+          "workerMillis": {
+            "p95": 31,
+            "max": 37
+          },
+          "roundTripMillis": {
+            "p95": 128,
+            "max": 132
+          }
+        },
+        "EXPORT": {
+          "samples": 11,
+          "workerMillis": {
+            "p95": 25,
+            "max": 25
+          },
+          "roundTripMillis": {
+            "p95": 134,
+            "max": 134
+          }
+        }
+      },
+      "measured_operations": 121
+    }
+  },
+  "independent_app_verification": {
+    "pages": 6,
+    "text_geometry_original_vectors": "pass",
+    "paper_vectors": "pass",
+    "unaffected_regions": "identical",
+    "repeated_exports": "identical"
+  },
+  "local_tests_passed": 173,
+  "lint": "passed",
+  "assembly": "passed",
+  "apk_16kb_zip_alignment": "passed"
+}

@@ -235,3 +235,18 @@ only for paper pages and label the mixed-document bulk target “All paper pages
 and future pages”. New pages after PDFs use the future paper preset, otherwise A4.
 These controls and behaviors are pending milestones 2–4, not implemented claims.
 See [PDF proof and delivery boundaries](pdf-backend.md).
+
+## PDF controls — 24 October 2026
+
+Import PDF in the library uses Android's document picker and opens the new note.
+The fixed Text icon follows Lasso and precedes Undo. Entering Text clears stroke
+selection; leaving it clears the page-local PDF text range. Tap a word or drag a
+range, adjust the reachable handles, then press Copy. Scans give explicit no-text
+feedback. Text creates no ink, document revisions or Undo entries.
+
+The editor overflow menu contains Export PDF, which opens a destination picker
+and shows progress/cancellation. PDF backgrounds retain fixed size/pattern.
+Current-page paper changes are disabled there; mixed notes label the bulk target
+All paper pages and future pages. Add inserts the future preset, otherwise A4,
+without duplicating the PDF. The preview uses that same rule. Paper, PDF pixels,
+ink, text highlights and controls share the existing canvas viewport and clipping.

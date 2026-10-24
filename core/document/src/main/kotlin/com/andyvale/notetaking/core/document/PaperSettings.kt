@@ -8,13 +8,16 @@ data class PaperSettings(val widthPoints: Float, val heightPoints: Float, val ba
     fun requireValid(): PaperSettings = apply {
         require(widthPoints.isFinite() && widthPoints > 0f) { "Page width must be a positive finite size." }
         require(heightPoints.isFinite() && heightPoints > 0f) { "Page height must be a positive finite size." }
+        require(background !is PageBackground.Pdf) { "Imported PDF backgrounds are fixed." }
         background.requireValid()
     }
 }
 
 enum class PaperSettingsTarget { CURRENT_PAGE, FUTURE_PAGES, ALL_PAGES }
 
-fun NotePage.paperSettings() = PaperSettings(widthPoints, heightPoints, background)
+fun NotePage.paperSettings() = if (background is PageBackground.Pdf)
+    PaperSettings(PaperSizes.A4_WIDTH_POINTS, PaperSizes.A4_HEIGHT_POINTS, PageBackground.Blank)
+    else PaperSettings(widthPoints, heightPoints, background)
 
 /** Conservative pen bounds include pressure expansion; the document and original samples remain intact. */
 fun NotePage.resizeWouldHideInk(settings: PaperSettings): Boolean {

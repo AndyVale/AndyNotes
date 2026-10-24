@@ -32,6 +32,32 @@ class FileDocumentStoreTest {
     val temporaryFolder = TemporaryFolder()
 
     @Test
+    fun schemaFourRetainsExactPdfGeometryAndSchemaThreeStillOpens() = runTest {
+        val root=temporaryFolder.newFolder("pdf-schema")
+        val store=FileDocumentStore(root,StandardTestDispatcher(testScheduler),directorySync={})
+        val base=blankDocument()
+        val geometry=com.andyvale.notetaking.core.document.PdfPageGeometry(
+            com.andyvale.notetaking.core.document.PdfBox(0.0,0.0,420.123456,595.987654),
+            com.andyvale.notetaking.core.document.PdfBox(0.0,0.0,420.123456,595.987654),0,1.0,420.123456,595.987654,
+            com.andyvale.notetaking.core.document.PdfTransform(1.0,0.0,0.0,-1.0,0.0,595.987654))
+        val background=PageBackground.Pdf(com.andyvale.notetaking.core.document.PdfAssetReference(base.id,"original","a".repeat(64)),0,geometry)
+        val pdf=base.copy(pages=listOf(base.pages.single().copy(widthPoints=geometry.widthPoints.toFloat(),heightPoints=geometry.heightPoints.toFloat(),background=background)))
+        store.stageImport(pdf)
+        assertTrue(store.scan().documents.isEmpty())
+        store.publishImport(pdf.id)
+        assertEquals(pdf,store.load(pdf.id))
+        store.stageImport(base.copy(id="interrupted"))
+        store.discardInterruptedImports()
+        assertEquals(null,store.load("interrupted"))
+        assertEquals(pdf,store.load(pdf.id))
+        val legacy=base.copy(id="legacy")
+        store.write(legacy)
+        val snapshot=java.io.File(root,"legacy/revisions").listFiles()!!.single { it.extension=="json" }
+        snapshot.writeText(snapshot.readText().replace("\"schemaVersion\":4","\"schemaVersion\":3"))
+        assertEquals(legacy,store.load(legacy.id))
+    }
+
+    @Test
     fun scaledRotatedAndMirroredInkReopensWithBrushAndMetadata() = runTest {
         val root=temporaryFolder.newFolder("transformed-strokes")
         val store=FileDocumentStore(root,StandardTestDispatcher(testScheduler),directorySync={})
@@ -189,7 +215,7 @@ class FileDocumentStoreTest {
         val document = addStroke(blankDocument(), "stroke", 0)
         store.write(document)
         root.resolve("document/revisions/00000000000000000002.json")
-            .writeText("""{"schemaVersion":4,"document":{}}""")
+            .writeText("""{"schemaVersion":99,"document":{}}""")
 
         val failure = runCatching { store.load(document.id) }.exceptionOrNull()
 
@@ -223,7 +249,7 @@ class FileDocumentStoreTest {
 
         assertEquals(document, store.load(document.id))
         val encoded = root.resolve("document/revisions/00000000000000000001.json").readText()
-        assertTrue(encoded.contains("\"schemaVersion\":3"))
+        assertTrue(encoded.contains("\"schemaVersion\":4"))
     }
 
     @Test

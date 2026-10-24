@@ -36,6 +36,7 @@ include(
     ":core:contracts",
     ":core:document",
     ":data:library",
+    ":data:transfer",
     ":engine:ink",
     ":engine:pdf",
     ":feature:editor",

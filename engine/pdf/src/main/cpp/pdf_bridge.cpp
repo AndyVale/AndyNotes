@@ -250,13 +250,42 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_render(JNIEnv* env, jobject, j
 extern "C" JNIEXPORT void JNICALL
 Java_com_andyvale_notetaking_engine_pdf_PdfNative_export(JNIEnv* env, jobject, jint fd, jint requestFd, jint outputFd) {
     try {
-        Source src(fd); Request request(requestFd);
-        require(request.integer() == 0x50444631 && request.integer() == src.pages.size(), "INVALID");
+        Request request(requestFd);
+        auto magic=request.integer(); require(magic==0x50444631 || magic==0x50444632,"INVALID");
+        auto count=request.integer(); require(count>0 && count<=MaxPages,"LIMIT");
+        std::unique_ptr<Source> src;
+        if(magic==0x50444631) { src=std::make_unique<Source>(fd); require(count==src->pages.size(),"INVALID"); }
+        std::vector<int> sourceIndices;
         Document ink;
         std::vector<bool> hasInk;
-        for (size_t index=0; index<src.pages.size(); ++index) {
-            const auto& info = src.metadata[index];
+        for (size_t index=0; index<count; ++index) {
+            int sourceIndex=int(index); int pattern=0; float spacing=24; uint32_t paperColor=0xffd7dee8;
+            PageInfo info{};
+            if(magic==0x50444632) {
+                sourceIndex=static_cast<int32_t>(request.integer());
+                info.w=request.real();info.h=request.real();
+                require(info.w>0 && info.w<=14400 && info.h>0 && info.h<=14400,"LIMIT");
+                pattern=int(request.integer());spacing=request.real();paperColor=request.integer();
+                require(pattern>=0 && pattern<=2 && spacing>=1,"INVALID");
+                if(sourceIndex>=0 && !src) src=std::make_unique<Source>(fd);
+            }
+            if(sourceIndex>=0) {
+                require(src && size_t(sourceIndex)<src->pages.size(),"INVALID");
+                if(magic==0x50444632) require(std::abs(info.w-src->metadata[sourceIndex].w)<0.01 && std::abs(info.h-src->metadata[sourceIndex].h)<0.01,"INVALID");
+                info=src->metadata[sourceIndex];
+            }
+            sourceIndices.push_back(sourceIndex);
             Page page(FPDFPage_New(ink.value,int(index),info.w,info.h));
+            if(sourceIndex<0 && pattern>0) {
+                auto line=[&](float x1,float y1,float x2,float y2) {
+                    auto path=FPDFPageObj_CreateNewPath(x1,y1);require(path,"LIMIT");
+                    if(!FPDFPath_LineTo(path,x2,y2) || !FPDFPageObj_SetStrokeColor(path,(paperColor>>16)&255,(paperColor>>8)&255,paperColor&255,(paperColor>>24)&255) ||
+                        !FPDFPageObj_SetStrokeWidth(path,0.6f) || !FPDFPath_SetDrawMode(path,0,1)) { FPDFPageObj_Destroy(path); throw Failure("INVALID"); }
+                    FPDFPage_InsertObject(page.value,path);
+                };
+                for(float y=spacing;y<info.h;y+=spacing) line(0,float(info.h)-y,float(info.w),float(info.h)-y);
+                if(pattern==2) for(float x=spacing;x<info.w;x+=spacing) line(x,0,x,float(info.h));
+            }
             auto shapes = request.integer(); require(shapes <= 10000, "LIMIT"); hasInk.push_back(shapes > 0);
             for (uint32_t shape=0; shape<shapes; ++shape) {
                 auto argb = request.integer(); auto contours = request.integer();
@@ -290,10 +319,13 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_export(JNIEnv* env, jobject, j
         // QPDF owns page structure/copying. PDFium only constructs vector overlay pages.
         QPDF result; result.emptyPDF();
         auto& dest = QPDFPageDocumentHelper::get(result);
-        for (auto& page : src.pages) dest.addPage(page,false);
+        for(size_t i=0;i<count;++i) {
+            if(sourceIndices[i]>=0) dest.addPage(src->pages[sourceIndices[i]],false);
+            else dest.addPage(overlayPages[i],false);
+        }
         auto pages = dest.getAllPages();
         for (size_t i=0; i<pages.size(); ++i) {
-            if (!hasInk[i]) continue;
+            if (!hasInk[i] || sourceIndices[i]<0) continue;
             auto& page = pages[i];
             auto form = result.copyForeignObject(overlayPages[i].getFormXObjectForPage());
             auto resources = page.getAttribute("/Resources",true);
@@ -302,8 +334,24 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_export(JNIEnv* env, jobject, j
             require(!content.empty(), "INVALID");
             resources.mergeResources(QPDFObjectHandle::parse("<< /XObject << >> >>"));
             resources.getKey("/XObject").replaceKey(name,form);
-            page.addPageContents(result.newStream("q\n"),true);
-            page.addPageContents(result.newStream("\nQ\n"+content),false);
+            auto existing=page.getObjectHandle().getKey("/Annots");
+            if(existing.isArray() && existing.getArrayNItems()>0) {
+                // Keep original static annotations intact, with handwriting above them.
+                // A printable vector Stamp appearance avoids rasterizing their appearance
+                // or hiding it beneath PDF annotation rendering order.
+                auto appearance=result.newStream(content);
+                auto dict=appearance.getDict();
+                dict.replaceKey("/Type",QPDFObjectHandle::newName("/XObject"));
+                dict.replaceKey("/Subtype",QPDFObjectHandle::newName("/Form"));
+                auto box=page.getCropBox();
+                dict.replaceKey("/BBox",box);dict.replaceKey("/Resources",resources);
+                auto stamp=QPDFObjectHandle::parse("<< /Type /Annot /Subtype /Stamp /F 4 /AP << >> >>");
+                stamp.replaceKey("/Rect",box);stamp.getKey("/AP").replaceKey("/N",appearance);
+                existing.appendItem(result.makeIndirectObject(stamp));
+            } else {
+                page.addPageContents(result.newStream("q\n"),true);
+                page.addPageContents(result.newStream("\nQ\n"+content),false);
+            }
         }
         require(ftruncate(outputFd,0)==0 && lseek(outputFd,0,SEEK_SET)==0, "IO");
         Output output(outputFd); QPDFWriter writer(result);

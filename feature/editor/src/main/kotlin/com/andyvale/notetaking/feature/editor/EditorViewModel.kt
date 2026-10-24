@@ -55,6 +55,7 @@ data class EditorUiState(
     val message: String? = null,
     val penColors: PenColorState = PenColorState(),
     val pendingPaperChange: PaperChangeConfirmation? = null,
+    val pdfProgress: com.andyvale.notetaking.core.contracts.PdfProgress? = null,
 )
 
 data class SelectionColorRequest(val id:String,val pageId:String,val strokeIds:Set<String>,val argb:Int)
@@ -73,10 +74,30 @@ class EditorViewModel @AssistedInject constructor(
     private val repository: DocumentRepository,
     private val identityGenerator: IdentityGenerator,
     private val preferences: EditorPreferencesRepository,
+    private val pdfTransfer: com.andyvale.notetaking.core.contracts.PdfTransfer? = null,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = mutableUiState.asStateFlow()
     private var session: DocumentSession? = null
+
+    private var exportJob:kotlinx.coroutines.Job?=null
+    fun exportPdf(destination:String) {
+        if(exportJob?.isActive==true)return
+        exportJob=viewModelScope.launch {
+            try {
+                when(val outcome=checkNotNull(pdfTransfer).exportPdf(documentId,destination) { progress ->
+                    mutableUiState.update { it.copy(pdfProgress=progress) }
+                }) {
+                    com.andyvale.notetaking.core.contracts.PdfExportOutcome.Exported -> pdfFeedback("PDF exported successfully.")
+                    is com.andyvale.notetaking.core.contracts.PdfExportOutcome.Failed -> pdfFeedback(outcome.message)
+                }
+            } catch(cancellation:kotlinx.coroutines.CancellationException) { pdfFeedback("PDF export canceled. A document provider may leave an incomplete file; remove it if present.");throw cancellation }
+            catch(_:Exception) { pdfFeedback("PDF export failed. Check available storage and try again.") }
+            finally { mutableUiState.update { it.copy(pdfProgress=null) } }
+        }
+    }
+    fun cancelPdf() { if(mutableUiState.value.pdfProgress?.canCancel==true) exportJob?.cancel() }
+    fun pdfFeedback(message:String) { mutableUiState.update { it.copy(message=message) } }
 
     init {
         viewModelScope.launch {
@@ -120,7 +141,8 @@ class EditorViewModel @AssistedInject constructor(
     }
 
     fun selectTool(tool: InkTool) {
-        mutableUiState.update { it.copy(selectedTool = tool, eraserTool = if (tool == InkTool.STROKE_ERASER || tool == InkTool.REGULAR_ERASER) tool else it.eraserTool, message = null) }
+        mutableUiState.update { it.copy(selectedTool = tool,
+                selectedStrokeIds = if(tool==InkTool.TEXT) emptySet() else it.selectedStrokeIds, eraserTool = if (tool == InkTool.STROKE_ERASER || tool == InkTool.REGULAR_ERASER) tool else it.eraserTool, message = null) }
     }
 
     fun setLassoSettings(settings: com.andyvale.notetaking.core.document.LassoSettings) {
@@ -331,7 +353,7 @@ class EditorViewModel @AssistedInject constructor(
         val affected = when (target) {
             PaperSettingsTarget.CURRENT_PAGE -> document.pages.filter { it.id == pageId }
             PaperSettingsTarget.FUTURE_PAGES -> emptyList()
-            PaperSettingsTarget.ALL_PAGES -> document.pages
+            PaperSettingsTarget.ALL_PAGES -> document.pages.filter { it.background !is PageBackground.Pdf }
         }
         if (affected.any { it.resizeWouldHideInk(settings) }) {
             mutableUiState.update { it.copy(pendingPaperChange = PaperChangeConfirmation(pageId, settings, target, document.revision)) }
@@ -353,7 +375,7 @@ class EditorViewModel @AssistedInject constructor(
         val document = currentSession.state.value.document
         if (target == PaperSettingsTarget.FUTURE_PAGES && document.newPagePreset == settings) return
         if (target == PaperSettingsTarget.CURRENT_PAGE && document.pages.any { it.id == pageId && it.paperSettings() == settings }) return
-        if (target == PaperSettingsTarget.ALL_PAGES && document.newPagePreset == settings && document.pages.all { it.paperSettings() == settings }) return
+        if (target == PaperSettingsTarget.ALL_PAGES && document.newPagePreset == settings && document.pages.filter { it.background !is PageBackground.Pdf }.all { it.paperSettings() == settings }) return
         submit(currentSession, DocumentCommand.ChangePaperSettings(identityGenerator.nextIdentity(), pageId, settings, target))
     }
 

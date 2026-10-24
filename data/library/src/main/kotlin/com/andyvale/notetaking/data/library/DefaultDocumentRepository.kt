@@ -55,11 +55,13 @@ internal class DefaultDocumentRepository @Inject constructor(
     @ApplicationScope private val applicationScope: CoroutineScope,
     private val currentTime: CurrentTime,
     private val identityGenerator: IdentityGenerator,
+    private val assets: com.andyvale.notetaking.core.contracts.AssetStore? = null,
 ) : DocumentRepository {
     private val repositoryMutex = Mutex()
     private val sessions = mutableMapOf<String, DefaultDocumentSession>()
     private val summaries = mutableMapOf<String, DocumentSummary>()
     private var index = LibraryIndex()
+    private var recoveredAssets=false
     private val mutableLibraryState = MutableStateFlow(LibraryState())
     override val libraryState: StateFlow<LibraryState> = mutableLibraryState.asStateFlow()
 
@@ -72,7 +74,12 @@ internal class DefaultDocumentRepository @Inject constructor(
         try {
             index = indexStore.load()
             val cleanupFailures = cleanupDeletedDocuments()
+            if(!recoveredAssets) store.discardInterruptedImports()
             val scan = store.scan()
+            if(!recoveredAssets && scan.warnings.isEmpty()) {
+                assets?.discardUnpublishedAssets(scan.documents.mapTo(mutableSetOf()) { it.id })
+                recoveredAssets=true
+            }
             val visibleDocuments = scan.documents.filterNot { it.id in index.deletedDocumentIds }
             val storedDocumentIds = scan.documents.mapTo(mutableSetOf()) { it.id }
             val placedDocumentIds = index.placements.mapTo(mutableSetOf()) { it.documentId }
@@ -146,6 +153,57 @@ internal class DefaultDocumentRepository @Inject constructor(
         } catch (_: Exception) {
             rollbackPlacement(document.id)
             CreateDocumentOutcome.Failed("The note could not be created in private storage.")
+        }
+    }
+
+    override suspend fun importDocument(document: NoteDocument, parentFolderId: String?): CreateDocumentOutcome =
+        repositoryMutex.withLock {
+            if (parentFolderId != null && index.folders.none { it.id == parentFolderId })
+                return@withLock CreateDocumentOutcome.Failed("The destination folder no longer exists.")
+            if (document.id in summaries) return@withLock CreateDocumentOutcome.Failed("The note already exists.")
+            try {
+                document.pages.mapNotNull { it.background as? com.andyvale.notetaking.core.document.PageBackground.Pdf }
+                    .map { it.asset }.distinct().forEach { reference ->
+                        checkNotNull(assets).openPdf(reference).use { }
+                    }
+                store.stageImport(document)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    persistIndex { it.copy(placements=it.placements+DocumentPlacement(document.id,parentFolderId)) }
+                    store.publishImport(document.id)
+                    summaries[document.id]=document.toSummary()
+                    publishLibrary()
+                }
+                CreateDocumentOutcome.Created(document.id)
+            } catch (cancellation: CancellationException) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { store.discardImport(document.id) }
+                throw cancellation
+            } catch (_: Exception) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    // A durable tombstone prevents a partially published import becoming visible on refresh.
+                    runCatching { persistIndex { it.copy(placements=it.placements.filterNot { p -> p.documentId==document.id },
+                        deletedDocumentIds=it.deletedDocumentIds+document.id) } }
+                    runCatching { store.delete(document.id) }
+                    runCatching { store.discardImport(document.id) }
+                }
+                CreateDocumentOutcome.Failed("The PDF note could not be published safely. Check storage and retry.")
+            }
+        }
+
+    override suspend fun durableSnapshot(documentId: String): NoteDocument? {
+        val opened=openDocument(documentId) as? OpenDocumentOutcome.Opened ?: return null
+        return (opened.session as DefaultDocumentSession).durableSnapshot()
+    }
+
+    override suspend fun pdfExportSnapshot(documentId:String):com.andyvale.notetaking.core.contracts.PdfExportSnapshot? {
+        val snapshot=durableSnapshot(documentId) ?: return null
+        return repositoryMutex.withLock {
+            if(documentId in index.deletedDocumentIds || documentId !in summaries) return@withLock null
+            val opened=linkedMapOf<com.andyvale.notetaking.core.document.PdfAssetReference,java.io.FileInputStream>()
+            try {
+                snapshot.pages.mapNotNull { it.background as? com.andyvale.notetaking.core.document.PageBackground.Pdf }
+                    .map { it.asset }.distinct().forEach { opened[it]=checkNotNull(assets).openPdf(it) }
+                com.andyvale.notetaking.core.contracts.PdfExportSnapshot(snapshot,opened.toMap())
+            } catch(error:Exception) { opened.values.forEach { it.close() };throw error }
         }
     }
 
@@ -336,7 +394,7 @@ internal class DefaultDocumentRepository @Inject constructor(
         publishLibrary()
         val failedCleanup = mutableSetOf<String>()
         for (id in documentIds) {
-            try { store.delete(id) }
+            try { store.delete(id);assets?.deleteDocumentAssets(id) }
             catch (cancellation: CancellationException) { throw cancellation }
             catch (_: Exception) { failedCleanup += id }
         }
@@ -379,6 +437,7 @@ internal class DefaultDocumentRepository @Inject constructor(
 
         val cleanupWarning = try {
             store.delete(documentId)
+            assets?.deleteDocumentAssets(documentId)
             try {
                 persistIndex { current ->
                     current.copy(deletedDocumentIds = current.deletedDocumentIds - documentId)
@@ -445,6 +504,7 @@ internal class DefaultDocumentRepository @Inject constructor(
         documentIds.forEach { documentId ->
             try {
                 store.delete(documentId)
+            assets?.deleteDocumentAssets(documentId)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
@@ -534,6 +594,7 @@ internal class DefaultDocumentRepository @Inject constructor(
         index.deletedDocumentIds.forEach { documentId ->
             try {
                 store.delete(documentId)
+                assets?.deleteDocumentAssets(documentId)
                 cleaned += documentId
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -581,6 +642,7 @@ private class DefaultDocumentSession(
     private val onDurable: (NoteDocument) -> Unit,
 ) : DocumentSession {
     private val lock = Any()
+    private var durableDocument=initialDocument
     private val saves = Channel<NoteDocument>(Channel.CONFLATED)
     private val undoHistory = ArrayDeque<NoteDocument>()
     private var deleted = false
@@ -594,6 +656,13 @@ private class DefaultDocumentSession(
     override val state: StateFlow<DocumentSessionState> = mutableState.asStateFlow()
     private val saveJob: Job = applicationScope.launch {
         for (snapshot in saves) persist(snapshot)
+    }
+
+    suspend fun durableSnapshot(): NoteDocument {
+        val target=synchronized(lock) { mutableState.value.document.revision }
+        val saved=state.first { it.durableRevision >= target || it.saveStatus == SaveStatus.FAILED }
+        check(saved.saveStatus != SaveStatus.FAILED) { "Save the note successfully before exporting." }
+        return synchronized(lock) { check(!deleted); durableDocument }
     }
 
     override fun submit(command: DocumentCommand): CommandSubmission = synchronized(lock) {
@@ -698,6 +767,7 @@ private class DefaultDocumentSession(
             if (deleted) return
             val current = mutableState.value
             val durableRevision = maxOf(current.durableRevision, snapshot.revision)
+            if (snapshot.revision >= durableDocument.revision) durableDocument=snapshot
             mutableState.value = current.copy(
                 durableRevision = durableRevision,
                 saveStatus = if (current.document.revision == durableRevision) {

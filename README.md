@@ -7,8 +7,7 @@ Xournal++ projects.
 creates private A4 notes, records pressure-aware stylus strokes, supports whole-
 stroke and regular partial erasing, saves durable local revisions, renames notes,
 and organizes them in nested folders. It also provides page controls, paper
-backgrounds, and session undo. User-facing import and export remain unimplemented; a standalone PDF backend proof
-is available for review. Unless
+backgrounds, session undo, offline PDF import, selectable PDF text, and single-note PDF export. Unless
 explicitly identified as implemented, the product features below remain
 requirements. Design baseline: 20 October 2026; latest eraser verification:
 23 October 2026.
@@ -19,7 +18,7 @@ requirements. Design baseline: 20 October 2026; latest eraser verification:
   edge-to-edge system-bar handling. “NoteTaking” is a provisional display/project
   name; the application ID is `com.andyvale.notetaking`.
 - Real `core:document`, `core:contracts`, `data:library`, `engine:ink`,
-  `engine:pdf`, `feature:library`, and `feature:editor` modules, added only for responsibilities
+  `engine:pdf`, `data:transfer`, `feature:library`, and `feature:editor` modules, added only for responsibilities
   implemented in this milestone.
 - A private library that creates and reopens blank portrait A4 notes. Each note
   starts with one blank page and one editable ordered layer.
@@ -92,20 +91,28 @@ requirements. Design baseline: 20 October 2026; latest eraser verification:
 - Pure model/geometry tests, repository failure/recovery tests, Robolectric Compose
   behavior tests, Hilt instrumented app tests, real private-file tests, synthetic
   stylus/finger tests, and JaCoCo reporting.
-- An offline PDF backend proof in a separate test module. Private on-device Android
-  sandboxes separate rendering/text from export. QPDF reads exact page metadata
-  and copies original pages; PDFium renders/extracts text and builds vector Ink
-  overlays. Ten synthetic fixtures and independent pypdf/Poppler checks verify
-  text, vectors, crop, rotation, UserUnit and repeated exports on API 33 and TCL.
-  The production app does not depend on this module yet. The requested 2.0.3 package
-  contains a February 2024 native engine; review its age before enabling imports.
-  See [PDF proof, measurements and remaining gates](docs/pdf-backend.md).
+- Offline PDF import through **Import PDF** in the current library folder. The app
+  owns the original bytes; pages keep their original size, crop, rotation and scale.
+  Pen, erasers and lasso edit handwriting above the immutable PDF background.
+  Add creates a paper page using the future preset, otherwise A4. Paper settings
+  leave PDF pages fixed and bulk changes apply to paper pages and future pages.
+- A **Text** tool after Lasso selects existing PDF words/ranges with pen or eligible
+  finger, shows selection handles, and copies via an explicit Copy button. Textless
+  scans remain viewable/annotatable; OCR and typed text are deferred.
+- **Export PDF** in the editor overflow menu exports every page from one durable
+  revision. Original PDF text/vectors stay intact; handwriting and paper patterns
+  export as vectors. Progress and cancellation are available. Encrypted PDFs,
+  forms and unsupported active structures are refused clearly. Runtime processing
+  stays on-device in private isolated workers with bounded results; there is no
+  network service. PDFium chromium/8111, QPDF 12.4.2 and their notices are pinned.
+  See [PDF implementation, evidence and limits](docs/pdf-backend.md).
 - A pinned, checksummed Gradle Wrapper and centralized dependency versions.
 
 The current save format is an initial private format, not an export format. It
 writes immutable full-document snapshots after completed edits; log compaction,
-assets, migrations from older schemas, and measured save latency remain later
-reliability work.
+incremental persistence and measured save latency remain later reliability work.
+New writes use schema 4, retaining readers for schemas 1–3; older builds cannot
+read schema 4. PDF assets are private immutable dependencies of the note.
 
 ## What the app is for
 
@@ -214,7 +221,7 @@ not need a recognition engine, mathematical conversion UI, or encryption feature
 | Document | Purpose |
 | --- | --- |
 | [AGENTS.md](AGENTS.md) | Architecture, planned Android module structure, coding standards, skill requirements, and commit rules. |
-| [PDF backend proof](docs/pdf-backend.md) | Offline native adapter, synthetic fixtures, actual fidelity evidence and remaining PDF milestones. |
+| [PDF integration](docs/pdf-backend.md) | Offline native adapter, synthetic fixtures, actual fidelity evidence and remaining PDF milestones. |
 | [Storage and formats](docs/storage-and-formats.md) | Ownership, autosave, recovery, `.xopp`, complete-project import/export, and PDF fidelity. |
 | [Library navigation](docs/library-navigation.md) | Icon layout, title renaming, parent entries, and drag-and-drop moves. |
 | [Ink integration](docs/ink.md) | Input handling, Ink API boundaries, coordinate systems, tool semantics, and device validation. |
@@ -260,7 +267,7 @@ test, lint, and coverage reports are under `app/build/reports/`.
 | Android SDK | compile/target 37, minimum 33, Build Tools 36.0.0 |
 | AndroidX Ink / motion prediction | 1.0.0 stable / 1.0.0 stable |
 | PDF proof native tools | NDK 29.0.14206865 / CMake 3.31.6 |
-| PDF proof libraries | PdfiumAndroidKt core 2.0.3 distribution / QPDF 12.4.2 / libjpeg-turbo 3.2.0 |
+| PDF proof libraries | PDFium chromium/8111 / QPDF 12.4.2 / libjpeg-turbo 3.2.0 |
 
 On 21 October 2026, Gradle configuration, all local tests, lint, debug assembly,
 Android Studio Gradle sync, and the library/editor Compose previews passed. The

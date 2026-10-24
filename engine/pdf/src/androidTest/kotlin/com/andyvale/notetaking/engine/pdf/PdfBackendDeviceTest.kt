@@ -107,7 +107,7 @@ class PdfBackendDeviceTest {
 
     @Test fun copyOriginalPagesAndRealInkOutlinesKeepsTextAndSourceBytesAcrossRepeatedExports() = runBlocking {
         PdfBackend(context).use { backend ->
-            for (name in listOf("static.pdf","user-unit.pdf","scan.pdf","crowded.pdf")) {
+            for (name in listOf("static.pdf","annotation-overlap.pdf","user-unit.pdf","scan.pdf","crowded.pdf")) {
                 val source=fixture(name)
                 val hash=MessageDigest.getInstance("SHA-256").digest(source.readBytes())
                 val metadataFile=File(root,"$name.metadata")

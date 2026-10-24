@@ -1,7 +1,7 @@
 # Testing strategy and acceptance
 
 Status: the foundation plus basic blank-note, stylus, whole-stroke eraser, and
-private-save test harnesses exist. Xournal++/PDF compatibility, process-death,
+private-save test harnesses exist. Broad Xournal++/PDF compatibility, process-death,
 physical-stylus/palm, broader performance coverage, and CI coverage remain planned and
 must be added with the capabilities they verify.
 
@@ -992,3 +992,47 @@ remain acceptance work for milestones 2–4. Test original-annotation overlap an
 all admitted static annotation types before claiming export fidelity. Physical
 palm/stylus acceptance remains separate. Never report a backend fixture export
 as the finished user import/export workflow.
+
+## PDF app integration — 24 October 2026
+
+The visible PDF workflow now runs in the main app, using synthetic checked-in
+fixtures and private on-device workers. See [feature behavior, evidence and
+limits](pdf-backend.md) and [reproducible fixtures/verifiers](../testing/pdf/README.md).
+
+Local regressions cover fixed PDF backgrounds, bulk paper settings/future preset,
+exact geometry in schema 4, schema 3 reads alongside existing 1/2 cases, unpublished
+staging/recovery, PDF word/range Copy, cancellation restoration, tool changes,
+textless feedback and highlight transforms with native graphics. The existing
+model/editor/library/Ink suite remains part of the review.
+
+`PdfWorkflowTest` uses real private storage/assets, isolated native workers and
+app-owned MediaStore test files. It imports, removes source access, writes/erases/
+undoes/transforms ink, adds paper, deletes/undoes a page, exports twice and reimports.
+It verifies Unicode/scalar extraction, source hashes, dimensions, visible Text and
+Export controls, paper-only output, encrypted refusal, cancellation before
+publication and missing-asset failure. Only its own notes/provider files are deleted.
+Run it through direct replacement installs and instrumentation as documented in
+the PDF guide; do not uninstall the main app or run a destructive main-app harness.
+
+Four native tests passed on TCL/API 36 and ARM64 API 33, including rotated/cropped
+annotation overlap. Independent pypdf/Poppler verification passed ten exports/28
+pages per device, preserving source text/content, static annotations, geometry,
+unaffected pixels and repeated-export identity. The six-page mixed app output
+also passed independent text/geometry/vector and pixel checks. The TCL window
+was exercised with actual import/destination pickers, a selected word and explicit
+Copy; Android's clipboard preview showed “Selectable”. A screenshot exposed a
+View.matrix shadowing bug in highlight drawing, now fixed and regression-tested.
+
+Remaining acceptance: broader static annotation subtypes, adversarial worker-death
+and mid-write provider failures, actual 16 KB-kernel execution, non-ARM64 runtime,
+fresh IDE sync, sustained crowded-editor latency, and physical palm/stylus comfort.
+Synthetic events and successful export do not establish those properties.
+
+Final integration verification: **173 local tests passed**, with no failures or
+skips; repository `lintDebug`, debug app/test assembly and 16 KB APK zip alignment
+passed. Three app workflow tests passed on each of TCL/API 36 and ARM64/API 33;
+the four native tests passed on both. Native-graphics tests also protect pen/palm
+pointer reordering, canceled palm lifts, two-finger handoff and combining-mark/
+supplementary-character clipboard content. Phone and tablet editor screenshots
+were visually reviewed, along with a Poppler rendering of the annotated export.
+No fresh Android Studio sync or physical pen/palm review was performed.

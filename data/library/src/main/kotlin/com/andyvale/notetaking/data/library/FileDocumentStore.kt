@@ -103,6 +103,27 @@ internal class FileDocumentStore(
         }
     }
 
+    override suspend fun stageImport(document: NoteDocument) {
+        FileDocumentStore(File(rootDirectory,".imports"),ioDispatcher,directorySync,json).write(document)
+    }
+    override suspend fun discardInterruptedImports(): Unit = withContext(ioDispatcher) {
+        val staging=File(rootDirectory,".imports")
+        check(!staging.exists() || staging.deleteRecursively())
+    }
+    override suspend fun publishImport(documentId: String): Unit = withContext(ioDispatcher) {
+        require(SAFE_ID.matches(documentId))
+        val source=File(File(rootDirectory,".imports"),documentId)
+        val destination=File(rootDirectory,documentId)
+        check(!destination.exists() && source.renameTo(destination)) { "Unable to publish imported note." }
+        directorySync(rootDirectory)
+        check(loadBlocking(documentId) != null)
+    }
+    override suspend fun discardImport(documentId: String): Unit = withContext(ioDispatcher) {
+        require(SAFE_ID.matches(documentId))
+        val directory=File(File(rootDirectory,".imports"),documentId)
+        check(!directory.exists() || directory.deleteRecursively())
+    }
+
     override suspend fun delete(documentId: String): Unit = withContext(ioDispatcher) {
         require(SAFE_ID.matches(documentId)) { "Unsafe document identity." }
         val documentDirectory = File(rootDirectory, documentId)
@@ -232,7 +253,7 @@ internal class FileDocumentStore(
     )
 
     private companion object {
-        const val CURRENT_SCHEMA_VERSION = 3
+        const val CURRENT_SCHEMA_VERSION = 4
         val SUPPORTED_SCHEMA_VERSIONS = 1..CURRENT_SCHEMA_VERSION
         const val MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024
         const val RETAINED_REVISIONS = 3

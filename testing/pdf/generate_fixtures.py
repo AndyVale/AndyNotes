@@ -120,6 +120,23 @@ def main():
     w.add_annotation(0, Rectangle(rect=(36, 210, 270, 250), interior_color='FFF2CC'))
     write('static.pdf', w, expected)
 
+    # Original static annotations intentionally overlap the new Ink path on all
+    # rotations. The app export must keep them underneath its vector handwriting.
+    overlap=PdfWriter()
+    for page in PdfReader(OUT / 'static.pdf').pages:
+        overlap.add_page(page)
+    for i,spec in enumerate(expected):
+        l,b,r,t=spec['crop_box'];u=spec['user_unit'];rotation=spec['rotation']
+        def raw(x,y):
+            if rotation==90:return (l+y/u,b+x/u)
+            if rotation==180:return (r-x/u,b+y/u)
+            if rotation==270:return (r-y/u,t-x/u)
+            return (l+x/u,t-y/u)
+        corners=[raw(x,y) for x in (60,185) for y in (170,220)]
+        xs,ys=zip(*corners)
+        overlap.add_annotation(i,Rectangle(rect=(min(xs),min(ys),max(xs),max(ys)),interior_color='FFF2CC'))
+    write('annotation-overlap.pdf',overlap,expected)
+
     w = PdfWriter()
     for rotation in (0, 90):
         p = sheet(300.5, 400.25, 'UserUnit 2.5', ['Physical size must include UserUnit.'])

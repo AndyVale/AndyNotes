@@ -108,9 +108,11 @@ fun NoteDocument.applyCommand(
         if (command.target == PaperSettingsTarget.CURRENT_PAGE && pages.none { it.id == command.pageId }) {
             return CommandResult.Rejected("The page no longer exists.")
         }
+        if (command.target == PaperSettingsTarget.CURRENT_PAGE && pages.any { it.id == command.pageId && it.background is PageBackground.Pdf })
+            return CommandResult.Rejected("Imported PDF pages have fixed backgrounds and dimensions.")
         val settings = command.settings
         val updated = pages.map { page ->
-            if (command.target == PaperSettingsTarget.ALL_PAGES || page.id == command.pageId)
+            if (page.background !is PageBackground.Pdf && (command.target == PaperSettingsTarget.ALL_PAGES || page.id == command.pageId))
                 page.copy(widthPoints = settings.widthPoints, heightPoints = settings.heightPoints, background = settings.background)
             else page
         }
@@ -140,6 +142,8 @@ fun NoteDocument.applyCommand(
     }
 
     if (command is DocumentCommand.ChangePageBackground) {
+        if (command.background is PageBackground.Pdf || pages.any { it.id == command.pageId && it.background is PageBackground.Pdf })
+            return CommandResult.Rejected("Imported PDF backgrounds are immutable.")
         val pageIndex = pages.indexOfFirst { it.id == command.pageId }
         if (pageIndex < 0) return CommandResult.Rejected("The page no longer exists.")
         if (pages[pageIndex].background == command.background) {

@@ -8,8 +8,12 @@ internal data class StoreScan(
 )
 
 internal interface DocumentStore {
+    suspend fun discardInterruptedImports() {}
     suspend fun scan(): StoreScan
     suspend fun load(documentId: String): NoteDocument?
     suspend fun write(document: NoteDocument)
+    suspend fun stageImport(document: NoteDocument) { write(document) }
+    suspend fun publishImport(documentId: String) {}
+    suspend fun discardImport(documentId: String) {}
     suspend fun delete(documentId: String)
 }

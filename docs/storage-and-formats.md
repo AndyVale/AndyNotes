@@ -98,7 +98,8 @@ At most 12 new favorites can be pinned without displacing existing ones.
 
 ### Paper geometry and new-page presets — 23 October 2026
 
-New writes use snapshot schema 3, retaining support for schemas 1 and 2. The
+New writes use snapshot schema 4, retaining readers for schemas 1–3. Older builds
+cannot read schema 4. The
 optional document `newPagePreset` stores physical width/height in points and the
 paper background. Its absence means inherit the current page when adding a page.
 Existing snapshots load without destructive migration and are rewritten only as
@@ -330,26 +331,46 @@ session/derived data. Even non-uniform side edits bake into ordinary sample
 coordinates; the user chose unchanged pen thickness for sides. Schema 3 remains
 unchanged. Tests reopen stretched/reflected paths with the original brush.
 
-## PDF backend proof boundary — 24 October 2026
+## Managed PDF notes — 24 October 2026
 
-The standalone `engine:pdf` proof reads descriptor-owned inputs in local isolated
-Android processes, preserves fractional boxes, rotation and UserUnit, and combines
-copied original PDF pages with filled vector Ink outlines. Synthetic source hashes,
-text, decoded original content streams and expected geometry remain unchanged;
-repeated exports are independently rendered and compared. This is a backend proof,
-not library import or a durable export snapshot implementation. See
-[scope, commands, evidence and limits](pdf-backend.md).
+Schema 4 adds `PageBackground.Pdf`: immutable asset identity, SHA-256, original
+page index, double-precision MediaBox/CropBox, rotation, UserUnit, exact physical
+size and PDF-to-document transform. Ink retains its existing physical Float
+coordinates; the original geometry/bytes remain exact for export. Asset records
+contain no source URI or external path. Readers for schemas 1–3 remain available;
+notes upgrade on their next successful write, with previous snapshots retained
+until verification. Older applications cannot read newly written schema 4.
 
-No schema change is made in this milestone. Schema 4, readers for schemas 1–3,
-managed immutable PDF assets and AssetStore/PdfTransfer contracts belong to the
-next milestone. The original-byte copy, source-access removal, recovery/Undo asset
-retention and durable destination publication have not yet been implemented or
-validated. Do not publish a note referring to an external path or a missing asset.
-Imported PDF pages must later retain their fixed dimensions/backgrounds; `+` adds
-paper using the future preset, otherwise A4. Paper settings must skip PDF pages.
+`AssetStore` owns private original-byte copies under `files/pdf-assets`; writes
+are bounded, hashed, synced, atomically renamed and verified. Import stages the
+note separately, verifies assets and snapshots, and publishes placement plus the
+note under the repository lock. A failed publication is tombstoned and cleaned up.
+Missing/damaged assets produce an explicit background error, never a blank page.
+Page deletion/Undo retains the original asset; deleting the note removes its assets.
+Open export descriptors pin bytes through concurrent note deletion. Startup recovery discards unpublished staging, unreferenced owner assets and
+interrupted private temporary outputs; active imports and corrupt-note warnings
+prevent unsafe asset reclamation.
 
-Original page annotations are retained by the proof copier. Their overlap/stacking
-with handwriting and every admitted static subtype need additional export tests;
-the tested Square does not establish general annotation fidelity. Never silently
-flatten or discard unsupported content. Editable `.xopp` import **and export**
-remain later requirements; neither is replaced by the private schema or PDF output.
+`PdfTransfer` interprets user-selected content URIs behind the Android adapter.
+Import always copies the original, so removing access to the source is harmless.
+PDF pages have fixed backgrounds/dimensions. Add uses the future paper preset,
+otherwise blank A4. Current-page settings are disabled on PDFs; All paper pages
+and future pages changes only paper pages plus the preset, in one Undo command.
+
+Export awaits a durable revision and atomically pins assets, preserves page order,
+and builds/validates a private temporary PDF. It copies original PDF content,
+fonts, text and vectors; pressure-aware Ink mesh outlines and ordinary paper
+patterns become vector paths. Original static annotations are preserved; where
+needed a final printable vector Stamp puts handwriting above them. Repeated
+export starts from original bytes, preventing double-applied handwriting.
+
+Only after validation does export open the selected destination. Success follows
+stream flush/close. Failure/cancellation attempts to remove a destination whose
+write started; a provider can refuse cleanup, requiring manual deletion. A picker
+may leave an unused empty destination if preparation fails before writing.
+The current integration accepts one original PDF source per note plus paper pages;
+appending a PDF is deferred. No system clipboard is used for strokes; explicit
+PDF text Copy alone writes to Android's clipboard.
+
+See [PDF evidence and bounded subset](pdf-backend.md). Editable `.xopp` import
+**and export** remain deferred requirements and are not replaced by PDF output.

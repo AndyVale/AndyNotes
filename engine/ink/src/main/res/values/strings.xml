@@ -16,4 +16,10 @@
     <string name="ink_selection_mirror_v">Mirror selection vertically</string>
     <string name="ink_selection_resize_width">Resize selection width (drag side; activate to widen)</string>
     <string name="ink_selection_resize_height">Resize selection height (drag side; activate to heighten)</string>
+    <string name="ink_surface_pdf_description">PDF page with editable handwriting</string>
+    <string name="ink_copy_pdf_text">Copy</string>
+    <string name="ink_pdf_text_label">PDF text</string>
+    <string name="ink_pdf_no_text">No selectable text on this page. Scanned pages need OCR, which is not available yet.</string>
+    <string name="ink_pdf_tap_text">Tap a word or drag across PDF text to select it.</string>
+    <string name="ink_pdf_text_loading">PDF text is still loading. Try again in a moment.</string>
 </resources>

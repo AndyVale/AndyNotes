@@ -1,8 +1,7 @@
 # Synthetic PDF fixtures
 
-These files contain invented test content, never private notes. They are backend
-proof inputs, not evidence that the application already imports or exports PDFs.
-The app workflow and user-interface integration follow their own review milestones.
+These files contain invented test content, never private notes. They exercise both the native backend and the real application
+import → edit → export → reimport workflow.
 
 Install `requirements.txt` in a test-only Python environment, then run from the
 repository root:
@@ -10,7 +9,7 @@ repository root:
 ```sh
 python3 testing/pdf/generate_fixtures.py
 python3 testing/pdf/verify_fixtures.py
-python3 testing/pdf/audit_pdfium.py /path/to/pdfiumandroid-core-2.0.3.aar
+python3 testing/pdf/audit_pdfium.py /path/to/downloaded-release-archives
 pdftoppm -scale-to 1000 -png testing/pdf/fixtures/static.pdf /tmp/static
 ```
 
@@ -23,6 +22,7 @@ for U+1F600 to valid UTF-16BE before writing the fixture.
 | Fixture | Purpose |
 | --- | --- |
 | `static.pdf` | Five pages; A4 and fractional A5-like sizes, asymmetric crop, all four rotations, embedded Unicode/ligature/supplementary text, columns, vectors, transparency, static Square annotation. |
+| `annotation-overlap.pdf` | Opaque static annotations under handwriting on cropped/rotated pages; checks annotation/ink stacking. |
 | `user-unit.pdf` | Two pages with UserUnit 2.5, fractional crop and rotations 0/90. Detects silently treating PDF units as physical points. |
 | `scan.pdf` | A raster page with visible writing but no extractable PDF text. |
 | `crowded.pdf` | 5,000 short vector paths and a text title. |
@@ -39,7 +39,21 @@ The synthetic content and generator are repository test material. The font retai
 its original license. The Python and Poppler tools are verification dependencies,
 not Android application dependencies.
 
-Future consistency tests must compare actual app import/edits/export with these
-expectations and independent Poppler rendering. A Python-only rewrite is not an
-app round trip. Include erase/transform, mixed paper/PDF pages, failure/recovery,
-source-access removal and clipboard interaction at the later milestones.
+`PdfWorkflowTest` imports these bytes via app-owned document-provider URIs, removes
+source access, adds/erases/undoes/transforms handwriting, adds a paper page,
+deletes/undoes a page, exports twice and reimports the result. It also exercises
+paper-only export and encrypted-input refusal. It deletes only its own synthetic
+notes and provider documents; existing user notes are preserved.
+
+Pull `cache/pdf-workflow` from the application test run, then verify independently:
+
+```sh
+python3 testing/pdf/verify_app_outputs.py /tmp/pdf-workflow --pdftoppm /path/to/pdftoppm
+python3 testing/pdf/verify_backend_outputs.py /tmp/pdf-proof --pdftoppm /path/to/pdftoppm
+```
+
+The app verifier compares original content/text/geometry, vector paper patterns,
+unchanged rendered regions and repeated-export pixel identity. The backend
+verifier adds all rotations, UserUnit, scans, crowded paths and static annotation
+overlap. Neither substitutes a Python rewrite for an Android-created output.
+See [actual evidence and remaining limits](../../docs/pdf-backend.md).

@@ -80,7 +80,15 @@ fun LibraryScreen(
     onDeleteSelected: () -> Unit = {},
     onConfirmSelectedDeletion: () -> Unit = {},
     onDismissSelectedDeletion: () -> Unit = {},
+    onImportPdf: ()->Unit = {},
+    onCancelPdf: ()->Unit = {},
 ) {
+    state.pdfProgress?.let { progress ->
+        AlertDialog(onDismissRequest={if(progress.canCancel)onCancelPdf()},
+            title={Text(stringResource(R.string.library_import_pdf))},
+            text={Column {Text(progress.message);androidx.compose.material3.CircularProgressIndicator()}},
+            confirmButton={},dismissButton={if(progress.canCancel)TextButton(onClick=onCancelPdf) {Text(stringResource(R.string.library_cancel_action))}})
+    }
     var showCreateFolder by rememberSaveable { mutableStateOf(false) }
     var renameDocumentId by rememberSaveable { mutableStateOf<String?>(null) }
     var renameFolderId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -131,6 +139,9 @@ fun LibraryScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        TextButton(onClick=onImportPdf,enabled=!state.isWorking,modifier=Modifier.testTag("import_pdf")) {
+                            Text(stringResource(R.string.library_import_pdf))
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
