@@ -23,14 +23,14 @@ for the resource-sized window and prepared-navigation measurements.
   edge-to-edge system-bar handling. “NoteTaking” is a provisional display/project
   name; the application ID is `com.andyvale.notetaking`.
 - Real `core:document`, `core:contracts`, `data:library`, `engine:ink`,
-  `engine:pdf`, `data:transfer`, `feature:library`, and `feature:editor` modules, added only for responsibilities
+  `engine:pdf`, `data:transfer`, `feature:library`, `feature:settings`, and `feature:editor` modules, added only for responsibilities
   implemented in this milestone.
 - A private library that creates and reopens blank portrait A4 notes. Each note
   starts with one blank page and one editable ordered layer.
 - An adaptive library icon grid with empty/filled folder icons, note icons, and
   bin controls. Tap item titles or the open folder/note title to rename. Long-press
   icons to drag notes or folder subtrees into folders or onto the `..` parent entry.
-  Import file, New Folder and New Note icons sit together at the upper right;
+  Settings, Import file, New Folder and New Note icons sit together at the upper right;
   creation icons retain green plus badges. A root-only
   information icon beside Notes opens About.
   A long press selects notes/folders immediately, before release; tap toggles and swipe selects
@@ -92,6 +92,14 @@ for the resource-sized window and prepared-navigation measurements.
   Zoomed/panned paper and ink stay inside the canvas below the toolbar. Tool menus
   close on pen contact or a filtered short finger tap on release; held and canceled
   contacts keep them open.
+- Configurable pen buttons through Settings → Pen buttons. A centered blank test
+  area identifies the actual lower/upper signals before enabling app shortcuts.
+  Defaults are current eraser and freehand-inclusive lasso, while held from Pen.
+  Each button can choose a tool, Hold/Toggle, and Pen-only/All-tools scope; one
+  profile is remembered per Android device. Normal tool settings remain separate.
+  Mid-contact transitions preserve edit order and lasso release waits for tip lift.
+  Hardware acceptance depends on Android delivering the buttons; see
+  [pen-button settings and limits](docs/pen-buttons.md).
 - A shared contact filter for undo, pinch zoom, pan, selection dragging, and tool-menu dismissal. Contacts suppressed during
   pen use remain excluded until they lift, allowing fresh gesture fingers after
   the pen lifts. Per-pointer cancellation preserves unrelated pen input and rolls
@@ -254,6 +262,7 @@ not need a recognition engine, mathematical conversion UI, or encryption feature
 | [Library navigation](docs/library-navigation.md) | Icon layout, title renaming, parent entries, and drag-and-drop moves. |
 | [Ink integration](docs/ink.md) | Input handling, Ink API boundaries, coordinate systems, tool semantics, and device validation. |
 | [Adaptive page preloading](docs/page-preloading.md) | Resource-selected cache window, memory/work policy, measurements and limits. |
+| [Pen buttons](docs/pen-buttons.md) | Device discovery, identification dialog, configurable shortcuts and firmware limits. |
 | [Editor toolbar](docs/editor-toolbar.md) | Compact controls, tool menus, color favorites/history, and paper formats with page-specific apply targets. |
 | [Security and encrypted folders](docs/security.md) | Import boundaries, permissions, future vaults, locking, and decrypted export. |
 | [Recognition and search](docs/recognition-and-search.md) | Future text/formula recognition, indexing, source preservation, and privacy. |

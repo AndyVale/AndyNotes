@@ -182,3 +182,12 @@ bounds and a small label; it has no creation plus badge. Creation actions retain
 their green badges. The title/About group stays at the start of the header and
 the actions at its end, wrapping at narrow widths. Import file is intentionally
 a generic label for future formats; the current picker still filters to PDFs.
+
+## Settings entry — 25 October 2026
+
+Normal library actions are Settings, Import file, New Folder, New Note, in that
+order. Settings uses an unbadged gear action and the group wraps on compact
+windows. It is available at root and inside folders; returning from the separate
+Settings destination preserves the current folder. Existing selection-mode controls
+remain distinct. The first settings section is [pen buttons](pen-buttons.md),
+including the centered blank identification dialog.

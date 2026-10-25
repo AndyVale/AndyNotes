@@ -91,6 +91,9 @@ fun EditorRoute(
         onUndo = viewModel::undo,
         onRedo = viewModel::redo,
         onGestureUndo = viewModel::undoFromGesture,
+        onPenButtonReport = viewModel::observePenButtons,
+        onEffectiveButtonTool = viewModel::effectiveButtonTool,
+        onPenLatchChanged = viewModel::penLatchChanged,
         onDisplayedPagesChanged = viewModel::setVisiblePages,
         onConfirmHistory = viewModel::confirmHistory,
         onDismissHistory = viewModel::dismissHistory,
@@ -145,6 +148,9 @@ fun EditorScreen(
     onPdfFeedback: (String)->Unit = {},
     onRedo: () -> Unit = {},
     onGestureUndo: () -> Boolean = { false },
+    onPenButtonReport: (com.andyvale.notetaking.core.contracts.PenButtonReport)->Unit = {},
+    onEffectiveButtonTool: (InkTool?)->Unit = {},
+    onPenLatchChanged: (com.andyvale.notetaking.core.contracts.PenButtonLatch?)->Unit = {},
     onDisplayedPagesChanged: (Set<String>) -> Unit = {},
     onConfirmHistory: () -> Unit = {},
     onDismissHistory: () -> Unit = {},
@@ -256,7 +262,14 @@ fun EditorScreen(
                             surface.feedback=onPdfFeedback
                             surface.onDisplayedPagesChanged=onDisplayedPagesChanged
                             view.onPdfFeedback=onPdfFeedback
+                            view.onPenButtonReport=onPenButtonReport
+                            view.onEffectiveToolChanged=onEffectiveButtonTool
+                            view.onPenLatchChanged=onPenLatchChanged
+                            view.shortcutProfiles=state.penShortcutProfiles
+                            view.connectedPenDevices=state.connectedPenDevices
                             view.tool = state.selectedTool
+                            view.manualToolToken=state.manualToolToken
+                            view.restorePenLatch(state.penButtonLatch)
                             view.penSize = state.penSize
                             view.penColorArgb = state.penColors.colors.selectedArgb
                             view.eraserSize = state.eraserSize

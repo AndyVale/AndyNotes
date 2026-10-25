@@ -61,8 +61,8 @@ class LibraryScreenTest {
 
         composeRule.onNodeWithTag("import_file").assertIsDisplayed().performClick()
         composeRule.onNodeWithText("Import file").assertIsDisplayed()
-        val actions=listOf("import_file","new_folder","new_note").map { composeRule.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
-        org.junit.Assert.assertTrue(actions.zipWithNext().all { (a,b) -> a.right<=b.left && a.top==b.top })
+        val actions=listOf("library_settings","import_file","new_folder","new_note").map { composeRule.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
+        org.junit.Assert.assertTrue(actions.zipWithNext().all { (a,b) -> (a.right<=b.left && a.top==b.top) || a.bottom<=b.top })
         composeRule.onNodeWithTag("library_info").assertIsDisplayed().performClick()
         composeRule.onNodeWithText("New Note").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("note_note-id").performClick()

@@ -77,6 +77,8 @@ internal fun CompactEditorToolbar(
     onExportPdf: (PdfExportMode)->Unit = {},
     onRedo: () -> Unit = {},
 ) {
+    val effectiveTool=state.buttonTool ?: state.selectedTool
+    val effectiveEraser=state.buttonTool?.takeIf { it==InkTool.STROKE_ERASER || it==InkTool.REGULAR_ERASER } ?: state.eraserTool
     val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
     val pinnedSlots = if (windowWidth >= 600.dp) 4 else 3
     val selectedPage = state.document?.pages?.firstOrNull { it.id == state.currentPageId }
@@ -127,7 +129,7 @@ internal fun CompactEditorToolbar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             itemVerticalAlignment = Alignment.CenterVertically) {
             ToolMenuButton("pen_tool", stringResource(R.string.editor_pen_tool), R.drawable.ic_pen,
-                selected = state.selectedTool == InkTool.PEN, expanded = openTool == "pen",
+                selected = effectiveTool == InkTool.PEN, expanded = openTool == "pen",
                 onClick = { onSelectTool(InkTool.PEN); onOpenTool(null) },
                 onLongClick = { onSelectTool(InkTool.PEN); onOpenTool("pen") }) {
                 ToolSizeSlider(state.penSize.value, stringResource(R.string.editor_pen_size_value, state.penSize.value),
@@ -141,10 +143,10 @@ internal fun CompactEditorToolbar(
                     selectionActive = state.selectedStrokeIds.isNotEmpty(),
                     onSelect = { onOpenTool(null); onSelectPenColor(it) })
             }
-            ToolMenuButton("eraser_tool", stringResource(if (state.eraserTool == InkTool.REGULAR_ERASER)
+            ToolMenuButton("eraser_tool", stringResource(if (effectiveEraser == InkTool.REGULAR_ERASER)
                 R.string.editor_regular_eraser_tool else R.string.editor_stroke_eraser_tool),
-                R.drawable.ic_eraser, selected = state.selectedTool == InkTool.STROKE_ERASER ||
-                    state.selectedTool == InkTool.REGULAR_ERASER, expanded = openTool == "eraser",
+                R.drawable.ic_eraser, selected = effectiveTool == InkTool.STROKE_ERASER ||
+                    effectiveTool == InkTool.REGULAR_ERASER, expanded = openTool == "eraser",
                 onClick = { onSelectTool(state.eraserTool); onOpenTool(null) },
                 onLongClick = { onSelectTool(state.eraserTool); onOpenTool("eraser") }) {
                 Text(stringResource(R.string.editor_eraser_mode), style = MaterialTheme.typography.labelMedium)
@@ -163,7 +165,7 @@ internal fun CompactEditorToolbar(
                     "eraser_size_slider") { onSelectEraserSize(EraserSize(it)) }
             }
             ToolMenuButton("lasso_tool", stringResource(R.string.editor_lasso_tool), R.drawable.ic_lasso,
-                selected = state.selectedTool == InkTool.LASSO, expanded = openTool == "lasso",
+                selected = effectiveTool == InkTool.LASSO, expanded = openTool == "lasso",
                 onClick = { onSelectTool(InkTool.LASSO); onOpenTool(null) },
                 onLongClick = { onSelectTool(InkTool.LASSO); onOpenTool("lasso") }) {
                 Text(stringResource(R.string.editor_lasso_shape), style = MaterialTheme.typography.labelMedium)
@@ -186,7 +188,7 @@ internal fun CompactEditorToolbar(
                 }
             }
             ToolMenuButton("text_tool",stringResource(R.string.editor_text_tool),R.drawable.ic_text,
-                selected=state.selectedTool==InkTool.TEXT,expanded=false,
+                selected=effectiveTool==InkTool.TEXT,expanded=false,
                 onClick={onSelectTool(InkTool.TEXT);onOpenTool(null)},onLongClick={onSelectTool(InkTool.TEXT);onOpenTool(null)}) {}
             Row {
                 ToolbarIcon(R.drawable.ic_undo, R.string.editor_undo_action, "undo", state.canUndo, onUndo)

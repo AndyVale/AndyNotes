@@ -113,19 +113,19 @@ internal class LassoController(
         if(wasCommitting) ready()
     }
 
-    fun handlePen(event: MotionEvent, lasso: Boolean): Boolean {
+    fun handlePen(event: MotionEvent, lasso: Boolean, allowEraser:Boolean=false, forceLasso:Boolean=false): Boolean {
         val active = gesture
         if (active?.pen == true) {
             if (event.deviceId != active.device) return false
             val i=event.findPointerIndex(active.pointer)
-            if(event.actionMasked != MotionEvent.ACTION_CANCEL && i>=0 && event.getToolType(i)!=MotionEvent.TOOL_TYPE_STYLUS) return false
+            if(event.actionMasked != MotionEvent.ACTION_CANCEL && i>=0 && event.getToolType(i)!=MotionEvent.TOOL_TYPE_STYLUS && !(allowEraser && event.getToolType(i)==MotionEvent.TOOL_TYPE_ERASER)) return false
             handle(event)
             return true
         }
         if (event.actionMasked != MotionEvent.ACTION_DOWN && event.actionMasked != MotionEvent.ACTION_POINTER_DOWN) return false
-        if (event.getToolType(event.actionIndex) != MotionEvent.TOOL_TYPE_STYLUS) return false
+        if (event.getToolType(event.actionIndex) != MotionEvent.TOOL_TYPE_STYLUS && !(allowEraser && event.getToolType(event.actionIndex)==MotionEvent.TOOL_TYPE_ERASER)) return false
         val x=event.getX(event.actionIndex); val y=event.getY(event.actionIndex)
-        val action = hit(x,y)
+        val action = if(forceLasso)null else hit(x,y)
         if (action != null) { begin(event,true,action); return true }
         dismissPaste()
         select(emptySet())

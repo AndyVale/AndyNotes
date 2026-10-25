@@ -70,7 +70,15 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private var pendingPreview: EraserPreview? = null
     private var eraserFrameScheduled = false
     private var awaitingEraserPage: NotePage? = null
-    private val deferredInput = java.util.ArrayDeque<MotionEvent>()
+    private data class QueuedInput(val event:MotionEvent,val config:PenInputConfiguration,val continuation:Boolean)
+    private val deferredInput = java.util.ArrayDeque<QueuedInput>()
+    private val pendingPenCompletion=hashSetOf<InProgressStrokeId>()
+    private val pendingPenPublication=mutableListOf<Pair<String,List<com.andyvale.notetaking.core.document.StrokeSample>>>()
+    private var replayingInput=false
+    private fun waitingForPen()=pendingPenCompletion.any { strokePages[it]==page?.id } || pendingPenPublication.any { it.first==page?.id }
+    private fun pageContainsCapture(value:NotePage,samples:List<com.andyvale.notetaking.core.document.StrokeSample>)=value.layers.any { layer ->
+        layer.elements.any { it is DocumentElement.InkStroke && it.samples===samples }
+    }
     private var committingEraser = false
     private val eraserFrame = object : Runnable {
         override fun run() {
@@ -86,12 +94,15 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private fun scheduleEraserFrame() {
         if (!eraserFrameScheduled) { eraserFrameScheduled = true; postOnAnimation(eraserFrame) }
     }
-    private fun recycleDeferredInput() { while (deferredInput.isNotEmpty()) deferredInput.removeFirst().recycle() }
+    private fun recycleDeferredInput() { while (deferredInput.isNotEmpty()) deferredInput.removeFirst().event.recycle() }
     private fun resumeDeferredInput() {
         post {
             while (deferredInput.isNotEmpty() && eraserGesture?.finished != true && awaitingEraserPage == null && !selection.isCommitting) {
+                val front=deferredInput.peekFirst()
+                if(front.config.tool!=InkTool.PEN && waitingForPen())break
                 val next = deferredInput.removeFirst()
-                try { dispatchTouchEvent(next) } finally { next.recycle() }
+                replayingInput=true
+                try { dispatchLogicalInput(next.event,next.config,next.continuation) } finally { replayingInput=false;next.event.recycle() }
             }
             reportInputActivity()
         }
@@ -216,6 +227,58 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         },
         profileForDevice = palmProfiles::forDevice,
     )
+    var onPenButtonReport:(com.andyvale.notetaking.core.contracts.PenButtonReport)->Unit={}
+    var onEffectiveToolChanged:(InkTool?)->Unit={}
+    var onPenLatchChanged:(com.andyvale.notetaking.core.contracts.PenButtonLatch?)->Unit={}
+    fun restorePenLatch(latch:com.andyvale.notetaking.core.contracts.PenButtonLatch?) {
+        shortcutRouter.baseTool=tool
+        val allowed=latch?.takeIf { connectedPenDevices==null || it.descriptor in connectedPenDevices.orEmpty() }
+        if(shortcutRouter.latch!=allowed) { shortcutRouter.restoreLatch(allowed);publishShortcut() }
+    }
+    private val shortcutRouter=PenShortcutRouter()
+    var shortcutProfiles:List<com.andyvale.notetaking.core.contracts.PenDeviceProfile> = emptyList()
+        set(value) { if(field==value)return;field=value;shortcutRouter.profiles=value;resetShortcuts();refreshHoverPreview() }
+    var connectedPenDevices:Set<String>?=null
+        set(value) {
+            if(field==value)return
+            field=value
+            if(value!=null && shortcutRouter.disconnected(value)) {
+                resetInputForWindowTransition();penButtons.reset(forgetDevice=true);shortcutRouter.disconnected(value);publishShortcut()
+            }
+        }
+    var manualToolToken:Long=0
+        set(value) { if(field==value)return;field=value;resetInputForWindowTransition();shortcutRouter.reset();publishShortcut() }
+    private var processingInput:PenInputConfiguration?=null
+    private var continuingInput=false
+    private var signalTime=0L
+    private val penContacts=PenContactRouter(::inputConfiguration,::dispatchLogicalInput)
+    internal var penDeviceIdentityForTesting:PenDeviceIdentity?=null
+    private val penButtons=PenButtonInput(device={ id -> penDeviceIdentityForTesting ?: android.view.InputDevice.getDevice(id)?.let { PenDeviceIdentity(it.descriptor,it.name) } }) { report ->
+        shortcutRouter.baseTool=tool;shortcutRouter.currentEraser=eraserTool
+        shortcutRouter.buttons(report);onPenButtonReport(report)
+        if(report.canceled) {
+            // Leaving hover after physical UP is not cancellation of completed queued edits.
+            if(penContacts.isInContact) { penContacts.reset();cancelInteraction(null);selection.cancelActiveGesture() }
+        }
+        else penContacts.changed(signalTime)
+        publishShortcut()
+    }
+    private val effectiveTool get()=processingInput?.tool ?: shortcutRouter.effective?.tool ?: tool
+    private fun inputConfiguration():PenInputConfiguration {
+        shortcutRouter.baseTool=tool;shortcutRouter.currentEraser=eraserTool
+        val override=shortcutRouter.effective
+        val selected=override?.tool ?: tool
+        return PenInputConfiguration(selected,override?.lasso ?: lassoSettings,penBrush,
+            if(selected==InkTool.REGULAR_ERASER)regularEraserSize.radiusPoints else eraserSize.radiusPoints,
+            if(eraserTool==InkTool.REGULAR_ERASER)regularEraserSize.radiusPoints else eraserSize.radiusPoints,
+            override!=null,override==null && !shortcutRouter.configuredHeldSignal && !shortcutRouter.eraserSignalConfigured)
+    }
+    private fun publishShortcut() {
+        pdfText.enabled=(shortcutRouter.effective?.tool ?: tool)==InkTool.TEXT
+        onEffectiveToolChanged(shortcutRouter.effective?.tool);onPenLatchChanged(shortcutRouter.latch);refreshHoverPreview()
+    }
+    private fun resetShortcuts() { penContacts.reset();shortcutRouter.reset();publishShortcut() }
+
     private val touchDiagnostics = TouchContactDiagnostics(context)
     private var hoverX = 0f
     private var hoverY = 0f
@@ -294,6 +357,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 
     init {
         // The page transform can extend beyond the viewport, but no child may cover UI.
+        isFocusableInTouchMode=true
         clipChildren = true
         clipToPadding = true
         committedView.onPreviewDrawn = { onEraserPreviewDrawnForTesting?.invoke() }
@@ -331,7 +395,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     fun setPage(page: NotePage) {
         if (this.page === page) return
         pasteHold.cancel()
-        val wasWaiting = awaitingEraserPage != null
+        val wasWaiting = this.page?.id==page.id && (awaitingEraserPage != null || waitingForPen())
         awaitingEraserPage = null
         if (!committingEraser) {
             eraserGesture?.cancel(); eraserGesture = null; pendingPreview = null
@@ -351,6 +415,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             }
         if (activeMode != null && !(activeMode == ActiveMode.PEN && appendOnly)) cancelInteraction(null)
         if (previousPage?.id != page.id) {
+            penContacts.reset();shortcutRouter.releaseHolds();publishShortcut()
             committedView.setPdfBackground(null)
             pdfText.setPage(page.widthPoints,page.heightPoints)
             if(page.background !is PageBackground.Pdf) pdfText.setText(com.andyvale.notetaking.core.contracts.PdfTextPage(emptyList()))
@@ -362,6 +427,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             resetViewport()
         }
         this.page = page
+        pendingPenPublication.removeAll { it.first!=page.id || pageContainsCapture(page,it.second) }
         contentDescription = context.getString(
             when (page.background) {
                 is PageBackground.Pdf -> R.string.ink_surface_pdf_description
@@ -389,6 +455,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
 
     private fun resetInputForWindowTransition(preserveUndoSequence: Boolean = false) {
+        penContacts.reset();pendingPenCompletion.clear();pendingPenPublication.clear();shortcutRouter.releaseHolds();penButtons.reset();publishShortcut()
         if (!preserveUndoSequence) undoDetector.reset()
         menuTapDetector.reset()
         fingerFilter.reset()
@@ -412,12 +479,37 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             eraserGesture?.finished==true || awaitingEraserPage!=null
         if(active!=inputReportedActive) { inputReportedActive=active;onInputActivityChanged(active) }
     }
-    override fun dispatchTouchEvent(event: MotionEvent):Boolean = try { dispatchCanvasTouchEvent(event) }
-        finally { reportInputActivity() }
+    override fun dispatchTouchEvent(event: MotionEvent):Boolean {
+        signalTime=event.eventTime
+        penContacts.beginObservation()
+        try { penButtons.motion(event) } finally { penContacts.endObservation() }
+        return try { penContacts.touch(event) } finally { reportInputActivity() }
+    }
+    private fun dispatchLogicalInput(event:MotionEvent,config:PenInputConfiguration,continuation:Boolean):Boolean {
+        if(eraserGesture?.finished==true || awaitingEraserPage!=null || selection.isCommitting ||
+            (!replayingInput && deferredInput.isNotEmpty()) || (config.tool!=InkTool.PEN && waitingForPen())) {
+            deferredInput.addLast(QueuedInput(MotionEvent.obtain(event),config,continuation));return true
+        }
+        val previous=processingInput;val oldContinuation=continuingInput
+        processingInput=config;continuingInput=continuation
+        selection.settings=config.lasso;pdfText.enabled=config.tool==InkTool.TEXT
+        return try { dispatchCanvasTouchEvent(event) } finally { processingInput=previous;continuingInput=oldContinuation;selection.settings=lassoSettings }
+    }
+    override fun dispatchKeyEvent(event:android.view.KeyEvent):Boolean {
+        signalTime=event.eventTime
+        return penButtons.key(event) || super.dispatchKeyEvent(event)
+    }
+    override fun dispatchGenericMotionEvent(event:MotionEvent):Boolean {
+        if((event.actionMasked==MotionEvent.ACTION_BUTTON_PRESS || event.actionMasked==MotionEvent.ACTION_BUTTON_RELEASE) &&
+            (0 until event.pointerCount).any { event.getToolType(it)==MotionEvent.TOOL_TYPE_STYLUS || event.getToolType(it)==MotionEvent.TOOL_TYPE_ERASER }) {
+            signalTime=event.eventTime;penButtons.motion(event);return true
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
 
     private fun dispatchCanvasTouchEvent(event: MotionEvent): Boolean {
         if (eraserGesture?.finished == true || awaitingEraserPage != null || selection.isCommitting) {
-            deferredInput.addLast(MotionEvent.obtain(event))
+            deferredInput.addLast(QueuedInput(MotionEvent.obtain(event),inputConfiguration(),false))
             return true
         }
         touchDiagnostics.record(event)
@@ -430,7 +522,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         }
         val actionToolType = event.getToolType(event.actionIndex)
         fingerFilter.onTouchEvent(event, penActive = activeMode != null || selection.penActive || pasteHold.isActive || pdfText.penActive)
-        if(tool==InkTool.TEXT) {
+        if(effectiveTool==InkTool.TEXT) {
             val containsPen=(0 until event.pointerCount).any { index ->
                 event.getToolType(index)==MotionEvent.TOOL_TYPE_STYLUS || event.getToolType(index)==MotionEvent.TOOL_TYPE_ERASER
             }
@@ -443,8 +535,11 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             }
             return true
         }
-        if(pasteHold.onEvent(event,tool==InkTool.PEN || tool==InkTool.LASSO)) return true
-        if (activeMode == null && selection.handlePen(event, tool == InkTool.LASSO)) {
+        if(!continuingInput && pasteHold.onEvent(event,effectiveTool==InkTool.PEN || effectiveTool==InkTool.LASSO)) return true
+        if (activeMode == null && (!continuingInput || effectiveTool==InkTool.LASSO) &&
+            !(processingInput?.shortcut==true && (effectiveTool==InkTool.STROKE_ERASER || effectiveTool==InkTool.REGULAR_ERASER)) &&
+            selection.handlePen(event, effectiveTool == InkTool.LASSO, allowEraser=processingInput?.nativeEraser==false,
+                forceLasso=(continuingInput || processingInput?.shortcut==true) && effectiveTool==InkTool.LASSO)) {
             if (actionToolType == MotionEvent.TOOL_TYPE_STYLUS &&
                 (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN)) {
                 onMenuDismissRequested(); undoDetector.reset(); cancelFingerNavigation(event)
@@ -487,6 +582,9 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
 
     override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        signalTime=event.eventTime
+        if(hasWindowFocus())requestFocus()
+        penButtons.motion(event)
         val pointerIndex = event.actionIndex
         val toolType = if (pointerIndex in 0 until event.pointerCount) {
             event.getToolType(pointerIndex)
@@ -511,20 +609,26 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             }
             MotionEvent.ACTION_HOVER_EXIT,
             MotionEvent.ACTION_CANCEL,
-            -> clearHoverPreview()
+            -> { clearHoverPreview();if(!penContacts.isInContact) { shortcutRouter.releaseHolds();penButtons.reset();publishShortcut() } }
         }
         return true
     }
 
     override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
         strokes.forEach { (id, stroke) ->
-            val sourcePageId = strokePages.remove(id) ?: return@forEach
+            val sourcePageId = strokePages.remove(id)
+            if(sourcePageId==null) { pendingPenCompletion.remove(id);return@forEach }
             val captured = stroke.toCapturedStroke().copy(pageId = sourcePageId)
-            if (onStrokeCompleted(captured) && page?.id == sourcePageId) {
-                committedView.addPendingStroke(stroke)
-            }
+            val publication=sourcePageId to captured.samples
+            if(page?.id==sourcePageId)pendingPenPublication+=publication
+            val accepted=onStrokeCompleted(captured)
+            pendingPenCompletion.remove(id)
+            if(!accepted || page?.let { it.id!=sourcePageId || pageContainsCapture(it,captured.samples) }==true)
+                pendingPenPublication.removeAll { it.second===captured.samples }
+            if (accepted && page?.id == sourcePageId) committedView.addPendingStroke(stroke)
         }
         inProgressView.removeFinishedStrokes(strokes.keys)
+        resumeDeferredInput()
     }
 
     override fun onAttachedToWindow() {
@@ -540,6 +644,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private var workerDetached = false
 
     override fun onDetachedFromWindow() {
+        penContacts.reset();shortcutRouter.releaseHolds();penButtons.reset();publishShortcut()
         undoDetector.reset()
         menuTapDetector.reset()
         fingerFilter.reset()
@@ -570,14 +675,16 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             return false
         }
 
+        requestFocus()
         activePointerId = event.getPointerId(pointerIndex)
         activeDeviceId = event.deviceId
         clearHoverPreview()
         requestUnbufferedDispatch(event)
-        return if (tool == InkTool.STROKE_ERASER || tool == InkTool.REGULAR_ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER) {
-            activeRegularEraser = tool == InkTool.REGULAR_ERASER ||
-                (tool == InkTool.PEN && eraserTool == InkTool.REGULAR_ERASER)
-            activeEraserRadius = if (activeRegularEraser) regularEraserSize.radiusPoints else eraserSize.radiusPoints
+        val config=processingInput ?: inputConfiguration()
+        val nativeEraser=toolType==MotionEvent.TOOL_TYPE_ERASER && config.nativeEraser
+        return if (effectiveTool == InkTool.STROKE_ERASER || effectiveTool == InkTool.REGULAR_ERASER || nativeEraser) {
+            activeRegularEraser = effectiveTool == InkTool.REGULAR_ERASER || (nativeEraser && eraserTool == InkTool.REGULAR_ERASER)
+            activeEraserRadius = if(nativeEraser)config.nativeEraserRadius else config.eraserRadius
             activeMode = ActiveMode.ERASER
             val sourcePage = requireNotNull(page)
             lateinit var gesture: EraserWorker.Gesture
@@ -618,7 +725,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             activeStrokeId = inProgressView.startStroke(
                 event,
                 activePointerId,
-                penBrush,
+                config.brush ?: penBrush,
                 Matrix(viewToDocument),
                 Matrix(),
             ).also { strokePages[it] = requireNotNull(page).id }
@@ -656,6 +763,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         }
         when (mode) {
             ActiveMode.PEN -> activeStrokeId?.let { strokeId ->
+                pendingPenCompletion+=strokeId
                 inProgressView.finishStroke(event, activePointerId, strokeId)
             }
             ActiveMode.ERASER -> {
@@ -793,7 +901,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             gestureViewport = floatArrayOf(viewportScale, viewportPanX, viewportPanY)
         }
-        if (tool==InkTool.TEXT && pdfText.handle(event,false)) {
+        if (effectiveTool==InkTool.TEXT && pdfText.handle(event,false)) {
             menuTapDetector.reset();return
         }
         if (selection.handleFinger(event)) {
@@ -848,16 +956,16 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     )
 
     private fun refreshHoverPreview() {
-        if (!isStylusHoverActive || (tool == InkTool.LASSO || tool==InkTool.TEXT) || !mapToDocument(hoverX, hoverY)) {
+        if (!isStylusHoverActive || (effectiveTool == InkTool.LASSO || effectiveTool==InkTool.TEXT) || !mapToDocument(hoverX, hoverY)) {
             hoverPreviewView.hide()
             return
         }
         val documentScale = baseScale * viewportScale
-        if (hoverToolType == MotionEvent.TOOL_TYPE_ERASER || tool == InkTool.STROKE_ERASER || tool == InkTool.REGULAR_ERASER) {
+        if ((hoverToolType == MotionEvent.TOOL_TYPE_ERASER && inputConfiguration().nativeEraser) || effectiveTool == InkTool.STROKE_ERASER || effectiveTool == InkTool.REGULAR_ERASER) {
             hoverPreviewView.showEraser(
                 x = hoverX,
                 y = hoverY,
-                radius = (if (tool == InkTool.REGULAR_ERASER || (tool == InkTool.PEN && eraserTool == InkTool.REGULAR_ERASER)) regularEraserSize else eraserSize).radiusPoints * documentScale,
+                radius = (if (effectiveTool == InkTool.REGULAR_ERASER || (effectiveTool == InkTool.PEN && eraserTool == InkTool.REGULAR_ERASER)) regularEraserSize else eraserSize).radiusPoints * documentScale,
             )
         } else {
             hoverPreviewView.showPen(

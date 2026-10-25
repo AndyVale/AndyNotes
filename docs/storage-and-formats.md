@@ -432,3 +432,13 @@ This changes app preferences only, not note schema 5 or document revisions. Olde
 builds that only accept preference version 1 cannot read the upgraded palette and
 will report a preference-load failure; reverting app code does not downgrade that
 record. Source ink, note dimensions, PDF assets and export formats are unchanged.
+
+## Pen-button preferences — 25 October 2026
+
+`pen-shortcuts-v1.json` is a new, separate app-private AtomicFile record, version 1.
+It stores Android device descriptors and user-confirmed channel mappings, actions,
+Hold/Toggle, Pen-only/All-tools and lasso settings. It reads bounded data and reports
+load/write failures with retry; opening a missing/corrupt record never assigns or
+overwrites buttons automatically. Runtime numeric IDs, pressed states, positions
+and editor-session toggle latches are not stored. Note schema 5, color record
+version 2, PDF assets and exchange formats are unchanged. See [pen buttons](pen-buttons.md).

@@ -45,6 +45,11 @@ data class EditorUiState(
     val durableRevision: Long = 0,
     val saveStatus: SaveStatus = SaveStatus.SAVED,
     val selectedTool: InkTool = InkTool.PEN,
+    val buttonTool: InkTool? = null,
+    val penButtonLatch: com.andyvale.notetaking.core.contracts.PenButtonLatch? = null,
+    val manualToolToken: Long = 0,
+    val connectedPenDevices: Set<String>? = null,
+    val penShortcutProfiles: List<com.andyvale.notetaking.core.contracts.PenDeviceProfile> = emptyList(),
     val penSize: PenSize = PenSize.DEFAULT,
     val eraserSize: EraserSize = EraserSize.DEFAULT,
     val regularEraserSize: EraserSize = EraserSize.DEFAULT,
@@ -84,6 +89,8 @@ class EditorViewModel @AssistedInject constructor(
     private val identityGenerator: IdentityGenerator,
     private val preferences: EditorPreferencesRepository,
     private val pdfTransfer: com.andyvale.notetaking.core.contracts.PdfTransfer? = null,
+    private val penShortcuts: com.andyvale.notetaking.core.contracts.PenShortcutPreferencesRepository? = null,
+    private val penDevices: com.andyvale.notetaking.core.contracts.PenDeviceCatalog? = null,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = mutableUiState.asStateFlow()
@@ -111,6 +118,14 @@ class EditorViewModel @AssistedInject constructor(
     fun pdfFeedback(message:String) { mutableUiState.update { it.copy(message=message) } }
 
     init {
+        penDevices?.start()
+        viewModelScope.launch { penDevices?.devices?.collect { devices ->
+            mutableUiState.update { it.copy(connectedPenDevices=devices.mapTo(HashSet()) { device -> device.descriptor },
+                penButtonLatch=it.penButtonLatch?.takeIf { latch -> devices.any { device -> device.descriptor==latch.descriptor } }) }
+        } }
+        viewModelScope.launch { penShortcuts?.state?.collect { preferences ->
+            mutableUiState.update { it.copy(penShortcutProfiles=preferences.profiles,penButtonLatch=null) }
+        } }
         viewModelScope.launch {
             preferences.penColors.collect { colors -> mutableUiState.update { it.copy(penColors = colors) } }
         }
@@ -150,13 +165,21 @@ class EditorViewModel @AssistedInject constructor(
         }
     }
 
+    override fun onCleared() { penDevices?.stop() }
+    fun observePenButtons(report:com.andyvale.notetaking.core.contracts.PenButtonReport) { penDevices?.observe(report) }
+    fun penLatchChanged(latch:com.andyvale.notetaking.core.contracts.PenButtonLatch?) {
+        mutableUiState.update { if(it.penButtonLatch==latch)it else it.copy(penButtonLatch=latch) }
+    }
+    fun effectiveButtonTool(tool:InkTool?) { mutableUiState.update { if(it.buttonTool==tool)it else it.copy(buttonTool=tool,
+        selectedStrokeIds=if(tool==InkTool.TEXT)emptySet() else it.selectedStrokeIds) } }
+
     fun renameDocument(title: String) {
         val currentSession = session ?: return rejectUnit("The note is not ready yet.")
         submit(currentSession, DocumentCommand.RenameDocument(identityGenerator.nextIdentity(), title))
     }
 
     fun selectTool(tool: InkTool) {
-        mutableUiState.update { it.copy(selectedTool = tool,
+        mutableUiState.update { it.copy(selectedTool = tool, manualToolToken=it.manualToolToken+1, buttonTool=null, penButtonLatch=null,
                 selectedStrokeIds = if(tool==InkTool.TEXT) emptySet() else it.selectedStrokeIds, eraserTool = if (tool == InkTool.STROKE_ERASER || tool == InkTool.REGULAR_ERASER) tool else it.eraserTool, message = null) }
     }
 
@@ -202,16 +225,16 @@ class EditorViewModel @AssistedInject constructor(
     fun selectPenSize(size: PenSize) {
         mutableUiState.update {
             if (it.penSize == size && it.selectedTool == InkTool.PEN) return@update it
-            it.copy(selectedTool = InkTool.PEN, penSize = size, message = null)
+            it.copy(selectedTool = InkTool.PEN, manualToolToken=it.manualToolToken+1, buttonTool=null, penButtonLatch=null, penSize = size, message = null)
         }
     }
 
     fun selectEraserSize(size: EraserSize) {
         mutableUiState.update {
             if (it.eraserTool == InkTool.REGULAR_ERASER) {
-                it.copy(selectedTool = it.eraserTool, regularEraserSize = size, message = null)
+                it.copy(selectedTool = it.eraserTool, manualToolToken=it.manualToolToken+1, buttonTool=null, penButtonLatch=null, regularEraserSize = size, message = null)
             } else {
-                it.copy(selectedTool = it.eraserTool, eraserSize = size, message = null)
+                it.copy(selectedTool = it.eraserTool, manualToolToken=it.manualToolToken+1, buttonTool=null, penButtonLatch=null, eraserSize = size, message = null)
             }
         }
     }

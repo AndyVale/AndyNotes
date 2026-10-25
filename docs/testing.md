@@ -1266,3 +1266,46 @@ and Tokenizer at Saved revision 2041. Before/after local archive comparison foun
 all 18 note/asset/recovery files byte-identical. The separate palette record
 upgraded from version 1 to 2 with selected color, all three pins/order and recents
 unchanged. No original handwriting was recolored or otherwise edited for review.
+
+## Configurable pen buttons — 25 October 2026
+
+The feature is described in [pen-button settings](pen-buttons.md). Full local
+`test testDebugUnitTest`, `lintDebug`, debug assembly and app instrumentation
+compilation passed. New suites cover per-device preference reopening/corruption/
+retry, identification press/release/cancellation, one-button devices, dialog
+isolation/cancel, configurable scope/mode, normalized key/motion aliases, unknown
+pens, hold priority, toggle restore/disconnect, no-op buttons and contact splitting.
+Library action order checks now allow compact wrapping with Settings first.
+
+On the TCL Android 16/API 36, the isolated Ink APK passed four new synthetic cases:
+continuous Pen → stroke eraser → Pen with asynchronous page publication; pressing
+upper while already writing; upper held before contact with release-before-lift;
+and hover exit after a completed queued eraser. The 49 existing input, palm,
+eraser, selection/clipboard, cache and hardware-outline/intersection regressions
+also passed. These fixtures never open the production repository or assets.
+
+```sh
+./gradlew test testDebugUnitTest lintDebug :app:assembleDebug
+./gradlew :engine:ink:assembleDebugAndroidTest :app:assembleDebugAndroidTest
+adb install -r engine/ink/build/outputs/apk/androidTest/debug/ink-debug-androidTest.apk
+adb shell am instrument -w -r \
+  -e class com.andyvale.notetaking.engine.ink.PenShortcutsDeviceTest \
+  com.andyvale.notetaking.engine.ink.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The user paused tablet use before device tests. An approved temporary local backup
+was validated before the in-place app update. Physical button delivery must be
+verified separately in Settings → Pen buttons → Identify buttons; advertised
+BTN_STYLUS/BTN_STYLUS2 and injected events do not establish firmware delivery.
+No physical palm comfort, Bluetooth-wide compatibility, Android Studio sync or
+new latency/battery measurements are implied. Do not test erasing on original
+Study notes; use the isolated fixtures or a disposable note after identification.
+
+The in-place update preserved all 19 pre-update note, PDF-asset, recovery and color
+preference files byte-for-byte against the validated local backup. The real app
+window showed Settings first and the centered blank identification dialog; its
+160 dp pad and disabled confirmation were visually reviewed. The final local
+checks also cover quarantining buttons across cancellation/manual selection and
+compile a standalone generic-motion button-dispatch regression. Physical lower/
+upper identification and a final installed-build button check remain pending
+user feedback; no physical-button success is claimed.

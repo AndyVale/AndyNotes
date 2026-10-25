@@ -61,4 +61,5 @@
         <item quantity="other">%1$d folders</item>
     </plurals>
     <string name="library_import_file">Import file</string>
+    <string name="library_settings">Settings</string>
 </resources>

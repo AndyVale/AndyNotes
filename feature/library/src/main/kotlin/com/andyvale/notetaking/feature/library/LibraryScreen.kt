@@ -82,6 +82,7 @@ fun LibraryScreen(
     onDismissSelectedDeletion: () -> Unit = {},
     onImportPdf: ()->Unit = {},
     onCancelPdf: ()->Unit = {},
+    onSettings: () -> Unit = {},
 ) {
     state.pdfProgress?.let { progress ->
         AlertDialog(onDismissRequest={if(progress.canCancel)onCancelPdf()},
@@ -170,7 +171,15 @@ fun LibraryScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
+                            LibraryCreateAction(
+                                drawable = R.drawable.ic_settings,
+                                label = stringResource(R.string.library_settings),
+                                enabled = !state.isWorking,
+                                tag = "library_settings",
+                                showAddBadge = false,
+                                onClick = onSettings,
+                            )
                             LibraryCreateAction(
                                 drawable = R.drawable.ic_import,
                                 label = stringResource(R.string.library_import_file),

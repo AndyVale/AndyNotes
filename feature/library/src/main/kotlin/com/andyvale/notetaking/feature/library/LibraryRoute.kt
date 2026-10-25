@@ -14,6 +14,7 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 fun LibraryRoute(
     onOpenDocument: (String) -> Unit,
     onAbout: () -> Unit,
+    onSettings: () -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -55,6 +56,7 @@ fun LibraryRoute(
         onDismissFolderDeletion = viewModel::dismissFolderDeletion,
         onRetry = viewModel::retryLoad,
         onAbout = onAbout,
+        onSettings = onSettings,
         onSelectItem = viewModel::selectItem,
         onSelectAll = viewModel::selectAll,
         onToggleSelection = viewModel::toggleSelection,

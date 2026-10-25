@@ -525,3 +525,25 @@ order. Version-2 unpin-all remains empty on restart. Recents exclude seeded pins
 selected color is preserved. The normal atomic preference writer handles the
 upgrade; corrupt profiles retain existing failure/retry behavior. This completes
 the final milestone of the agreed continuity/history/favorite-color plan.
+
+## Configurable pen buttons — 25 October 2026
+
+The user approved Settings before Import file/New Folder/New Note and a centered
+blank identification dialog under Settings → Pen buttons. Require real press and
+release before explicit confirmation; support single-button pens and discovered
+additional channels rather than hardcoding T-Pen button numbers. One profile per
+Android device descriptor is intentional, including pens Android cannot distinguish.
+
+Defaults: lower=current eraser with its independent size; upper=Freehand/Inclusive
+Lasso; Hold and Pen-only. Every binding can select tool/None, Hold/Toggle, and
+Pen-only/All-tools, with independent Lasso parameters. Tools only; Undo/Redo
+assignments remain out of scope. Toggle returns to the previously manually selected
+tool on its next press. Simultaneous indistinguishable presses use stable channel
+order; the latest eligible hold wins otherwise.
+
+Switch Pen/eraser segments immediately during contact, through the ordered capture
+publication boundary. Finishing Lasso preserves selection and waits for tip lift.
+Normal tool preferences remain unchanged. Firmware-consumed events are a reported
+limit; do not silently remap system keys, merge unrelated HID identities, add
+privileged services or claim physical pen identity from a tablet digitizer.
+See [implementation and evidence](pen-buttons.md).

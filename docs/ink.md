@@ -558,3 +558,19 @@ selection; accepted edits enter normal document Undo/Redo and persistence. Pen
 color/recent preferences remain untouched. Outside selection, pins set the next
 pen color through the app-wide preferences contract. Toolbar swatch dragging is
 ordinary Compose scrolling and does not reach the canvas gesture recognizers.
+
+## Configurable barrel buttons — 25 October 2026
+
+See [button routing and hardware limits](pen-buttons.md). Touch, hover, generic
+motion and supported key aliases normalize before tool routing. Only button edges
+and device metadata cross to observable screen state. Base tool preferences,
+effective overrides and editor-session toggle latches have distinct owners.
+
+`PenContactRouter` finishes/starts logical segments without moving their physical
+coordinates. The deferred queue stores resolved configuration with each event.
+Cross-tool input waits for asynchronous finished-pen acceptance/publication before
+using that page's geometry; consecutive Pen writing keeps its existing fast path.
+A completed queued gesture survives later hover exit. Source-page navigation,
+explicit history reset, device loss and cancellation still invalidate provisional
+input. Lasso completion consumes remaining contact until physical UP. Synthetic
+transitions bypass selection icons and preserve samples, pressure and page origin.

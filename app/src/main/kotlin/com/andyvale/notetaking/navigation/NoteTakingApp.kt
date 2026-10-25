@@ -29,12 +29,16 @@ fun NoteTakingApp(pdfPages:com.andyvale.notetaking.engine.pdf.PdfPageProvider?=n
                         onOpenDocument = { documentId ->
                             backStack.add(AppDestination.Editor(documentId))
                         },
+                        onSettings = dropUnlessResumed { backStack.add(AppDestination.Settings) },
                         onAbout = dropUnlessResumed {
                             backStack.add(AppDestination.AboutBuild)
                         },
                     )
                 }
 
+                AppDestination.Settings -> NavEntry(destination) {
+                    com.andyvale.notetaking.feature.settings.SettingsRoute(onBack = { backStack.removeLastOrNull() })
+                }
                 AppDestination.AboutBuild -> NavEntry(destination) {
                     AboutBuildScreen(onBack = { backStack.removeLastOrNull() })
                 }

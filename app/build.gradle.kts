@@ -110,6 +110,8 @@ dependencies {
     implementation(project(":engine:pdf"))
     implementation(project(":feature:editor"))
     implementation(project(":feature:library"))
+    implementation(project(":feature:settings"))
+    implementation(project(":engine:ink"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui)

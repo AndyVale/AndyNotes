@@ -9,6 +9,9 @@ sealed interface AppDestination : NavKey {
     data object Library : AppDestination
 
     @Serializable
+    data object Settings : AppDestination
+
+    @Serializable
     data object AboutBuild : AppDestination
 
     @Serializable

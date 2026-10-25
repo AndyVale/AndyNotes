@@ -305,3 +305,13 @@ unchanged. Seeding removes pinned duplicates from recents, preserving the other
 recent choices and selected color. The upgrade is persisted even without a click,
 so deliberately unpinning every color remains empty after reopening. Corrupt
 records still report failure and are not automatically overwritten.
+
+## Pen-button overrides — 25 October 2026
+
+[Pen settings](pen-buttons.md) provide per-device, per-button tool assignments.
+The editor highlights the effective tool while a shortcut is active, including
+the correct temporary eraser label. Manual tool/color selection clears shortcut
+context; selection recoloring still leaves pen preferences unchanged. Temporary
+Lasso uses its binding's shape/inclusion without replacing the normal Lasso menu
+settings. Toggle is session-only and survives page/view recreation; holds do not
+restore as pressed after interruption.

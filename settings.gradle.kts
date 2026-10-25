@@ -41,4 +41,5 @@ include(
     ":engine:pdf",
     ":feature:editor",
     ":feature:library",
+    ":feature:settings",
 )
