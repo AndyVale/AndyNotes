@@ -217,6 +217,7 @@ fun EditorScreen(
                             .testTag("ink_surface"),
                         update = { surface ->
                             val view=surface.ink
+                            view.inputResetToken=state.inputResetToken
                             surface.feedback=onPdfFeedback
                             view.onPdfFeedback=onPdfFeedback
                             view.tool = state.selectedTool

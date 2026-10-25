@@ -443,3 +443,15 @@ retains bounded recent-page renderer data and prepares opaque pressure-pen outli
 on background workers. It preserves source data, layer order and translucent SDK
 rendering. See that report for benchmark methodology, actual timings, cache limits,
 appearance checks and remaining first-open costs. No new format/dependency is used.
+
+## Rare missed strokes: bounded evidence-based correction — 25 October 2026
+
+The user requested a focused inspection/test pass, without hours of speculative
+palm debugging. A device regression demonstrated same-page append publication
+canceling the next active pen stroke. Preserve that capture only when page
+identity, dimensions/background, and the previous ordered element prefix are
+unchanged. Explicit Undo still invalidates provisional input through a transient
+reset token. Delayed completions carry their original page into the editor
+operation, refusing missing pages. No canonical document format or palm-size
+policy changes. See [input behavior](ink.md)
+for implemented boundaries; the rare physical symptom is not universally solved.

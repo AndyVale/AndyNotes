@@ -59,6 +59,29 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun delayedStrokeTargetsItsSourcePageAndDoesNotFallbackWhenItWasDeleted() = runTest(dispatcher.scheduler) {
+        val blank=blankDocument()
+        val second=blank.pages.single().copy(id="second",layers=listOf(com.andyvale.notetaking.core.document.NoteLayer("second-layer",emptyList())))
+        val session=FakeDocumentSession(blank.copy(pages=blank.pages+second))
+        val vm=EditorViewModel("document",FakeRepository(session),SequenceIds(),FakeColorPreferences())
+        runCurrent();vm.showNextPage();runCurrent()
+        val ink=stroke()
+        assertTrue(vm.addStroke(com.andyvale.notetaking.engine.ink.CapturedStroke(ink.brush,ink.samples,"page")))
+        runCurrent()
+        val saved=session.state.value.document
+        assertEquals(1,saved.pages.first().layers.single().elements.size)
+        assertTrue(saved.pages.last().layers.single().elements.isEmpty())
+        assertEquals("second",vm.uiState.value.currentPageId)
+        val revision=saved.revision
+        assertTrue(!vm.addStroke(com.andyvale.notetaking.engine.ink.CapturedStroke(ink.brush,ink.samples,"missing-page")))
+        assertEquals(revision,session.state.value.document.revision)
+        assertTrue(session.state.value.document.pages.last().layers.single().elements.isEmpty())
+        val token=vm.uiState.value.inputResetToken
+        vm.undo();runCurrent()
+        assertEquals(token+1,vm.uiState.value.inputResetToken)
+    }
+
+    @Test
     fun selectionColorRequestsLeavePenPreferencesUnchangedAndUndoCancelsPendingRequests() = runTest(dispatcher.scheduler) {
         val blank=blankDocument();val source=stroke()
         val doc=blank.copy(pages=listOf(blank.pages.single().copy(layers=listOf(blank.pages.single().layers.single().copy(elements=listOf(source))))))

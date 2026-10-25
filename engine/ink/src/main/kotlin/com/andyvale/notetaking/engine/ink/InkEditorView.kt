@@ -109,6 +109,15 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         onUndo = { onUndo() },
     )
     var onStrokeCompleted: (CapturedStroke) -> Boolean = { false }
+    private val strokePages = mutableMapOf<InProgressStrokeId, String>()
+    /** Explicit history navigation invalidates provisional ink, including queued completions. */
+    var inputResetToken: Long = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            strokePages.clear()
+            resetInputForWindowTransition()
+        }
     /** True accepts one completed edit; the owner must publish the resulting page via [setPage]. */
     var onStrokesErased: (Set<String>) -> Boolean = { false }
 
@@ -140,7 +149,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         failed = { onSelectionError() }, newIdentity = { newStrokeIdentity() })
     private val pasteHold = PenPasteHold(this,selection::canOfferPasteAt,
         activated = { x,y ->
-            activeStrokeId?.let { inProgressView.cancelStroke(it,null) }
+            activeStrokeId?.let { strokePages.remove(it); inProgressView.cancelStroke(it,null) }
             clearInteractionState()
             selection.cancel()
             selection.showPaste(x,y)
@@ -316,8 +325,20 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             eraserGesture?.cancel(); eraserGesture = null; pendingPreview = null
             if (!wasWaiting) recycleDeferredInput()
         }
-        if (activeMode != null) cancelInteraction(null)
-        if (this.page?.id != page.id) {
+        val previousPage = this.page
+        val preservesCaptureSpace = previousPage?.id == page.id &&
+            previousPage.widthPoints == page.widthPoints && previousPage.heightPoints == page.heightPoints &&
+            previousPage.background == page.background
+        // A prior finished stroke can publish after the next pen contact has already started.
+        // Keep that contact's frozen capture transform; destructive edits still cancel it.
+        val appendOnly = preservesCaptureSpace && previousPage != null &&
+            previousPage.layers.size == page.layers.size && previousPage.layers.indices.all { index ->
+                val old = previousPage.layers[index]; val updated = page.layers[index]
+                old.id == updated.id && updated.elements.size >= old.elements.size &&
+                    old.elements.indices.all { old.elements[it] === updated.elements[it] }
+            }
+        if (activeMode != null && !(activeMode == ActiveMode.PEN && appendOnly)) cancelInteraction(null)
+        if (previousPage?.id != page.id) {
             committedView.setPdfBackground(null)
             pdfText.setPage(page.widthPoints,page.heightPoints)
             if(page.background !is PageBackground.Pdf) pdfText.setText(com.andyvale.notetaking.core.contracts.PdfTextPage(emptyList()))
@@ -471,8 +492,10 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
 
     override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
-        strokes.forEach { (_, stroke) ->
-            if (onStrokeCompleted(stroke.toCapturedStroke())) {
+        strokes.forEach { (id, stroke) ->
+            val sourcePageId = strokePages.remove(id) ?: return@forEach
+            val captured = stroke.toCapturedStroke().copy(pageId = sourcePageId)
+            if (onStrokeCompleted(captured) && page?.id == sourcePageId) {
                 committedView.addPendingStroke(stroke)
             }
         }
@@ -573,7 +596,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
                 penBrush,
                 Matrix(viewToDocument),
                 Matrix(),
-            )
+            ).also { strokePages[it] = requireNotNull(page).id }
             true
         }
     }
@@ -632,7 +655,10 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
 
     private fun cancelInteraction(event: MotionEvent?) {
-        activeStrokeId?.let { strokeId -> inProgressView.cancelStroke(strokeId, event) }
+        activeStrokeId?.let { strokeId ->
+            strokePages.remove(strokeId)
+            inProgressView.cancelStroke(strokeId, event)
+        }
         if (!committingEraser) {
             eraserGesture?.cancel(); eraserGesture = null; pendingPreview = null
             awaitingEraserPage = null

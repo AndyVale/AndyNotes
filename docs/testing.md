@@ -1074,3 +1074,31 @@ retains bounded recent-page renderer data and prepares opaque pressure-pen outli
 on background workers. It preserves source data, layer order and translucent SDK
 rendering. See that report for benchmark methodology, actual timings, cache limits,
 appearance checks and remaining first-open costs. No new format/dependency is used.
+
+## Focused missed-stroke regressions — 25 October 2026
+
+`InkEditorViewDeviceTest.samePagePublication_doesNotCancelTheNextActivePenStroke`
+was first run against the previous adapter and failed: a same-page publication
+between pen MOVE events swallowed the contact without completion. The correction
+is covered alongside delayed completion after page navigation, explicit history
+reset cancellation, and rejected palms during pen use on shared/separate input
+devices. These tests run in the isolated Ink test package, never the private
+library. Editor unit coverage verifies delayed source-page submission, refusal
+of a missing page without current-page fallback, and the accepted-Undo reset token.
+
+Use `:feature:editor:testDebugUnitTest :engine:ink:assembleDebugAndroidTest` for
+local preparation and run the `InkEditorViewDeviceTest` class through its existing
+instrumentation runner. Physical rare misses remain a separate acceptance check;
+synthetic regression success is not evidence that every tablet input failure has
+been diagnosed. If misses recur, record whether the palm was down, whether a page
+or history action just occurred, and whether the mark briefly appeared; use the
+existing opt-in metadata diagnostics only if needed.
+
+Verification: the isolated TCL Android 16 input class passed **20 tests** after the
+fix; the focused regression failed before it. Full local `test
+testDebugUnitTest`, `lintDebug`, and `:app:assembleDebug` passed. This run did not
+include a physical extended handwriting session or a new Android Studio sync.
+
+The debug app was installed in place after a private-library backup. The existing
+note opened with its Saved status; SHA-256 comparison confirmed every private
+library file remained unchanged. No test strokes or page edits were made in Study.

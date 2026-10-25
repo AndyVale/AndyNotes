@@ -460,3 +460,34 @@ retains bounded recent-page renderer data and prepares opaque pressure-pen outli
 on background workers. It preserves source data, layer order and translucent SDK
 rendering. See that report for benchmark methodology, actual timings, cache limits,
 appearance checks and remaining first-open costs. No new format/dependency is used.
+
+## Focused rare-stroke reliability fix — 25 October 2026
+
+A deterministic device regression reproduced a lost-stroke race: an earlier edit
+published while the next pen contact was down caused `setPage` to cancel that
+contact, even though it still belonged to the same page and coordinate space.
+The adapter now preserves active pen capture for append-only same-page updates
+with identical dimensions/background. This is a shallow identity/prefix check;
+it does not rescan source samples. Page changes, destructive/replacement updates,
+window transitions, and system cancellation retain their cancellation behavior.
+
+Each started SDK stroke records its source page until its completion callback.
+`CapturedStroke.pageId` carries this transient identity to the editor operation;
+completed live input never depends on the page displayed at callback time. A
+missing source page produces a rejection, not fallback to the current page. The
+wet-to-dry pending preview is drawn only on the stroke's source page. Canceled
+contacts cannot later submit an orphan SDK completion. Synthetic adapter callers
+may omit the page identity, retaining their previous current-page behavior.
+
+An accepted document Undo advances an editor-only input reset token. The Android
+adapter receives that token before page publication and invalidates provisional
+and queued captures, including an Undo that restores content as an append. The
+token is not persisted. Redo and visibility-aware history are still pending in
+the next agreed history milestone.
+
+This was a bounded code review and targeted regression investigation, not palm
+threshold tuning. Existing opt-in contact diagnostics were sufficient; no new
+logging subsystem or dependency was introduced. The demonstrated race is fixed,
+but the cause of every rare physical missed stroke is not established. Further
+physical evidence from the user may identify another cause; this does not hold
+up the remaining agreed features.

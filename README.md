@@ -41,7 +41,9 @@ and measured device results.
   and recursive folder deletion. Deleting a non-empty folder requires a clear
   confirmation showing how many notes and subfolders will be removed.
 - A pressure-aware pen backed by stable AndroidX Ink 1.0.0. Finger contact
-  does not create ink. Stroke eraser removes complete strokes; regular eraser
+  does not create ink. Same-page publication of an earlier stroke preserves the
+  next active pen contact; delayed completions retain their original page.
+  Stroke eraser removes complete strokes; regular eraser
   cuts only the intersected portions. The eraser menu selects Stroke or Regular,
   with an independent size remembered for each mode in the editor session.
   Both use indexed background geometry and cached drawing for crowded pages;

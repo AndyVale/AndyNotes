@@ -62,4 +62,6 @@ private fun eraserSizeFraction(value: Int): Float =
 data class CapturedStroke(
     val brush: com.andyvale.notetaking.core.document.InkBrush,
     val samples: List<com.andyvale.notetaking.core.document.StrokeSample>,
+    /** Live captures retain their source page; synthetic callers may omit it. Not persisted. */
+    val pageId: String? = null,
 )

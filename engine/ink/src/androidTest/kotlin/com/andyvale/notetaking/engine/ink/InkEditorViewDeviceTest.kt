@@ -23,6 +23,105 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class InkEditorViewDeviceTest {
     @Test
+    fun finishedStrokeNavigation_retainsTheCapturedSourcePage() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            awaitInkSurfaceLayout(scenario)
+            val completed = CountDownLatch(1)
+            val captured = AtomicReference<CapturedStroke>()
+            scenario.onActivity { activity ->
+                val view=activity.inkView
+                view.setPage(blankPage("source"))
+                view.onStrokeCompleted={ captured.set(it);completed.countDown();true }
+                dispatchStylusTap(view,view.width/2f,view.height/2f,.5f)
+                // The SDK hands a finished stroke back asynchronously, after page navigation.
+                view.setPage(blankPage("destination"))
+            }
+            assertTrue(completed.await(5,TimeUnit.SECONDS))
+            assertEquals("source",captured.get().pageId)
+        }
+    }
+
+    @Test
+    fun explicitHistoryReset_cancelsTheActivePenContact() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            awaitInkSurfaceLayout(scenario)
+            val completed=CountDownLatch(1)
+            scenario.onActivity { activity ->
+                val view=activity.inkView;val source=blankPage()
+                view.setPage(source)
+                view.onStrokeCompleted={ completed.countDown();true }
+                val now=SystemClock.uptimeMillis();val x=view.width/2f;val y=view.height/2f
+                for((action,time) in listOf(MotionEvent.ACTION_DOWN to 0L,MotionEvent.ACTION_MOVE to 10L)) {
+                    val input=event(action,true,x,y,now,time)
+                    try { view.dispatchTouchEvent(input) } finally { input.recycle() }
+                }
+                view.inputResetToken++
+                view.setPage(source.copy())
+                val up=event(MotionEvent.ACTION_UP,true,x,y,now,20)
+                try { view.dispatchTouchEvent(up) } finally { up.recycle() }
+            }
+            assertTrue("History must not commit an explicitly canceled contact",!completed.await(300,TimeUnit.MILLISECONDS))
+        }
+    }
+
+    @Test
+    fun canceledPalm_doesNotCancelActivePen() {
+        for(separateDevices in listOf(false,true)) {
+            ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+                awaitInkSurfaceLayout(scenario)
+                val completed=CountDownLatch(1)
+                scenario.onActivity { activity ->
+                    val view=activity.inkView;view.setPage(blankPage())
+                    view.onStrokeCompleted={ completed.countDown();true }
+                    val x=view.width/2f;val y=view.height/2f;val now=SystemClock.uptimeMillis()
+                    val palm=pointer(if(separateDevices)1 else 7,x+250,y+250)
+                    val pen=pointer(1,x,y).copy(tool=MotionEvent.TOOL_TYPE_STYLUS)
+                    if(separateDevices) {
+                        view.dispatchFingerEvent(now,0,MotionEvent.ACTION_DOWN,palm,deviceId=10)
+                        view.dispatchFingerEvent(now,10,MotionEvent.ACTION_DOWN,pen,deviceId=20)
+                        view.dispatchFingerEvent(now,20,MotionEvent.ACTION_CANCEL,palm,flags=MotionEvent.FLAG_CANCELED,deviceId=10)
+                        view.dispatchFingerEvent(now,30,MotionEvent.ACTION_UP,pen,deviceId=20)
+                    } else {
+                        view.dispatchFingerEvent(now,0,MotionEvent.ACTION_DOWN,palm)
+                        view.dispatchFingerEvent(now,10,pointerAction(MotionEvent.ACTION_POINTER_DOWN),palm,pen)
+                        view.dispatchFingerEvent(now,20,MotionEvent.ACTION_POINTER_UP,palm,pen,flags=MotionEvent.FLAG_CANCELED)
+                        view.dispatchFingerEvent(now,30,MotionEvent.ACTION_UP,pen)
+                    }
+                }
+                assertTrue("Only the rejected palm contact should be canceled",completed.await(5,TimeUnit.SECONDS))
+            }
+        }
+    }
+
+    @Test
+    fun samePagePublication_doesNotCancelTheNextActivePenStroke() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            awaitInkSurfaceLayout(scenario)
+            val completed = CountDownLatch(1)
+            scenario.onActivity { activity ->
+                val view = activity.inkView
+                val source = blankPage()
+                view.setPage(source)
+                view.onStrokeCompleted = { completed.countDown(); true }
+                val start = SystemClock.uptimeMillis()
+                val x = view.width / 2f; val y = view.height / 2f
+                fun send(action: Int, dx: Float, elapsed: Long) {
+                    val input = event(action, true, x + dx, y, start, elapsed)
+                    try { view.dispatchTouchEvent(input) } finally { input.recycle() }
+                }
+                send(MotionEvent.ACTION_DOWN, -60f, 0)
+                send(MotionEvent.ACTION_MOVE, -20f, 10)
+                // Publication of a previous edit while the next pen contact is already down.
+                val previousStroke = testStroke(.5f)
+                view.setPage(source.copy(layers = listOf(source.layers.single().copy(elements = listOf(previousStroke)))))
+                send(MotionEvent.ACTION_MOVE, 20f, 20)
+                send(MotionEvent.ACTION_UP, 60f, 30)
+            }
+            assertTrue("An ordinary same-page publication must not swallow the active pen stroke", completed.await(5, TimeUnit.SECONDS))
+        }
+    }
+
+    @Test
     fun palmHeldAfterPenLift_allowsRepeatedUndoPinchAndPan() {
         ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
             awaitInkSurfaceLayout(scenario)

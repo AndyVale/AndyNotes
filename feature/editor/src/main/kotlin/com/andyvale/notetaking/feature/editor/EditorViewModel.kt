@@ -51,6 +51,7 @@ data class EditorUiState(
     val selectionColorRequest: SelectionColorRequest? = null,
     val currentPageId: String? = null,
     val canUndo: Boolean = false,
+    val inputResetToken: Long = 0,
     val pendingPageDeletion: PageDeletionConfirmation? = null,
     val message: String? = null,
     val penColors: PenColorState = PenColorState(),
@@ -215,7 +216,9 @@ class EditorViewModel @AssistedInject constructor(
 
     fun addStroke(capturedStroke: CapturedStroke): Boolean {
         val currentSession = session ?: return reject("The note is not ready yet.")
-        val page = currentPage() ?: return reject("The note has no page.")
+        val page = capturedStroke.pageId?.let { id -> currentSession.state.value.document.pages.firstOrNull { it.id == id } }
+            ?: if (capturedStroke.pageId == null) currentPage() else null
+        if (page == null) return reject("The stroke’s original page is no longer available.")
         val layer = page.layers.firstOrNull() ?: return reject("The page has no editable layer.")
         val nextCaptureOrder = page.layers
             .asSequence()
@@ -392,6 +395,7 @@ class EditorViewModel @AssistedInject constructor(
                 mutableUiState.update {
                     it.copy(
                         currentPageId = restoredPageId ?: it.currentPageId,
+                        inputResetToken = it.inputResetToken + 1,
                         pendingPageDeletion = null,
                         pendingPaperChange = null,
                         message = null,
