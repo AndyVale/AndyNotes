@@ -361,7 +361,7 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_export(JNIEnv* env, jobject, j
                         require(FPDFPath_Close(path), "INVALID");
                     }
                     require(FPDFPageObj_SetFillColor(path,(argb>>16)&255,(argb>>8)&255,argb&255,(argb>>24)&255), "INVALID");
-                    require(FPDFPath_SetDrawMode(path,FPDF_FILLMODE_ALTERNATE,0), "INVALID");
+                    require(FPDFPath_SetDrawMode(path,FPDF_FILLMODE_WINDING,0), "INVALID");
                     FPDFPage_InsertObject(page.value,path); path=nullptr;
                 } catch (...) { if (path) FPDFPageObj_Destroy(path); throw; }
             }

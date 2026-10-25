@@ -48,6 +48,8 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
 
+    // Integration proof: durable page records must preserve the Ink renderer appearance.
+    androidTestImplementation(project(":engine:ink"))
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)

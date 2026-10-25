@@ -43,6 +43,8 @@ and measured device results.
 - A pressure-aware pen backed by stable AndroidX Ink 1.0.0. Finger contact
   does not create ink. Same-page publication of an earlier stroke preserves the
   next active pen contact; delayed completions retain their original page.
+  Completed ink outlines and PDF exports preserve filled self-intersections using
+  the SDK’s non-zero winding rule, including after saving and reopening.
   Stroke eraser removes complete strokes; regular eraser
   cuts only the intersected portions. The eraser menu selects Stroke or Regular,
   with an independent size remembered for each mode in the editor session.

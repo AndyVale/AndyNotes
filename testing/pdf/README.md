@@ -67,3 +67,9 @@ with annotation rendering disabled, preserve original annotation objects in the
 annotation variant, and compare both modes' pixels. This regression failed on the
 previous Stamp-only output. App tests add ink to a paper page as well, verify both
 menu actions, and export both modes from the same durable revision.
+
+The full backend proof now also emits `intersection-0.pdf`, `intersection-1.pdf`
+and `intersection-reference.png`. Run the current full `PdfBackendDeviceTest`
+class before pulling `cache/pdf-proof`: the independent verifier requires these
+outputs to check non-zero winding, filled self-intersections and genuine counters
+in both export modes. They are generated only from synthetic strokes.

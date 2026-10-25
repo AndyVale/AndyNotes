@@ -7,6 +7,7 @@ Never substitutes a Python rewrite for a device-generated PDF.
 import argparse
 from hashlib import sha256
 import json
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -44,10 +45,47 @@ def assert_structure(name, source, output, expected, annotations=False):
         assert b' f' in contents and b' Do' not in contents, (name,i,'ink must be filled paths')
 
 
-def render(tool, source, prefix, hide_annotations=False):
-    subprocess.run([tool,*(['-hide-annotations'] if hide_annotations else []),'-cropbox','-scale-to','1000','-png',str(source),str(prefix)],
+def render(tool, source, prefix, hide_annotations=False, scale_to=1000):
+    subprocess.run([tool,*(['-hide-annotations'] if hide_annotations else []),'-cropbox','-scale-to',str(scale_to),'-png',str(source),str(prefix)],
                    check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
     return sorted(prefix.parent.glob(prefix.name+'-*.png'))
+
+
+
+def assert_intersection_export(path, reference, tool, prefix):
+    reader=PdfReader(path,strict=True)
+    assert len(reader.pages)==1 and tuple(float(x) for x in reader.pages[0].mediabox)==(0,0,220,220)
+    seen=set()
+    streams=[]
+    def inspect(obj):
+        obj=obj.get_object() if hasattr(obj,'get_object') else obj
+        if id(obj) in seen:
+            return
+        seen.add(id(obj))
+        if hasattr(obj,'get_data'):
+            streams.append(obj.get_data())
+        if isinstance(obj,dict):
+            for value in obj.values():
+                inspect(value)
+        elif isinstance(obj,list):
+            for value in obj:
+                inspect(value)
+    inspect(reader.pages[0])
+    assert any(re.search(rb'(?:^|\s)f(?:\s|$)',stream) for stream in streams), 'missing winding-filled ink'
+    assert not any(re.search(rb'(?:^|\s)f\*(?:\s|$)',stream) for stream in streams), 'even-odd ink regression'
+    actual=Image.open(render(tool,path,prefix,scale_to=440)[0]).convert('RGB')
+    assert actual.size==reference.size==(440,440)
+    def blue(image,x,y):
+        r,g,b=image.getpixel((x,y))
+        return r<60 and g<100 and b>100
+    missing=0
+    for y in range(2,438):
+        for x in range(2,438):
+            if blue(reference,x,y) and all(blue(reference,x+dx,y+dy) for dy in range(-1,2) for dx in range(-1,2)):
+                missing+=not blue(actual,x,y)
+    assert missing==0,(path.name,'missing SDK interior pixels',missing)
+    for point in [(140,220),(300,220)]:
+        assert min(reference.getpixel(point))>245 and min(actual.getpixel(point))>245, 'genuine counter filled'
 
 
 def main():
@@ -103,6 +141,11 @@ def main():
             for a,b in zip(previous,layered_pixels):
                 assert ImageChops.difference(Image.open(a).convert('RGB'),Image.open(b).convert('RGB')).getbbox() is None,(name,'export modes differ visually')
             results.append({'file':layered.name,'pages':len(source.pages),'annotation_layers':'pass'})
+        reference=Image.open(args.proof_directory/'intersection-reference.png').convert('RGB')
+        for mode in [0,1]:
+            path=args.proof_directory/f'intersection-{mode}.pdf'
+            assert_intersection_export(path,reference,args.pdftoppm,tmp/f'intersection-{mode}')
+            results.append({'file':path.name,'winding_intersections_and_counters':'pass'})
     print(json.dumps({'exports':results,'source_assets_unchanged':True,'repeated_exports_identical':True},indent=2))
 
 

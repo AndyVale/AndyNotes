@@ -191,3 +191,18 @@ viewer evidence, not a claim about every PDF editor or annotation subtype.
 visually reviewed; UI tests verify mode dispatch and Import file / New Folder /
 New Note action order. No saved-format or native dependency change is required.
 See [mode evidence](../testing/pdf/evidence/2026-10-24-export-modes.json).
+
+## Ink intersection fill correction — 25 October 2026
+
+Vector Ink contours now use `FPDF_FILLMODE_WINDING`, matching the pinned Ink SDK's
+non-zero rule. The previous alternate/even-odd rule also reproduced intersection
+gaps in export: the synthetic figure-eight lost 1,325 SDK-interior pixels in the
+viewing/printing export. The regression checks both export modes against the
+same rendered reference and verifies source PDF hashes remain unchanged.
+
+The independent pypdf/Poppler verifier also checks the new synthetic exports:
+non-zero fill operators in page or annotation appearance streams, exact SDK
+interiors, and empty genuine counters. This changes future export appearance;
+PDFs already exported with gaps must be re-exported from their editable notes.
+Imported PDF backgrounds remain immutable. No PDF dependency or private document
+format changes, and no original PDF is rewritten.

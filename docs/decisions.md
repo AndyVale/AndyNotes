@@ -455,3 +455,14 @@ reset token. Delayed completions carry their original page into the editor
 operation, refusing missing pages. No canonical document format or palm-size
 policy changes. See [input behavior](ink.md)
 for implemented boundaries; the rare physical symptom is not universally solved.
+
+## Rendered Ink contours use SDK winding semantics — 25 October 2026
+
+A user reported white intersection gaps after reopening otherwise continuous ink.
+The opaque-outline optimization's explicit even-odd override reproduced the
+problem independently of storage. Keep the pinned SDK's non-zero winding fill
+for completed Ink contours; apply the same rule to vector PDF export. Preserve
+input samples and real enclosed counters, and retain the optimized renderer after
+strict pixel and durable-round-trip checks. No note migration or repair command
+is appropriate. Lasso polygon inclusion remains a separate even-odd operation.
+See [Ink rendering](ink.md) and [PDF evidence](pdf-backend.md).

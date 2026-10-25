@@ -43,7 +43,7 @@ suspend fun prepareInkPage(page:NotePage,reuse:PreparedInkPage?=null):PreparedIn
                 if(element.brush.family==InkBrushFamily.PRESSURE_PEN && Color.alpha(element.brush.colorArgb.toInt())==255 && stroke.second.shape.getRenderGroupCount()==1 &&
                     stroke.second.shape.getOutlineCount(0)>0) {
                     paths[element.id]=reuse?.outlines?.get(element.id)?.takeIf { previous!=null }
-                        ?: stroke.second.shape.outlinesToPath(0).apply { fillType=Path.FillType.EVEN_ODD }
+                        ?: stroke.second.shape.outlinesToPath(0) // Retain SDK non-zero winding: overlaps must stay filled.
                 }
                 element.id to stroke
             }

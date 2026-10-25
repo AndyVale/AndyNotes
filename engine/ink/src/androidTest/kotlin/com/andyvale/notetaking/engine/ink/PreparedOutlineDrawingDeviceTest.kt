@@ -20,7 +20,10 @@ class PreparedOutlineDrawingDeviceTest {
                 StrokeSample(80f+j*5f,100f+i*55f+kotlin.math.sin(j*.3f)*20f,j*8L,.1f+j/70f)
             }
             DocumentElement.InkStroke("stroke-$i",brush.copy(colorArgb=if(i==7)0x80193c90 else brush.colorArgb),samples,i.toLong())
-        } + DocumentElement.InkStroke("crossing",brush,listOf(StrokeSample(100f,600f,0,.7f),StrokeSample(250f,700f,100,.7f),StrokeSample(100f,700f,200,.7f),StrokeSample(250f,600f,300,.7f)),9)
+        } + DocumentElement.InkStroke("crossing",brush.copy(sizePoints=20f),List(161) { i ->
+            val t=i*2*kotlin.math.PI/160
+            StrokeSample((175+75*kotlin.math.sin(t)).toFloat(),(650+60*kotlin.math.sin(2*t)).toFloat(),i*8L,.8f)
+        },9)
         val page=blank.copy(layers=listOf(NoteLayer("layer",strokes)))
         val copied=page.copy(layers=listOf(NoteLayer("layer",strokes.map { it.copy() })))
         val prepared=runBlocking { prepareInkPage(copied) }

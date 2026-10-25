@@ -59,6 +59,63 @@ class PdfBackendDeviceTest {
         }
     }
 
+    @Test fun exportedInkKeepsSelfIntersectionsFilledInBothModes():Unit = runBlocking {
+        val source=fixture("static.pdf")
+        val originalHash=MessageDigest.getInstance("SHA-256").digest(source.readBytes())
+        val stroke=DocumentElement.InkStroke("figure-eight",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff193c90,20f,.1f),
+            List(161) { i -> val t=i*2*kotlin.math.PI/160;StrokeSample((110+70*kotlin.math.sin(t)).toFloat(),(110+65*kotlin.math.sin(2*t)).toFloat(),i*8L,.8f) },0)
+        val shapes=withContext(Dispatchers.Default) { prepareInkVectorOutlines(listOf(stroke)) }
+        val expected=android.graphics.Bitmap.createBitmap(440,440,android.graphics.Bitmap.Config.ARGB_8888)
+        instrumentation.runOnMainSync {
+            val canvas=android.graphics.Canvas(expected);canvas.drawColor(android.graphics.Color.WHITE);canvas.scale(2f,2f)
+            shapes.forEach { shape ->
+                val path=android.graphics.Path()
+                shape.contours.forEach { contour ->
+                    path.moveTo(contour.first().x,contour.first().y)
+                    contour.drop(1).forEach { path.lineTo(it.x,it.y) };path.close()
+                }
+                canvas.drawPath(path,android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color=shape.colorArgb })
+            }
+        }
+        File(root,"intersection-reference.png").outputStream().use { expected.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+        PdfBackend(context).use { backend ->
+            for(mode in 0..1) {
+                val request=File(root,"intersection-$mode.request")
+                DataOutputStream(request.outputStream()).use { data ->
+                    data.writeInt(0x50444633);data.writeInt(mode);data.writeInt(1)
+                    data.writeInt(-1);data.writeFloat(220f);data.writeFloat(220f)
+                    data.writeInt(0);data.writeFloat(24f);data.writeInt(0xffd7dee8.toInt())
+                    data.writeInt(shapes.size)
+                    shapes.forEach { shape ->
+                        data.writeInt(shape.colorArgb);data.writeInt(shape.contours.size)
+                        shape.contours.forEach { contour ->
+                            data.writeInt(contour.size);contour.forEach { point -> data.writeFloat(point.x);data.writeFloat(point.y) }
+                        }
+                    }
+                }
+                val pdf=File(root,"intersection-$mode.pdf")
+                val png=File(root,"intersection-$mode.png")
+                assertEquals("OK",call(backend,PdfOperation.EXPORT,source,pdf,request).status)
+                assertEquals("OK",call(backend,PdfOperation.RENDER,pdf,png,width=440,height=440).status)
+                val bitmap=checkNotNull(BitmapFactory.decodeFile(png.path))
+                try {
+                    val crossing=bitmap.getPixel(220,220)
+                    assertTrue("Mode $mode must not erase the crossing",android.graphics.Color.red(crossing)<60 && android.graphics.Color.blue(crossing)>100)
+                    fun blue(b:android.graphics.Bitmap,x:Int,y:Int):Boolean {
+                        val c=b.getPixel(x,y);return android.graphics.Color.red(c)<60 && android.graphics.Color.green(c)<100 && android.graphics.Color.blue(c)>100
+                    }
+                    var missing=0
+                    for(y in 2 until 438)for(x in 2 until 438) {
+                        if(blue(expected,x,y) && (-1..1).all { dy -> (-1..1).all { dx -> blue(expected,x+dx,y+dy) } } && !blue(bitmap,x,y))missing++
+                    }
+                    assertEquals("Mode $mode must preserve every SDK interior at intersections",0,missing)
+                } finally { bitmap.recycle() }
+            }
+        }
+        expected.recycle()
+        assertArrayEquals(originalHash,MessageDigest.getInstance("SHA-256").digest(source.readBytes()))
+    }
+
     @Test fun metadataPreservesFractionsCropRotationAndUserUnitAndRejectsUnsafeInputs() = runBlocking {
         PdfBackend(context).use { backend ->
             val output=File(root,"metadata.bin")

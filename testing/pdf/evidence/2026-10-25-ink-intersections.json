@@ -1,0 +1,96 @@
+{
+  "exports": [
+    {
+      "file": "static-export-1.pdf",
+      "pages": 5,
+      "structure_text_and_pixels": "pass"
+    },
+    {
+      "file": "static-export-2.pdf",
+      "pages": 5,
+      "structure_text_and_pixels": "pass"
+    },
+    {
+      "file": "static-annotations.pdf",
+      "pages": 5,
+      "annotation_layers": "pass"
+    },
+    {
+      "file": "annotation-overlap-export-1.pdf",
+      "pages": 5,
+      "structure_text_and_pixels": "pass"
+    },
+    {
+      "file": "annotation-overlap-export-2.pdf",
+      "pages": 5,
+      "structure_text_and_pixels": "pass"
+    },
+    {
+      "file": "annotation-overlap-annotations.pdf",
+      "pages": 5,
+      "annotation_layers": "pass"
+    },
+    {
+      "file": "user-unit-export-1.pdf",
+      "pages": 2,
+      "structure_text_and_pixels": "pass"
+    },
+    {
+      "file": "user-unit-export-2.pdf",
+      "pages": 2,
+      "structure_text_and_pixels": "pass"
+    },
+    {
+      "file": "user-unit-annotations.pdf",
+      "pages": 2,
+      "annotation_layers": "pass"
+    },
+    {
+      "file": "scan-export-1.pdf",
+      "pages": 1,
+      "structure_text_and_pixels": "pass"
+    },
+    {
+      "file": "scan-export-2.pdf",
+      "pages": 1,
+      "structure_text_and_pixels": "pass"
+    },
+    {
+      "file": "scan-annotations.pdf",
+      "pages": 1,
+      "annotation_layers": "pass"
+    },
+    {
+      "file": "crowded-export-1.pdf",
+      "pages": 1,
+      "structure_text_and_pixels": "pass"
+    },
+    {
+      "file": "crowded-export-2.pdf",
+      "pages": 1,
+      "structure_text_and_pixels": "pass"
+    },
+    {
+      "file": "crowded-annotations.pdf",
+      "pages": 1,
+      "annotation_layers": "pass"
+    },
+    {
+      "file": "intersection-0.pdf",
+      "winding_intersections_and_counters": "pass"
+    },
+    {
+      "file": "intersection-1.pdf",
+      "winding_intersections_and_counters": "pass"
+    }
+  ],
+  "source_assets_unchanged": true,
+  "repeated_exports_identical": true,
+  "regression": {
+    "screen_missing_sdk_interior_pixels_before": 1303,
+    "pdf_missing_sdk_interior_pixels_before": 1325,
+    "missing_sdk_interior_pixels_after": 0,
+    "source": "synthetic figure-eight",
+    "format_migration": false
+  }
+}

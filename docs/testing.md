@@ -1102,3 +1102,36 @@ include a physical extended handwriting session or a new Android Studio sync.
 The debug app was installed in place after a private-library backup. The existing
 note opened with its Saved status; SHA-256 comparison confirmed every private
 library file remained unchanged. No test strokes or page edits were made in Study.
+
+## Reopened ink intersection regression — 25 October 2026
+
+`InkIntersectionDeviceTest` compares prepared opaque outlines with the SDK using
+interior pixels (no percentage allowance for missing ink), covering figure-eight
+and “e” shapes, retracing, genuine closed-loop counters, separate-stroke order and
+translucent fallback. It failed before the fix with 1,303 absent interior pixels.
+`PreparedOutlineDrawingDeviceTest` now includes a dense thick self-crossing in the
+real-window hardware comparison, avoiding the previous weak four-segment fixture.
+
+`InkIntersectionStorageDeviceTest` is a test-only data-library → Ink integration
+in the isolated library test package. It exercises the real schema-5 writer and
+fresh reader, asserts full document equality and packed sample loading, and draws
+SDK versus reopened prepared geometry. It never opens the production library.
+`PdfBackendDeviceTest.exportedInkKeepsSelfIntersectionsFilledInBothModes` compares
+both native exports with the SDK-derived reference; its earlier alternate-fill
+path lost 1,325 interior pixels. The independent PDF verifier checks both outputs
+with pypdf and Poppler, including genuine counters and nested appearance streams.
+
+All local tests, lint and debug assembly passed. The relevant isolated Ink suite
+passed 50 tests; the strengthened hardware test passed separately. The durable
+storage proof passed one test, and the full PDF backend class passed five tests.
+The unchanged 1,500-stroke page fixture measured 687 ms first display and 58/41 ms
+on return in this debug run. These are individual observations, not percentiles
+or an A/B performance claim. No first-load performance target is inferred from
+this correctness fix. Synthetic outputs were visually reviewed.
+
+The updated debug app was installed in place after a private backup. The affected
+note reopened with its Saved status. SHA-256 checks confirmed every private
+library file, original PDF asset and recovery copy remained byte-for-byte
+unchanged. No strokes/pages were edited for the real-note window check. A physical
+review of the user's particular letter shapes remains the review acceptance step;
+Android Studio sync was not repeated for this source-only correction.

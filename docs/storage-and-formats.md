@@ -385,3 +385,12 @@ See [PDF evidence and bounded subset](pdf-backend.md). Editable `.xopp` import
 [Schema 5 and measured opening behavior](large-note-storage.md) supersedes the
 earlier whole-note JSON limit and failed-save editing policy. Page records preserve
 source samples and ordered layers; Xournal++ import and export remain later work.
+
+### Intersection-gap regression is derived rendering — 25 October 2026
+
+The reported white gaps on reopened handwriting were reproduced without storage:
+an even-odd outline fill differed from SDK non-zero winding. The compact-record
+integration proof saves/reopens the fixture, checks complete source equality and
+mapped samples, and verifies filled intersections. The correction changes neither
+schema 5 nor source assets/records; existing notes need no destructive repair.
+See [rendering details](ink.md).

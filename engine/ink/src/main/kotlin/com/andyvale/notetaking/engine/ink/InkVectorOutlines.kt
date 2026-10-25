@@ -12,7 +12,8 @@ data class InkVectorShape(val colorArgb: Int, val contours: List<List<InkOutline
  * Uses the same pinned brush and public rendered-mesh outlines as the editor.
  * Call on a background worker with an immutable revision. Layer/stroke order is
  * the caller's order; neither the document nor cached editor geometry is mutated.
- * All contours of one render group must be filled together with the even-odd rule.
+ * All contours of one render group must be filled together with the non-zero winding
+ * rule, as in the pinned SDK renderer. Even-odd filling incorrectly cuts out overlaps.
  */
 fun prepareInkVectorOutlines(strokes: List<DocumentElement.InkStroke>): List<InkVectorShape> {
     check(Looper.myLooper() != Looper.getMainLooper()) { "Prepare vector outlines off the input thread" }

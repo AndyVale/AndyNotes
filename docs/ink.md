@@ -491,3 +491,27 @@ logging subsystem or dependency was introduced. The demonstrated race is fixed,
 but the cause of every rare physical missed stroke is not established. Further
 physical evidence from the user may identify another cause; this does not hold
 up the remaining agreed features.
+
+## Reopened stroke intersections — 25 October 2026
+
+The outline fast path originally overrode SDK paths with even-odd filling. This
+introduced white gaps where rendered contours overlapped, visible on reopening
+when committed geometry was rebuilt instead of showing wet ink. A synthetic
+figure-eight reproduced 1,303 missing interior pixels compared with the SDK at
+440 × 440, without any storage operation. Restoring the SDK's default non-zero
+winding rule removes those gaps while retaining genuine enclosed letter counters.
+
+This is a derived rendering correction, not a source-data repair. The actual
+schema-5 save/reopen integration test preserves every brush/sample field and
+renders its mapped samples without gaps. No document revision, migration, stored
+geometry rewrite, or dependency change is required. Process-local paths/display
+lists are rebuilt normally after app update; no persistent render cache exists.
+The rule applies to Ink outline contours, not the intentionally separate even-odd
+freehand-lasso inclusion policy. Translucent screen ink retains its SDK fallback.
+
+Coverage includes a single-stroke “e”, dense self-crossings, retraced segments,
+closed loops with real counters, separate ordered strokes and translucent
+crossings. The real-window hardware comparison now uses a dense figure-eight;
+the earlier silhouette-only fixture was insufficient to catch small internal
+gaps. Exact SDK interior-pixel checks supplement that hardware/antialias check.
+PDF vector contour output uses the same corrected non-zero winding contract.
