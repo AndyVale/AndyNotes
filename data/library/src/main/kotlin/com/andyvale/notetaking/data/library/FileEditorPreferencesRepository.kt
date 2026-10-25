@@ -35,14 +35,21 @@ internal class FileEditorPreferencesRepository(
     init {
         // The injected application scope uses Dispatchers.IO; no storage access runs in Compose.
         scope.launch {
+            var needsUpgrade = false
             writes.withLock {
                 try {
-                    val colors = if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) {
+                    val record = if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) {
                         val bytes = file.openRead().use { input -> input.readNBytes(MAX_BYTES + 1) }
                         if (bytes.size > MAX_BYTES) throw IOException("Preferences too large")
-                        Json.decodeFromString<Record>(bytes.decodeToString()).colors()
-                    } else PenColorPreferences()
-                    mutable.value = PenColorState(colors)
+                        Json.decodeFromString<Record>(bytes.decodeToString())
+                    } else null
+                    val colors = record?.colors() ?: PenColorPreferences()
+                    needsUpgrade = record == null || record.version == 1
+                    val initialized = if (needsUpgrade && colors.favorites.isEmpty()) colors.copy(
+                        favorites = PenColorPreferences.INITIAL_FAVORITES,
+                        recent = colors.recent.filterNot { it in PenColorPreferences.INITIAL_FAVORITES },
+                    ) else colors
+                    mutable.value = PenColorState(initialized)
                 } catch (_: IOException) {
                     mutable.value = PenColorState(saveFailed = true)
                 } catch (_: SerializationException) {
@@ -51,6 +58,9 @@ internal class FileEditorPreferencesRepository(
                     mutable.value = PenColorState(saveFailed = true)
                 }
             }
+            // Persist the one-time decision even without a color click, including an empty
+            // legacy profile. Subsequent unpin-all must never trigger seeding again.
+            if (needsUpgrade) persist()
         }
     }
 
@@ -69,7 +79,7 @@ internal class FileEditorPreferencesRepository(
             writes.withLock {
                 val colors = mutable.value.colors
                 try {
-                    val bytes = Json.encodeToString(Record(selected = colors.selectedArgb,
+                    val bytes = Json.encodeToString(Record(version = 2, selected = colors.selectedArgb,
                         favorites = colors.favorites, recent = colors.recent)).encodeToByteArray()
                     if (bytes.size > MAX_BYTES) throw IOException("Preferences too large")
                     val output = file.startWrite()
@@ -91,7 +101,7 @@ internal class FileEditorPreferencesRepository(
     @Serializable private data class Record(val version: Int = 1, val selected: Int,
         val favorites: List<Int>, val recent: List<Int>) {
         fun colors(): PenColorPreferences {
-            require(version == 1 && recent.size <= 8)
+            require(version in 1..2 && recent.size <= 8)
             val all = favorites + recent + selected
             require(all.all { it ushr 24 == 255 })
             require(favorites.distinct() == favorites && recent.distinct() == recent)

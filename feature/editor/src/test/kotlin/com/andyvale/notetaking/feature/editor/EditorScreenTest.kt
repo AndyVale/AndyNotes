@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
@@ -34,6 +35,7 @@ import com.andyvale.notetaking.core.document.DocumentFactory
 import com.andyvale.notetaking.engine.ink.EraserSize
 import com.andyvale.notetaking.engine.ink.InkTool
 import com.andyvale.notetaking.engine.ink.PenSize
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -47,6 +49,53 @@ import org.robolectric.annotation.Config
 class EditorScreenTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test fun pinnedStripScrollsToEveryColorUses48DpTargetsAndTracksRecolorContext() {
+        val colors=(1..12).map { 0xFF000000.toInt() or it }
+        val state=mutableStateOf(PenColorState(PenColorPreferences(favorites=colors,recent=emptyList())))
+        val selection=mutableStateOf(false)
+        val slots=mutableStateOf(3)
+        var chosen:Int?=null
+        composeRule.setContent { MaterialTheme {
+            PinnedColorStrip(state.value,slots.value,colors[0],selection.value) { chosen=it }
+        } }
+        val strip=composeRule.onNodeWithTag("pinned_color_strip").fetchSemanticsNode().boundsInRoot
+        val first=composeRule.onNodeWithTag("pinned_color_000001").fetchSemanticsNode().boundsInRoot
+        assertEquals(first.width*3,strip.width);assertEquals(first.width,first.height)
+        composeRule.onNodeWithTag("pinned_color_strip").performTouchInput { swipeLeft() }
+        assertNull(chosen)
+        composeRule.onNodeWithTag("pinned_color_000001").performScrollTo().assertIsSelected().performClick()
+        assertEquals(colors[0],chosen)
+        composeRule.onNodeWithTag("pinned_color_00000C").performScrollTo().performClick()
+        assertEquals(colors[11],chosen)
+        slots.value=4
+        assertEquals(first.width*4,composeRule.onNodeWithTag("pinned_color_strip").fetchSemanticsNode().boundsInRoot.width)
+        selection.value=true
+        composeRule.onNodeWithContentDescription("Recolor selected strokes #00000C").assertIsDisplayed()
+        state.value=state.value.copy(isLoading=true)
+        composeRule.onNodeWithTag("pinned_color_00000C").assertIsNotEnabled()
+    }
+
+    @Test fun toolbarPinsSitBetweenPenAndEraserAndDisappearWhenUnpinned() {
+        val state=mutableStateOf(EditorUiState(isLoading=false,document=DocumentFactory.blankA4("doc","page","layer",0),
+            penColors=PenColorState(PenColorPreferences(favorites=PenColorPreferences.INITIAL_FAVORITES,recent=emptyList()))))
+        var chosen:Int?=null
+        composeRule.setContent { MaterialTheme {
+            EditorScreen(state.value,onBack={},onSelectTool={},onSelectPenSize={},onSelectEraserSize={},
+                onStrokeCompleted={false},onStrokesErased={false},onPreviousPage={},onNextPage={},onAddPage={},
+                onDeletePage={},onConfirmPageDeletion={},onDismissPageDeletion={},onChangeBackground={},onUndo={},
+                onRetrySave={},showInkSurface=false,onSelectPenColor={chosen=it})
+        } }
+        val pen=composeRule.onNodeWithTag("pen_tool").fetchSemanticsNode().boundsInRoot
+        val strip=composeRule.onNodeWithTag("pinned_color_strip").fetchSemanticsNode().boundsInRoot
+        val eraser=composeRule.onNodeWithTag("eraser_tool").fetchSemanticsNode().boundsInRoot
+        assertEquals(pen.top,strip.top);assertEquals(pen.top,eraser.top)
+        assertTrue(pen.right<=strip.left && strip.right<=eraser.left)
+        composeRule.onNodeWithTag("pinned_color_C62828").performClick()
+        assertEquals(0xFFC62828.toInt(),chosen)
+        state.value=state.value.copy(penColors=PenColorState(PenColorPreferences(favorites=emptyList())))
+        composeRule.onNodeWithTag("pinned_color_strip").assertDoesNotExist()
+    }
 
     @Test fun redoStaysBesideUndoAndHistoryReviewUsesTheExplicitAction() {
         val history=com.andyvale.notetaking.core.document.HistorySummary(1,

@@ -1235,3 +1235,34 @@ revision 1936. All 18 private library, PDF-asset and recovery files had identica
 SHA-256 maps before installation and after read-only reopening. No original pages
 or strokes changed. Actual editing/history journeys above used automated fakes
 and isolated synthetic fixtures, not the original Study notes.
+
+## Toolbar pinned colors — 25 October 2026
+
+`test testDebugUnitTest`, `lintDebug` and `:app:assembleDebug` passed. Preference
+regressions cover fresh/legacy initialization, preserving selected color and
+existing pins/order, immediate version-2 persistence, unpin-all/reopen, legacy
+recent trimming, corrupt files and failed-write retry. The upgrade uses existing
+JUnit/Robolectric/coroutine infrastructure; no new dependencies were added.
+
+Compose behavior checks cover the strip between Pen/Eraser, three- and four-slot
+widths, scrolling to the twelfth pin, swipe without accidental selection, disabled
+loading state, contextual accessible names, selected rings and removal of an
+empty strip. The toolbar and Pen menu share a swatch component and selection
+callback. A ViewModel regression uses an actual pinned choice with lasso selection,
+verifies one recolor revision, retained selection/tool, Undo/Redo, unchanged saved
+pen/favorite/recent preferences, and normal Pen selection after clearing lasso.
+Existing menu/color/document tests also pass.
+
+This milestone does not change Ink hit testing, palm classification or geometry.
+Physical pen/finger comfort and new-tool color semantics remain future acceptance;
+no device instrumentation or new performance measurements are claimed for this
+small toolbar/preference change. The real tablet window is checked after an
+in-place update with the approved local backup, without recoloring original Study
+handwriting. The document snapshot schema remains 5; the color preference record
+upgrades to 2 independently.
+
+The installed tablet app displayed its three existing pins between Pen and Eraser
+and Tokenizer at Saved revision 2041. Before/after local archive comparison found
+all 18 note/asset/recovery files byte-identical. The separate palette record
+upgraded from version 1 to 2 with selected color, all three pins/order and recents
+unchanged. No original handwriting was recolored or otherwise edited for review.

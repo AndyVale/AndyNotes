@@ -86,16 +86,21 @@ internal fun PenColorMenu(state: PenColorState, onSelect: (Int) -> Unit,
 private fun ColorSwatches(colors: List<Int>, selected: Int?, enabled: Boolean, onSelect: (Int) -> Unit, tag: String) {
     FlowRow(Modifier.fillMaxWidth().testTag(tag), horizontalArrangement = Arrangement.spacedBy(0.dp)) {
         colors.forEach { argb ->
-            val description = stringResource(R.string.editor_color_description, hexColor(argb))
-            Box(Modifier.size(48.dp).selectable(selected == argb, enabled = enabled,
-                role = Role.RadioButton, onClick = { onSelect(argb) })
-                .semantics { contentDescription = description }.testTag("color_${hexColor(argb)}"),
-                contentAlignment = Alignment.Center) {
-                Box(Modifier.size(32.dp).border(if (argb == selected) 3.dp else 1.dp,
-                    if (argb == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                    CircleShape).padding(4.dp).background(Color(argb), CircleShape))
-            }
+            PenColorSwatch(argb, selected, enabled, onSelect, "color_${hexColor(argb)}")
         }
+    }
+}
+
+/** Shared 48 dp target and selected ring for menu and direct-access colors. */
+@Composable
+internal fun PenColorSwatch(argb: Int, selected: Int?, enabled: Boolean, onSelect: (Int) -> Unit,
+    tag: String, description: String = stringResource(R.string.editor_color_description, hexColor(argb))) {
+    Box(Modifier.size(48.dp).selectable(selected == argb, enabled = enabled,
+        role = Role.RadioButton, onClick = { onSelect(argb) })
+        .semantics { contentDescription = description }.testTag(tag), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(32.dp).border(if (argb == selected) 3.dp else 1.dp,
+            if (argb == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+            CircleShape).padding(4.dp).background(Color(argb), CircleShape))
     }
 }
 

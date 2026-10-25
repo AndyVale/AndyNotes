@@ -417,3 +417,18 @@ New edits clear Redo. History scope/cursor tokens and UI confirmations are not
 stored in schema 5, exported, or restored after process termination. Session reuse
 while the process lives can retain history across note navigation. No migration,
 managed-asset cleanup or original-ink conversion is introduced.
+
+## Pinned-color preference upgrade — 25 October 2026
+
+The private `editor-colors-v1.json` filename is retained, but its record version
+is now 2. Readers accept versions 1 and 2; new writes use 2. Missing/legacy empty
+pins seed the four initial favorites once. Nonempty legacy pins retain their
+order, including profiles above the current cap; pinning remains disabled at or
+above 12 while unpinning stays available. Version-2 empty lists are intentional
+and never reseeded. The existing AtomicFile writer persists upgrades and exposes
+write failures through preference retry feedback.
+
+This changes app preferences only, not note schema 5 or document revisions. Older
+builds that only accept preference version 1 cannot read the upgraded palette and
+will report a preference-load failure; reverting app code does not downgrade that
+record. Source ink, note dimensions, PDF assets and export formats are unchanged.

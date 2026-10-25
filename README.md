@@ -78,7 +78,10 @@ for the resource-sized window and prepared-navigation measurements.
   A fixed-size next-page preview with a gear badge shows the paper Add will use.
   Pen colors include
   custom colors, up to 12 stable pinned favorites, and four recent choices remembered
-  across notes/restarts. Pen/eraser icon buttons retain fixed positions across modes.
+  across notes/restarts. A scrollable strip between Pen and Eraser shows three
+  favorites on compact windows or four on tablets. Pins recolor a lasso selection
+  without changing pen preferences. Black/blue/red/green initialize once; removing
+  all pins stays respected after reopening. Pen/eraser icon buttons retain fixed positions across modes.
   The centered paper dialog provides standard/custom dimensions, orientation, and
   This page/Future pages/All pages targets. All pages also sets the persistent
   future-page preset in the same undoable edit. The dialog gives

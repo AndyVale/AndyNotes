@@ -1,5 +1,6 @@
 package com.andyvale.notetaking.data.library
 
+import com.andyvale.notetaking.core.contracts.PenColorPreferences
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -19,6 +20,32 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class FileEditorPreferencesRepositoryTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test fun missingPreferencesPersistTheInitialPinsAndUnpinAllNeverReseeds() = runTest {
+        val file=File(temporary.root,"fresh.json")
+        val first=FileEditorPreferencesRepository(file,this);advanceUntilIdle()
+        assertEquals(PenColorPreferences.INITIAL_FAVORITES,first.penColors.value.colors.favorites)
+        assertFalse(first.penColors.value.colors.recent.any { it in first.penColors.value.colors.favorites })
+        assertTrue(file.readText().contains("\"version\":2"))
+        first.penColors.value.colors.favorites.forEach(first::toggleFavoriteColor)
+        advanceUntilIdle()
+        val reopened=FileEditorPreferencesRepository(file,this);advanceUntilIdle()
+        assertTrue(reopened.penColors.value.colors.favorites.isEmpty())
+        assertFalse(reopened.penColors.value.saveFailed)
+    }
+
+    @Test fun legacyEmptyPinsUpgradeOnceWithoutChangingSelectedColorOrRecentOrder() = runTest {
+        val selected=0xFF112233.toInt();val gray=0xFF616161.toInt()
+        val file=temporary.newFile("legacy.json").apply {
+            writeText("""{"version":1,"selected":$selected,"favorites":[],"recent":[$selected,-16777216,$gray]}""")
+        }
+        val repository=FileEditorPreferencesRepository(file,this);advanceUntilIdle()
+        assertEquals(selected,repository.penColors.value.colors.selectedArgb)
+        assertEquals(listOf(selected,gray),repository.penColors.value.colors.recent)
+        assertEquals(PenColorPreferences.INITIAL_FAVORITES,repository.penColors.value.colors.favorites)
+        val reopened=FileEditorPreferencesRepository(file,this);advanceUntilIdle()
+        assertEquals(repository.penColors.value.colors,reopened.penColors.value.colors)
+    }
 
     @Test fun olderEightRecentProfileLoadsFourWithoutDroppingPinnedColors() = runTest {
         val recent = (1..8).map { it or 0xFF000000.toInt() }
@@ -45,7 +72,7 @@ class FileEditorPreferencesRepositoryTest {
         advanceUntilIdle()
         assertEquals(first.penColors.value.colors, reopened.penColors.value.colors)
         assertFalse(reopened.penColors.value.saveFailed)
-        assertEquals(listOf(0xFF123456.toInt()), reopened.penColors.value.colors.favorites)
+        assertEquals(PenColorPreferences.INITIAL_FAVORITES + 0xFF123456.toInt(), reopened.penColors.value.colors.favorites)
     }
 
     @Test fun failedWriteKeepsUsableSelectionAndCanRetry() = runTest {

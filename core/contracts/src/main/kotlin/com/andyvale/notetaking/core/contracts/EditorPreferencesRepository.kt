@@ -25,6 +25,7 @@ data class PenColorPreferences(
     companion object {
         const val MAX_RECENT_COLORS = 4
         const val MAX_FAVORITE_COLORS = 12
+        val INITIAL_FAVORITES = listOf(0xFF000000, 0xFF1565C0, 0xFFC62828, 0xFF2E7D32).map(Long::toInt)
         val DEFAULT_COLORS = listOf(0xFF000000, 0xFF616161, 0xFF1565C0, 0xFF00838F,
             0xFF2E7D32, 0xFFC62828, 0xFFEF6C00, 0xFF7B1FA2).map(Long::toInt).take(MAX_RECENT_COLORS)
     }

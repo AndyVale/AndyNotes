@@ -118,6 +118,38 @@ class EditorViewModelTest {
         assertEquals(0xFF445566.toInt(),preferences.penColors.value.colors.recent.first())
     }
 
+    @Test fun pinnedColorRecolorsSelectionWithUndoRedoWithoutChangingPenOrRecentPreferences() = runTest(dispatcher.scheduler) {
+        val source=stroke();val blank=blankDocument()
+        val document=blank.copy(pages=listOf(blank.pages.single().copy(layers=listOf(blank.pages.single().layers.single().copy(elements=listOf(source))))))
+        val preferences=FakeColorPreferences()
+        preferences.penColors.value=com.andyvale.notetaking.core.contracts.PenColorState(
+            com.andyvale.notetaking.core.contracts.PenColorPreferences(selectedArgb=0xFF445566.toInt(),
+                favorites=com.andyvale.notetaking.core.contracts.PenColorPreferences.INITIAL_FAVORITES,recent=listOf(0xFF445566.toInt())))
+        val before=preferences.penColors.value.colors
+        val session=FakeDocumentSession(document)
+        val vm=EditorViewModel("document",FakeRepository(session),SequenceIds(),preferences)
+        runCurrent();vm.selectTool(InkTool.LASSO);vm.setStrokeSelection(setOf(source.id))
+        val blue=before.favorites[1];vm.selectPenColor(blue)
+        val request=requireNotNull(vm.uiState.value.selectionColorRequest)
+        val recolored=source.copy(brush=source.brush.copy(colorArgb=blue.toLong() and 0xFFFFFFFF))
+        assertTrue(vm.editSelectedStrokes(request.pageId,mapOf(source.id to source),mapOf(source.id to recolored)))
+        vm.selectionColorHandled(request.id);runCurrent()
+        assertEquals(1L,session.state.value.document.revision)
+        assertEquals(setOf(source.id),vm.uiState.value.selectedStrokeIds)
+        assertEquals(InkTool.LASSO,vm.uiState.value.selectedTool)
+        assertEquals(before,preferences.penColors.value.colors)
+        vm.undoAfterReview();runCurrent();assertEquals(source,vm.currentPageForTest().layers.single().elements.single())
+        vm.redo();runCurrent();assertEquals(recolored,vm.currentPageForTest().layers.single().elements.single())
+        assertEquals(setOf(source.id),vm.uiState.value.selectedStrokeIds)
+        assertEquals(before,preferences.penColors.value.colors)
+        val revision=session.state.value.document.revision
+        vm.setStrokeSelection(emptySet());vm.selectTool(InkTool.STROKE_ERASER);vm.selectPenColor(blue);runCurrent()
+        assertEquals(InkTool.PEN,vm.uiState.value.selectedTool)
+        assertEquals(blue,preferences.penColors.value.colors.selectedArgb)
+        assertEquals(before.recent,preferences.penColors.value.colors.recent)
+        assertEquals(revision,session.state.value.document.revision)
+    }
+
     @Test
     fun lassoPreferencesDoNotChangeEraserAndSelectionEditsUndoAndPrune() = runTest(dispatcher.scheduler) {
         val blank=blankDocument(); val source=stroke()

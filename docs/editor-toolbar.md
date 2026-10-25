@@ -280,3 +280,28 @@ a later edit invalidates it. Restored or newly created pages are shown afterward
 The banner wraps on narrow layouts and leaves the canvas clipped below controls.
 Toolbar history actions break a rapid-tap sequence. Tool/color choices and ordinary
 navigation do not discard Undo/Redo history.
+
+## Pinned colors in the toolbar — 25 October 2026
+
+A horizontal pinned-color strip sits between Pen and Eraser. Compact windows
+(below 600 dp) show up to three 48 dp targets; tablet-width windows show up to
+four. Swipe the strip to reach the remaining pins, up to the existing total of
+12. Only the color strip scrolls; other toolbar groups continue to wrap. The Pen
+menu still pins/unpins colors and updates the strip immediately. An empty pinned
+list removes the strip.
+
+Without stroke selection, tapping a pin selects Pen and that color. With a lasso
+selection, it uses the same contextual recoloring path as the Pen menu: selected
+strokes keep their identities/selection, and one completed recolor is one Undo
+entry, with Redo support. Saved pen color, recent queue and favorites remain
+unchanged. The swatch ring follows the selection's single color; mixed selection
+has no selected swatch. Accessible names distinguish pin selection from recoloring.
+A swipe does not select a color; initial preference loading disables the swatches.
+
+A one-time color-preference version 2 upgrade seeds black (#000000), blue
+(#1565C0), red (#C62828) and green (#2E7D32) only for missing preferences or a
+legacy empty favorite list. Existing nonempty favorites and their order stay
+unchanged. Seeding removes pinned duplicates from recents, preserving the other
+recent choices and selected color. The upgrade is persisted even without a click,
+so deliberately unpinning every color remains empty after reopening. Corrupt
+records still report failure and are not automatically overwritten.

@@ -509,3 +509,19 @@ anchored to the first. Blocked/no-op requests break the sequence. Ink cancellati
 and tap-sequence reset have separate tokens so accepted gesture Undo can cancel
 provisional edits without losing the next tap. Palm classification is unchanged.
 Toolbar favorites remain the next review milestone.
+
+## Toolbar pinned colors — 25 October 2026
+
+Implement the agreed strip between Pen/Eraser: three visible targets on compact
+windows, four from 600 dp width, with horizontal scrolling to all 12 pins. Reuse
+the existing Pen-menu swatch component and color-selection callback so lasso
+recoloring retains selection, Undo/Redo and unchanged pen/recent preferences.
+Without selection, a swatch selects Pen. The strip has independent scrolling and
+48 dp targets; it adds no tool framework or experimental layout dependency.
+
+Preference record version 2 is the one-time initialization marker. Missing or
+legacy-empty pins receive black/blue/red/green; existing nonempty choices retain
+order. Version-2 unpin-all remains empty on restart. Recents exclude seeded pins;
+selected color is preserved. The normal atomic preference writer handles the
+upgrade; corrupt profiles retain existing failure/retry behavior. This completes
+the final milestone of the agreed continuity/history/favorite-color plan.

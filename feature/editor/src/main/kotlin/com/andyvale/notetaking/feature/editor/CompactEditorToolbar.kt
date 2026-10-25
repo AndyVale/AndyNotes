@@ -77,6 +77,14 @@ internal fun CompactEditorToolbar(
     onExportPdf: (PdfExportMode)->Unit = {},
     onRedo: () -> Unit = {},
 ) {
+    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val pinnedSlots = if (windowWidth >= 600.dp) 4 else 3
+    val selectedPage = state.document?.pages?.firstOrNull { it.id == state.currentPageId }
+    val selectedColors = remember(selectedPage?.layers, state.selectedStrokeIds) {
+        if (state.selectedStrokeIds.isEmpty()) emptySet() else selectedPage?.layers
+            ?.flatMap { it.elements }?.filterIsInstance<DocumentElement.InkStroke>()
+            ?.filter { it.id in state.selectedStrokeIds }?.map { it.brush.colorArgb.toInt() }?.toSet().orEmpty()
+    }
     Column(Modifier.fillMaxWidth().testTag("editor_toolbar")) {
         Row(Modifier.fillMaxWidth().dismissOnFilteredContact { onOpenTool(null) }, verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text(stringResource(R.string.editor_back_action)) }
@@ -124,11 +132,14 @@ internal fun CompactEditorToolbar(
                 onLongClick = { onSelectTool(InkTool.PEN); onOpenTool("pen") }) {
                 ToolSizeSlider(state.penSize.value, stringResource(R.string.editor_pen_size_value, state.penSize.value),
                     "pen_size_slider") { onSelectPenSize(PenSize(it)) }
-                val selectedColors=state.document?.pages?.firstOrNull { it.id==state.currentPageId }?.layers
-                    ?.flatMap { it.elements }?.filterIsInstance<DocumentElement.InkStroke>()
-                    ?.filter { it.id in state.selectedStrokeIds }?.map { it.brush.colorArgb.toInt() }?.toSet().orEmpty()
                 PenColorMenu(state.penColors, onSelectPenColor, onToggleFavoriteColor, onRetryColors,
                     selectionActive=state.selectedStrokeIds.isNotEmpty(),selectionColor=selectedColors.singleOrNull())
+            }
+            if (state.penColors.colors.favorites.isNotEmpty()) {
+                PinnedColorStrip(state.penColors, pinnedSlots,
+                    selectedColor = if (state.selectedStrokeIds.isNotEmpty()) selectedColors.singleOrNull() else state.penColors.colors.selectedArgb,
+                    selectionActive = state.selectedStrokeIds.isNotEmpty(),
+                    onSelect = { onOpenTool(null); onSelectPenColor(it) })
             }
             ToolMenuButton("eraser_tool", stringResource(if (state.eraserTool == InkTool.REGULAR_ERASER)
                 R.string.editor_regular_eraser_tool else R.string.editor_stroke_eraser_tool),

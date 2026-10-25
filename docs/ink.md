@@ -547,3 +547,14 @@ rolling detector. A separate sequence token handles toolbar Undo/Redo, blocking
 and navigation. Contact reset retains excluded resting palms until their physical
 UP. Neither gesture recognition nor a blocked history request changes the viewport
 through document Undo. Physical palm acceptance still requires real use.
+
+## Toolbar color selection — 25 October 2026
+
+Pinned toolbar colors use the existing contextual selection-color request and
+ordered recoloring worker. They do not introduce a second recoloring algorithm
+or push pointer samples through Compose. With an active selection, the adapter
+prepares ordinary replacement strokes, retaining source identities/metadata and
+selection; accepted edits enter normal document Undo/Redo and persistence. Pen
+color/recent preferences remain untouched. Outside selection, pins set the next
+pen color through the app-wide preferences contract. Toolbar swatch dragging is
+ordinary Compose scrolling and does not reach the canvas gesture recognizers.
