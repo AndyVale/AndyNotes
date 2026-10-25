@@ -1,5 +1,8 @@
 package com.andyvale.notetaking.feature.editor
 
+import com.andyvale.notetaking.core.document.DocumentHistory
+import com.andyvale.notetaking.core.document.HistoryDirection
+import com.andyvale.notetaking.core.contracts.HistorySubmission
 import com.andyvale.notetaking.core.contracts.CommandSubmission
 import com.andyvale.notetaking.core.contracts.CreateDocumentOutcome
 import com.andyvale.notetaking.core.contracts.DeleteDocumentOutcome
@@ -77,7 +80,13 @@ class EditorViewModelTest {
         assertEquals(revision,session.state.value.document.revision)
         assertTrue(session.state.value.document.pages.last().layers.single().elements.isEmpty())
         val token=vm.uiState.value.inputResetToken
-        vm.undo();runCurrent()
+        vm.setVisiblePages(setOf("second"));vm.undo();runCurrent()
+        assertEquals(token,vm.uiState.value.inputResetToken)
+        assertEquals("page",vm.uiState.value.pendingHistory?.hiddenPageId)
+        assertEquals(revision,session.state.value.document.revision)
+        vm.goToHistoryPage();runCurrent()
+        assertEquals(revision,session.state.value.document.revision)
+        vm.setVisiblePages(setOf("page"));vm.undo();runCurrent()
         assertEquals(token+1,vm.uiState.value.inputResetToken)
     }
 
@@ -101,7 +110,7 @@ class EditorViewModelTest {
         vm.selectionColorHandled(latest.id);runCurrent()
         assertEquals(recolored,vm.currentPageForTest().layers.single().elements.single())
         assertEquals(before,preferences.penColors.value.colors)
-        vm.selectPenColor(0xFF112233.toInt());vm.undo();runCurrent()
+        vm.selectPenColor(0xFF112233.toInt());vm.undoAfterReview();runCurrent()
         assertNull(vm.uiState.value.selectionColorRequest)
         assertEquals(source,vm.currentPageForTest().layers.single().elements.single())
         vm.setStrokeSelection(emptySet());vm.selectPenColor(0xFF445566.toInt());runCurrent()
@@ -127,13 +136,13 @@ class EditorViewModelTest {
         assertTrue(vm.editSelectedStrokes("page",mapOf(source.id to source),mapOf(source.id to moved)))
         runCurrent()
         assertEquals(setOf(source.id),vm.uiState.value.selectedStrokeIds)
-        vm.undo(); runCurrent()
+        vm.undoAfterReview(); runCurrent()
         assertEquals(source,vm.currentPageForTest().layers.single().elements.single())
         assertEquals(setOf(source.id),vm.uiState.value.selectedStrokeIds)
         assertTrue(vm.editSelectedStrokes("page",mapOf(source.id to source),mapOf(source.id to null)))
         runCurrent()
         assertTrue(vm.uiState.value.selectedStrokeIds.isEmpty())
-        vm.undo(); runCurrent()
+        vm.undoAfterReview(); runCurrent()
         assertEquals(source,vm.currentPageForTest().layers.single().elements.single())
         vm.setStrokeSelection(setOf(source.id))
         vm.addPage(); runCurrent()
@@ -162,7 +171,7 @@ class EditorViewModelTest {
         runCurrent()
         assertTrue(reopened.uiState.value.document!!.pages.all { it.paperSettings() == all })
         assertEquals(all, reopened.uiState.value.document?.newPagePreset)
-        reopened.undo()
+        reopened.undoAfterReview()
         runCurrent()
         assertEquals(preset, reopened.currentPageForTest().paperSettings())
         assertEquals(preset, reopened.uiState.value.document?.newPagePreset)
@@ -206,7 +215,7 @@ class EditorViewModelTest {
         runCurrent()
         assertEquals(small, vm.currentPageForTest().paperSettings())
         assertEquals(listOf(ink), vm.currentPageForTest().layers.single().elements)
-        vm.undo()
+        vm.undoAfterReview()
         runCurrent()
         assertEquals(document.pages, vm.uiState.value.document?.pages)
     }
@@ -229,7 +238,7 @@ class EditorViewModelTest {
         assertTrue(viewModel.currentPageForTest().background is PageBackground.Ruled)
         assertTrue(viewModel.uiState.value.canUndo)
 
-        viewModel.undo()
+        viewModel.undoAfterReview()
         runCurrent()
         assertEquals(1, viewModel.uiState.value.document?.pages?.size)
 
@@ -244,7 +253,7 @@ class EditorViewModelTest {
         assertNull(viewModel.uiState.value.pendingPageDeletion)
         assertEquals(1, viewModel.uiState.value.document?.pages?.size)
 
-        viewModel.undo()
+        viewModel.undoAfterReview()
         runCurrent()
         assertEquals(2, viewModel.uiState.value.document?.pages?.size)
         assertTrue(viewModel.currentPageForTest().background is PageBackground.SquareGrid)
@@ -333,9 +342,61 @@ class EditorViewModelTest {
         assertEquals(2, pieces.size)
         assertEquals(2, pieces.map { it.id }.distinct().size)
         assertTrue(pieces.none { it.id == original.id })
-        vm.undo()
+        vm.undoAfterReview()
         runCurrent()
         assertEquals(initial.pages, vm.uiState.value.document?.pages)
+    }
+
+    @Test fun broadHistoryRequiresReviewRestoresFocusAndRejectsStalePrompts() = runTest(dispatcher.scheduler) {
+        val session=FakeDocumentSession(blankDocument())
+        val vm=EditorViewModel("document",FakeRepository(session),SequenceIds(),FakeColorPreferences())
+        runCurrent();vm.addPage();runCurrent()
+        val added=vm.uiState.value.currentPageId
+        val revision=session.state.value.document.revision
+        assertTrue(!vm.undoFromGesture());runCurrent()
+        assertEquals(revision,session.state.value.document.revision)
+        assertNotNull(vm.uiState.value.pendingHistory)
+        vm.confirmHistory();runCurrent()
+        assertEquals(1,session.state.value.document.pages.size)
+        assertTrue(vm.uiState.value.canRedo)
+        vm.redo();runCurrent();assertEquals(1,session.state.value.document.pages.size)
+        vm.confirmHistory();runCurrent()
+        assertEquals(added,vm.uiState.value.currentPageId)
+        vm.undo();runCurrent();assertNotNull(vm.uiState.value.pendingHistory)
+        vm.changePageBackground(PageBackground.Ruled());runCurrent()
+        val edited=session.state.value.document.revision
+        assertNull(vm.uiState.value.pendingHistory)
+        vm.confirmHistory();runCurrent();assertEquals(edited,session.state.value.document.revision)
+    }
+
+    @Test fun onlyDisplayedPagesMayUndoAndGestureAcceptanceRollsWithoutResettingItsSequence() = runTest(dispatcher.scheduler) {
+        val session=FakeDocumentSession(blankDocument())
+        val vm=EditorViewModel("document",FakeRepository(session),SequenceIds(),FakeColorPreferences())
+        runCurrent()
+        val stroke=stroke()
+        vm.addStroke(com.andyvale.notetaking.engine.ink.CapturedStroke(stroke.brush,stroke.samples));runCurrent()
+        assertTrue(!vm.undoFromGesture());runCurrent()
+        assertNotNull(vm.uiState.value.pendingHistory)
+        val sequence=vm.uiState.value.undoSequenceToken
+        vm.setVisiblePages(setOf("page"))
+        assertTrue(vm.undoFromGesture());runCurrent()
+        assertEquals(sequence,vm.uiState.value.undoSequenceToken)
+        assertNull(vm.uiState.value.pendingHistory)
+        assertTrue(vm.uiState.value.canRedo)
+        vm.redo();runCurrent()
+        assertEquals(1,session.state.value.document.pages.single().layers.single().elements.size)
+        assertTrue(vm.uiState.value.undoSequenceToken>sequence)
+        vm.selectTool(InkTool.LASSO);runCurrent()
+        assertTrue(vm.uiState.value.canUndo)
+    }
+
+    private fun EditorViewModel.undoAfterReview() {
+        setVisiblePages(setOfNotNull(uiState.value.currentPageId))
+        undo()
+        if (uiState.value.pendingHistory?.hiddenPageId != null) {
+            goToHistoryPage();setVisiblePages(setOfNotNull(uiState.value.currentPageId));undo()
+        }
+        if (uiState.value.pendingHistory != null) confirmHistory()
     }
 
     private fun EditorViewModel.currentPageForTest() = uiState.value.document!!.pages
@@ -360,34 +421,39 @@ private class FakeDocumentSession(initial: NoteDocument) : DocumentSession {
     override val state = MutableStateFlow(
         DocumentSessionState(initial, initial.revision, SaveStatus.SAVED),
     )
-    private val history = ArrayDeque<NoteDocument>()
+    private val history = DocumentHistory()
 
     override fun submit(command: DocumentCommand): CommandSubmission {
         val current = state.value
         return when (val result = current.document.applyCommand(command, 10)) {
             is CommandResult.Rejected -> CommandSubmission.Rejected(result.reason)
             is CommandResult.Applied -> {
-                history.addLast(current.document)
+                history.record(command,current.document,result.document)
                 state.value = current.copy(
                     document = result.document,
                     durableRevision = result.document.revision,
                     canUndo = true,
+                    canRedo = false,
+                    nextUndo = history.peek(HistoryDirection.UNDO)?.summary,
+                    nextRedo = null,
                 )
                 CommandSubmission.Accepted(result.document.revision)
             }
         }
     }
 
-    override fun undo(): CommandSubmission {
-        val previous = history.removeLastOrNull()
-            ?: return CommandSubmission.Rejected("There is nothing to undo.")
-        val restored = previous.copy(revision = state.value.document.revision + 1)
-        state.value = state.value.copy(
-            document = restored,
-            durableRevision = restored.revision,
-            canUndo = history.isNotEmpty(),
-        )
-        return CommandSubmission.Accepted(restored.revision)
+    override fun requestHistory(direction: HistoryDirection, visiblePageIds: Set<String>, confirmedToken: Long?): HistorySubmission {
+        val entry=history.peek(direction) ?: return HistorySubmission.Rejected("There is nothing to restore.")
+        if(confirmedToken!=null && confirmedToken!=entry.summary.token) return HistorySubmission.Rejected("Stale confirmation.")
+        if(entry.summary.scope.requiresConfirmation && confirmedToken==null) return HistorySubmission.ConfirmationRequired(entry.summary)
+        entry.summary.scope.pageIds.firstOrNull { it !in visiblePageIds }?.let { return HistorySubmission.HiddenPage(entry.summary,it) }
+        val before=state.value.document
+        val restored=(if(direction==HistoryDirection.UNDO)entry.before else entry.after).copy(revision=before.revision+1)
+        history.commit(direction)
+        state.value=state.value.copy(document=restored,durableRevision=restored.revision,
+            canUndo=history.peek(HistoryDirection.UNDO)!=null,canRedo=history.peek(HistoryDirection.REDO)!=null,
+            nextUndo=history.peek(HistoryDirection.UNDO)?.summary,nextRedo=history.peek(HistoryDirection.REDO)?.summary)
+        return HistorySubmission.Applied(restored.revision,restored.pages.firstOrNull { p -> before.pages.none { it.id==p.id } }?.id)
     }
 
     override fun retrySave() = Unit

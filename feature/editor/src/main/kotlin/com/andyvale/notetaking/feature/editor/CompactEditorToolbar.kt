@@ -75,6 +75,7 @@ internal fun CompactEditorToolbar(
     onAddPage: () -> Unit, onDeletePage: () -> Unit, onPaper: () -> Unit, onUndo: () -> Unit,
     onLassoSettings: (LassoSettings) -> Unit,
     onExportPdf: (PdfExportMode)->Unit = {},
+    onRedo: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxWidth().testTag("editor_toolbar")) {
         Row(Modifier.fillMaxWidth().dismissOnFilteredContact { onOpenTool(null) }, verticalAlignment = Alignment.CenterVertically) {
@@ -176,7 +177,10 @@ internal fun CompactEditorToolbar(
             ToolMenuButton("text_tool",stringResource(R.string.editor_text_tool),R.drawable.ic_text,
                 selected=state.selectedTool==InkTool.TEXT,expanded=false,
                 onClick={onSelectTool(InkTool.TEXT);onOpenTool(null)},onLongClick={onSelectTool(InkTool.TEXT);onOpenTool(null)}) {}
-            ToolbarIcon(R.drawable.ic_undo, R.string.editor_undo_action, "undo", state.canUndo, onUndo)
+            Row {
+                ToolbarIcon(R.drawable.ic_undo, R.string.editor_undo_action, "undo", state.canUndo, onUndo)
+                ToolbarIcon(R.drawable.ic_redo, R.string.editor_redo_action, "redo", state.canRedo, onRedo)
+            }
             val count = state.document?.pages?.size ?: 0
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ToolbarIcon(R.drawable.ic_page_previous, R.string.editor_previous_page_action,

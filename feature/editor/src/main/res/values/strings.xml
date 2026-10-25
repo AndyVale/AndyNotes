@@ -98,4 +98,8 @@
     <string name="editor_export_pdf_annotations_detail">Keeps annotation layers; some viewers may hide them</string>
     <string name="editor_ink_loading">Preparing handwriting…</string>
     <string name="editor_ink_loading_failed">Handwriting could not be prepared. Reopen the note to retry; saved content has not been changed.</string>
+    <string name="editor_redo_action">Redo</string>
+    <string name="editor_history_hidden">%1$s affects page %2$d. Open it before applying.</string>
+    <string name="editor_history_confirm">%1$s changes page structure or document settings. Apply this action?</string>
+    <string name="editor_history_go_to_page">Go to page</string>
 </resources>

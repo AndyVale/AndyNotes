@@ -75,7 +75,9 @@ Each tap assembles its contacts within the platform long-press timeout, stays
 within touch slop, and finishes within the long-press timeout. The original 100 ms
 contact-assembly limit and 300 ms total-tap limit were also too restrictive for
 staggered contacts. The second tap starts within the double-tap interval near the
-first tap. One completed pair produces one undo. Extra eligible fingers, movement, holds,
+first tap. Starting with the second valid tap, each additional nearby tap requests
+another Undo; timing rolls from the preceding tap and proximity stays anchored to
+the sequence's first tap. Extra eligible fingers, movement, holds,
 stylus input, off-canvas contact, and cancellation reject the candidate. Finger
 streams stay with the canvas instead of being intercepted by ancestor views.
 Two-finger pan/zoom remains available; moving gestures invalidate tap recognition.
@@ -531,3 +533,17 @@ pause speculation; an excluded palm alone does not keep it busy. The separate
 render-memory callback reports active compositing layers after drawing. Existing
 pen capture, palm classification and nonzero Ink contour filling remain intact.
 See [adaptive preloading](page-preloading.md) for evidence and limits.
+
+## Rolling Undo acceptance — 25 October 2026
+
+The adapter's Undo callback returns true only if history actually applied. A false
+result ends the sequence, preventing hidden-page/broad-action warnings from being
+stepped through by rapid taps. Two/three/four valid nearby chords produce one/two/
+three Undos. Existing movement, timeout, pen, pointer cancellation, extra-contact,
+page-change and lifecycle resets still apply.
+
+Accepted history increments the provisional-input reset token but preserves the
+rolling detector. A separate sequence token handles toolbar Undo/Redo, blocking
+and navigation. Contact reset retains excluded resting palms until their physical
+UP. Neither gesture recognition nor a blocked history request changes the viewport
+through document Undo. Physical palm acceptance still requires real use.

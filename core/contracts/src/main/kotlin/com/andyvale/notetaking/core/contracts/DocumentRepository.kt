@@ -1,5 +1,7 @@
 package com.andyvale.notetaking.core.contracts
 
+import com.andyvale.notetaking.core.document.HistoryDirection
+import com.andyvale.notetaking.core.document.HistorySummary
 import com.andyvale.notetaking.core.document.DocumentCommand
 import com.andyvale.notetaking.core.document.LibraryDocument
 import com.andyvale.notetaking.core.document.LibraryFolder
@@ -80,11 +82,21 @@ data class DocumentSessionState(
     val saveStatus: SaveStatus,
     val saveErrorMessage: String? = null,
     val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val nextUndo: HistorySummary? = null,
+    val nextRedo: HistorySummary? = null,
 )
 
 sealed interface CommandSubmission {
     data class Accepted(val visibleRevision: Long) : CommandSubmission
     data class Rejected(val message: String) : CommandSubmission
+}
+
+sealed interface HistorySubmission {
+    data class Applied(val visibleRevision: Long, val focusPageId: String?) : HistorySubmission
+    data class HiddenPage(val summary: HistorySummary, val pageId: String) : HistorySubmission
+    data class ConfirmationRequired(val summary: HistorySummary) : HistorySubmission
+    data class Rejected(val message: String) : HistorySubmission
 }
 
 interface DocumentSession {
@@ -93,8 +105,22 @@ interface DocumentSession {
     /** Queues one completed edit. Individual pointer samples never cross this boundary. */
     fun submit(command: DocumentCommand): CommandSubmission
 
-    /** Restores the document content before the most recent accepted edit as a new revision. */
-    fun undo(): CommandSubmission
+    /** Visibility and confirmation are checked atomically with the history cursor and save queue. */
+    fun requestHistory(direction: HistoryDirection, visiblePageIds: Set<String>, confirmedToken: Long? = null): HistorySubmission
+
+    /** Explicit programmatic restore; interactive clients must use [requestHistory]. */
+    fun undo(): CommandSubmission = restoreProgrammatically(HistoryDirection.UNDO)
+    fun redo(): CommandSubmission = restoreProgrammatically(HistoryDirection.REDO)
+
+    private fun restoreProgrammatically(direction: HistoryDirection): CommandSubmission {
+        val current = state.value
+        val summary = if (direction == HistoryDirection.UNDO) current.nextUndo else current.nextRedo
+        return when (val result = requestHistory(direction, current.document.pages.mapTo(HashSet()) { it.id }, summary?.token)) {
+            is HistorySubmission.Applied -> CommandSubmission.Accepted(result.visibleRevision)
+            is HistorySubmission.Rejected -> CommandSubmission.Rejected(result.message)
+            else -> CommandSubmission.Rejected("History requires review.")
+        }
+    }
 
     fun retrySave()
 }

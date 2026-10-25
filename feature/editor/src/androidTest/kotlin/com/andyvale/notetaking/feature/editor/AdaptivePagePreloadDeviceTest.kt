@@ -34,8 +34,36 @@ class AdaptivePagePreloadDeviceTest {
             if(ready)return
             SystemClock.sleep(20)
         }
-        fail("Preload condition timed out")
+        var detail=""
+        scenario.onActivity { detail="${it.surface.preloadSnapshot}; inkVisibility=${it.surface.ink.visibility}; status=${(it.surface.getChildAt(1) as android.widget.TextView).text}" }
+        fail("Preload condition timed out: $detail")
     }
+    @Test fun historyVisibilityTracksDisplayedPagesRatherThanLoadingTargets() {
+        val pages=List(2) { page(it,1500) }
+        PreloadTestActivity.provider=null
+        var visible=emptySet<String>()
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                it.surface.applyResourceStateForTesting(PreloadResources(1))
+                it.surface.onDisplayedPagesChanged={ ids -> visible=ids }
+                it.surface.showPage(pages[0],emptySet(),pages)
+                assertTrue(visible.isEmpty())
+            }
+            await(scenario) { it.surfaceReadyForTest() }
+            scenario.onActivity {
+                assertEquals(setOf(pages[0].id),visible)
+                it.surface.showPage(pages[1],emptySet(),pages)
+                assertTrue("A loading page is not visible history scope",visible.isEmpty())
+            }
+            await(scenario) { it.surfaceReadyForTest() }
+            scenario.onActivity {
+                assertEquals(setOf(pages[1].id),visible)
+                (it.surface.parent as android.view.ViewGroup).removeView(it.surface)
+                assertTrue(visible.isEmpty())
+            }
+        }
+    }
+
     @Test fun aHundredLightPagesFitAndMemoryPressureDropsInactivePages() {
         val pages=List(125) { page(it) }
         PreloadTestActivity.provider=null

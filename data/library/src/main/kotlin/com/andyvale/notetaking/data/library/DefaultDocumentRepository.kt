@@ -1,5 +1,8 @@
 package com.andyvale.notetaking.data.library
 
+import com.andyvale.notetaking.core.contracts.HistorySubmission
+import com.andyvale.notetaking.core.document.DocumentHistory
+import com.andyvale.notetaking.core.document.HistoryDirection
 import com.andyvale.notetaking.core.contracts.CommandSubmission
 import com.andyvale.notetaking.core.contracts.CreateDocumentOutcome
 import com.andyvale.notetaking.core.contracts.LibrarySelection
@@ -644,7 +647,7 @@ private class DefaultDocumentSession(
     private val lock = Any()
     private var durableDocument=initialDocument
     private val saves = Channel<NoteDocument>(Channel.CONFLATED)
-    private val undoHistory = ArrayDeque<NoteDocument>()
+    private val history = DocumentHistory()
     private var deleted = false
     private val mutableState = MutableStateFlow(
         DocumentSessionState(
@@ -677,13 +680,15 @@ private class DefaultDocumentSession(
                 if (saves.trySend(result.document).isFailure) {
                     CommandSubmission.Rejected("The edit could not be queued for saving.")
                 } else {
-                    if (undoHistory.size == MAX_UNDO_HISTORY) undoHistory.removeFirst()
-                    undoHistory.addLast(current.document)
+                    history.record(command, current.document, result.document)
                     mutableState.value = current.copy(
                         document = result.document,
                         saveStatus = SaveStatus.SAVING,
                         saveErrorMessage = null,
                         canUndo = true,
+                        canRedo = false,
+                        nextUndo = history.peek(HistoryDirection.UNDO)?.summary,
+                        nextRedo = null,
                     )
                     CommandSubmission.Accepted(result.document.revision)
                 }
@@ -691,29 +696,36 @@ private class DefaultDocumentSession(
         }
     }
 
-    override fun undo(): CommandSubmission = synchronized(lock) {
-        if (deleted) return CommandSubmission.Rejected("The note was deleted.")
+    override fun requestHistory(direction: HistoryDirection, visiblePageIds: Set<String>, confirmedToken: Long?): HistorySubmission = synchronized(lock) {
+        if (deleted) return HistorySubmission.Rejected("The note was deleted.")
         val current = mutableState.value
-        val recoveryOnly=current.saveStatus==SaveStatus.FAILED || current.document.revision-current.durableRevision>=MAX_PENDING_REVISIONS
-        val previous = undoHistory.lastOrNull()
-            ?: return CommandSubmission.Rejected("There is nothing to undo.")
-        val restored = previous.copy(
-            revision = current.document.revision + 1,
-            updatedAtEpochMillis = currentTime.nowEpochMillis(),
-        )
-        if(recoveryOnly && !reducesContent(current.document,restored))
-            return CommandSubmission.Rejected("Saving is pending or failed. This Undo would add content; retry saving first.")
-        if (saves.trySend(restored).isFailure) {
-            return CommandSubmission.Rejected("The undo could not be queued for saving.")
+        val entry = history.peek(direction)
+            ?: return HistorySubmission.Rejected("There is nothing to ${direction.name.lowercase()}.")
+        if (confirmedToken != null && confirmedToken != entry.summary.token)
+            return HistorySubmission.Rejected("History changed. Review the current action again.")
+        val scope = entry.summary.scope
+        if (scope.requiresConfirmation && confirmedToken == null)
+            return HistorySubmission.ConfirmationRequired(entry.summary)
+        scope.pageIds.firstOrNull { it !in visiblePageIds }?.let {
+            return HistorySubmission.HiddenPage(entry.summary, it)
         }
-        undoHistory.removeLast()
+        val target = if (direction == HistoryDirection.UNDO) entry.before else entry.after
+        val restored = target.copy(revision = current.document.revision + 1, updatedAtEpochMillis = currentTime.nowEpochMillis())
+        val recoveryOnly = current.saveStatus == SaveStatus.FAILED || current.document.revision-current.durableRevision >= MAX_PENDING_REVISIONS
+        if (recoveryOnly && !reducesContent(current.document, restored))
+            return HistorySubmission.Rejected("Saving is pending or failed. This action would add or retain content; retry saving first.")
+        if (saves.trySend(restored).isFailure)
+            return HistorySubmission.Rejected("The history action could not be queued for saving.")
+        history.commit(direction)
         mutableState.value = current.copy(
-            document = restored,
-            saveStatus = SaveStatus.SAVING,
-            saveErrorMessage = null,
-            canUndo = undoHistory.isNotEmpty(),
+            document = restored, saveStatus = SaveStatus.SAVING, saveErrorMessage = null,
+            canUndo = history.peek(HistoryDirection.UNDO) != null,
+            canRedo = history.peek(HistoryDirection.REDO) != null,
+            nextUndo = history.peek(HistoryDirection.UNDO)?.summary,
+            nextRedo = history.peek(HistoryDirection.REDO)?.summary,
         )
-        CommandSubmission.Accepted(restored.revision)
+        val newPage = restored.pages.firstOrNull { page -> current.document.pages.none { it.id == page.id } }
+        HistorySubmission.Applied(restored.revision, newPage?.id)
     }
 
     override fun retrySave() {
@@ -781,6 +793,5 @@ private class DefaultDocumentSession(
 
     private companion object {
         const val MAX_PENDING_REVISIONS = 32L
-        const val MAX_UNDO_HISTORY = 100
     }
 }

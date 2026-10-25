@@ -583,7 +583,8 @@ Coverage verifies All pages updates both existing pages and the future preset,
 including already-matching pages with a differing preset. Repository tests verify
 one durable undo entry restores both and the edit can be reapplied; app-window
 tests verify preview, undo, reopening, and the format of the page actually added.
-The current session has no redo API; no redo control was added for this revision.
+That earlier revision had no Redo API/control; the 25 October visible-history
+milestone below supersedes this limitation.
 Schema 3 and the existing snapshot compatibility policy remain unchanged.
 
 The canvas regression injects repeated pinch zoom, confirms visible enlargement,
@@ -1181,3 +1182,56 @@ For read-only review on a real library, get permission for a temporary local
 backup, validate it, install in place without clearing data, and compare all
 private library/asset/recovery file hashes after reopening. Do not draw, erase,
 transform or delete originals merely to validate caching.
+
+## Visible Undo/Redo and rolling taps — 25 October 2026
+
+Local document/repository/editor/input suites, `lintDebug` and `:app:assembleDebug`
+passed. New coverage includes the combined 100-entry bound, cursor tokens across
+Undo/Redo, hidden-page blocking without revision/history consumption, stale broad
+confirmations, page restoration focus, Redo durability/failure recovery, new-edit
+Redo invalidation, and displayed-page versus loading-target policy. Toolbar UI
+checks cover adjacent Undo/Redo controls, compact wrapping and distinct Go to
+page versus confirmation actions. Earlier page-action tests now explicitly review
+broad history before restoring it.
+
+The isolated TCL Android 16/API 36 run passed 37 Ink tests (input/erasers, cache,
+selection/clipboard), including four rapid two-finger chords producing three
+Undos with an excluded palm held down. Accepted callbacks increment the real
+input-reset token; the sequence survives that reset. A rejected callback breaks
+it. Timing/movement/cancellation/extra-finger rejection and fixed-start proximity
+remain covered locally; a drift test places consecutive taps near each other but
+outside the original anchor. Synthetic contact coverage is not physical palm or
+stylus acceptance.
+
+Seven isolated editor device tests passed, including a new dense-page test that
+reports no visible page while loading, reports the page only after publication,
+and clears visibility on detachment. Existing adaptive-cache cases were repeated.
+An initial rerun caught a new window-visibility callback unnecessarily reentering
+page publication; it was corrected before installation and the complete suite was
+rerun successfully. UI or cache verification must not skip those lifecycle cases.
+
+Existing runners are unchanged:
+
+```sh
+./gradlew test testDebugUnitTest lintDebug :app:assembleDebug
+./gradlew :engine:ink:assembleDebugAndroidTest :feature:editor:assembleDebugAndroidTest
+adb shell am instrument -w -r \
+  -e class com.andyvale.notetaking.engine.ink.InkEditorViewDeviceTest,com.andyvale.notetaking.engine.ink.PageRenderCacheDeviceTest,com.andyvale.notetaking.engine.ink.LassoClipboardDeviceTest \
+  com.andyvale.notetaking.engine.ink.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -r \
+  -e class com.andyvale.notetaking.feature.editor.AdaptivePagePreloadDeviceTest \
+  com.andyvale.notetaking.feature.editor.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Install each newly built isolated test APK before its runner. In Android Studio,
+open the project root and run `app`, then use a disposable note to try local Undo,
+Redo, switching pages before Undo, Go to page, page-add confirmation and rapid
+two-finger taps. Do not edit the original Study notes for this check. IDE sync
+and physical rapid-tap comfort were not reverified in this milestone.
+
+The updated debug app was installed in place after a user-approved local backup.
+The real app window showed adjacent Undo/Redo controls and Tokenizer at Saved
+revision 1936. All 18 private library, PDF-asset and recovery files had identical
+SHA-256 maps before installation and after read-only reopening. No original pages
+or strokes changed. Actual editing/history journeys above used automated fakes
+and isolated synthetic fixtures, not the original Study notes.

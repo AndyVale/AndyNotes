@@ -48,6 +48,28 @@ class EditorScreenTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    @Test fun redoStaysBesideUndoAndHistoryReviewUsesTheExplicitAction() {
+        val history=com.andyvale.notetaking.core.document.HistorySummary(1,
+            com.andyvale.notetaking.core.document.HistoryScope(requiresConfirmation=true))
+        val state=mutableStateOf(EditorUiState(isLoading=false,document=DocumentFactory.blankA4("doc","page","layer",0),
+            canUndo=true,canRedo=true,pendingHistory=HistoryNotice(com.andyvale.notetaking.core.document.HistoryDirection.UNDO,history)))
+        var redo=0;var confirm=0;var go=0
+        composeRule.setContent { MaterialTheme {
+            EditorScreen(state.value,onBack={},onSelectTool={},onSelectPenSize={},onSelectEraserSize={},
+                onStrokeCompleted={false},onStrokesErased={false},onPreviousPage={},onNextPage={},onAddPage={},
+                onDeletePage={},onConfirmPageDeletion={},onDismissPageDeletion={},onChangeBackground={},onUndo={},
+                onRetrySave={},showInkSurface=false,onRedo={redo++},onConfirmHistory={confirm++},onGoToHistoryPage={go++})
+        } }
+        val undo=composeRule.onNodeWithTag("undo").fetchSemanticsNode().boundsInRoot
+        val redoBounds=composeRule.onNodeWithTag("redo").fetchSemanticsNode().boundsInRoot
+        assertEquals(undo.top,redoBounds.top);assertEquals(undo.right,redoBounds.left)
+        composeRule.onNodeWithTag("redo").performClick();assertEquals(1,redo)
+        composeRule.onNodeWithTag("history_action").performClick();assertEquals(1,confirm)
+        state.value=state.value.copy(pendingHistory=HistoryNotice(com.andyvale.notetaking.core.document.HistoryDirection.UNDO,
+            history.copy(scope=com.andyvale.notetaking.core.document.HistoryScope(setOf("page"))),"page"))
+        composeRule.onNodeWithText("Go to page").performClick();assertEquals(1,go);assertEquals(1,confirm)
+    }
+
     @Test
     fun contextualColorMenuShowsMixedStateAndDoesNotOfferPenFavoriteMutation() {
         var chosen:Int?=null
@@ -81,7 +103,7 @@ class EditorScreenTest {
         val lasso=composeRule.onNodeWithTag("lasso_tool").fetchSemanticsNode().boundsInRoot
         val undo=composeRule.onNodeWithTag("undo").fetchSemanticsNode().boundsInRoot
         assertEquals(pen.width,lasso.width)
-        assertTrue(lasso.left>eraser.left && undo.left>lasso.left)
+        assertTrue(lasso.left>eraser.left && (undo.top>lasso.top || undo.left>lasso.left))
         composeRule.onNodeWithTag("lasso_tool").performClick().assertIsSelected()
         composeRule.onNodeWithTag("tool_menu").assertDoesNotExist()
         composeRule.onNodeWithTag("lasso_tool").performTouchInput { longClick() }

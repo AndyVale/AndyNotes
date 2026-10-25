@@ -51,8 +51,11 @@ for the resource-sized window and prepared-navigation measurements.
   with an independent size remembered for each mode in the editor session.
   Both use indexed background geometry and cached drawing for crowded pages;
   see [eraser performance evidence](docs/eraser-performance.md).
-  Completed eraser gestures can be undone. A two-finger double-tap on the canvas
-  performs one session undo, including page edits; the Undo button remains available.
+  Completed eraser gestures can be undone/redone. Undo and Redo sit together in
+  the toolbar. Hidden-page edits require navigating to their page first; page
+  structure/document-wide changes require explicit confirmation. A two-finger
+  double-tap performs one Undo, with each further quick nearby tap performing
+  another until the sequence breaks. See [history controls](docs/editor-toolbar.md#safer-undo-and-redo--25-october-2026).
 - Lasso selection, movement, deletion, and clipboard editing. A fixed lasso
   icon between Eraser and Undo offers Rectangle/Freehand and Inclusive/Exclusive
   settings by long press. It selects whole rendered strokes across ordered layers;

@@ -29,6 +29,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private var loadingSource: NotePage? = null
     private var displayed: PreparedEditorPage? = null
     var feedback: (String) -> Unit = {}
+    var onDisplayedPagesChanged: (Set<String>) -> Unit = {}
     internal val preloadSnapshot get() = cache.snapshot
     internal fun setInputActiveForTesting(value:Boolean)=cache.setBusy(value)
     internal fun applyResourceStateForTesting(value:PreloadResources) { resourceOverride=value;cache.setResources(value) }
@@ -68,6 +69,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             loading?.cancel(); loadingSource = null
             if (displayed !== ready || ink.visibility != VISIBLE) publish(ready)
             else ink.updatePageSelection(page, selection)
+            reportDisplayedPage(page.id)
             cache.currentReady(ready)
             ensureText(ready)
             return
@@ -86,6 +88,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             ?: PreparedEditorPage(page,ink.preparationSnapshot(page))
         status.text = context.getString(if (paper) R.string.editor_ink_loading else R.string.editor_pdf_loading)
         status.visibility = VISIBLE; ink.visibility = INVISIBLE
+        reportDisplayedPage(null)
         loading = scope.launch {
             try {
                 val started=SystemClock.elapsedRealtime()
@@ -112,6 +115,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         ink.setPdfBackground(entry.source.id, entry.bitmap)
         entry.text?.let { ink.setPdfText(entry.source.id, it) }
         displayed = entry; ink.visibility = VISIBLE; status.visibility = GONE
+        reportDisplayedPage(entry.source.id)
         } finally { android.os.Trace.endSection() }
     }
     private fun ensureText(entry: PreparedEditorPage) {
@@ -135,11 +139,13 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         super.onWindowVisibilityChanged(visibility); cache.setForeground(visibility == View.VISIBLE)
         if (visibility == View.VISIBLE) {
             resources.refresh(recover = true)
-            if(ink.visibility!=VISIBLE)latestPage?.let { showPage(it,latestSelection,documentPages) }
-        } else { loading?.cancel();textLoading?.cancel() }
+            if (ink.visibility != VISIBLE) latestPage?.let { showPage(it,latestSelection,documentPages) }
+            else reportDisplayedPage(displayed?.source?.id)
+        } else { reportDisplayedPage(null);loading?.cancel();textLoading?.cancel() }
     }
     override fun onDetachedFromWindow() {
         resources.stop(); loading?.cancel(); textLoading?.cancel(); cache.close(); scope.cancel()
+        reportDisplayedPage(null)
         displayed = null; loadingSource = null; super.onDetachedFromWindow()
     }
     override fun onAttachedToWindow() {
@@ -148,6 +154,10 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         resourceOverride?.let(cache::setResources)
         resources.start()
         latestPage?.let { showPage(it, latestSelection, documentPages) }
+    }
+    private fun reportDisplayedPage(pageId: String?) {
+        onDisplayedPagesChanged(if (pageId != null && isAttachedToWindow && isShown && windowVisibility == VISIBLE && ink.visibility == VISIBLE)
+            setOf(pageId) else emptySet())
     }
     private fun compatible(a: NotePage, b: NotePage) = a.id == b.id && a.layers === b.layers &&
         a.background == b.background && a.widthPoints == b.widthPoints && a.heightPoints == b.heightPoints

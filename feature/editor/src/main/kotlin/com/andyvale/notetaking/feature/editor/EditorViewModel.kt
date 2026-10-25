@@ -2,6 +2,9 @@ package com.andyvale.notetaking.feature.editor
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.andyvale.notetaking.core.document.HistoryDirection
+import com.andyvale.notetaking.core.document.HistorySummary
+import com.andyvale.notetaking.core.contracts.HistorySubmission
 import com.andyvale.notetaking.core.contracts.CommandSubmission
 import com.andyvale.notetaking.core.contracts.DocumentRepository
 import com.andyvale.notetaking.core.contracts.EditorPreferencesRepository
@@ -51,6 +54,9 @@ data class EditorUiState(
     val selectionColorRequest: SelectionColorRequest? = null,
     val currentPageId: String? = null,
     val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val pendingHistory: HistoryNotice? = null,
+    val undoSequenceToken: Long = 0,
     val inputResetToken: Long = 0,
     val pendingPageDeletion: PageDeletionConfirmation? = null,
     val message: String? = null,
@@ -58,6 +64,8 @@ data class EditorUiState(
     val pendingPaperChange: PaperChangeConfirmation? = null,
     val pdfProgress: com.andyvale.notetaking.core.contracts.PdfProgress? = null,
 )
+
+data class HistoryNotice(val direction: HistoryDirection, val summary: HistorySummary, val hiddenPageId: String? = null)
 
 data class SelectionColorRequest(val id:String,val pageId:String,val strokeIds:Set<String>,val argb:Int)
 
@@ -80,6 +88,8 @@ class EditorViewModel @AssistedInject constructor(
     private val mutableUiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = mutableUiState.asStateFlow()
     private var session: DocumentSession? = null
+    private var visiblePageIds: Set<String> = emptySet()
+    fun setVisiblePages(pageIds: Set<String>) { visiblePageIds = pageIds.toSet() }
 
     private var exportJob:kotlinx.coroutines.Job?=null
     fun exportPdf(destination:String,mode:com.andyvale.notetaking.core.contracts.PdfExportMode = com.andyvale.notetaking.core.contracts.PdfExportMode.VIEWING_PRINTING) {
@@ -127,6 +137,10 @@ class EditorViewModel @AssistedInject constructor(
                                     state.document.pages.firstOrNull { it.id == current.currentPageId }
                                         ?.layers?.flatMap { it.elements }?.mapTo(HashSet()) { it.id } ?: emptySet()),
                                 canUndo = state.canUndo,
+                                canRedo = state.canRedo,
+                                pendingHistory = current.pendingHistory?.takeIf { notice ->
+                                    notice.summary == (if (notice.direction == HistoryDirection.UNDO) state.nextUndo else state.nextRedo)
+                                },
                                 message = state.saveErrorMessage,
                             )
                         }
@@ -382,27 +396,53 @@ class EditorViewModel @AssistedInject constructor(
         submit(currentSession, DocumentCommand.ChangePaperSettings(identityGenerator.nextIdentity(), pageId, settings, target))
     }
 
-    fun undo() {
-        mutableUiState.update { it.copy(selectionColorRequest=null) }
-        val currentSession = session ?: return rejectUnit("The note is not ready yet.")
-        val before = currentSession.state.value.document
-        when (val outcome = currentSession.undo()) {
-            is CommandSubmission.Accepted -> {
+    fun undo() { requestHistory(HistoryDirection.UNDO) }
+    fun redo() { requestHistory(HistoryDirection.REDO) }
+    fun undoFromGesture(): Boolean = requestHistory(HistoryDirection.UNDO, fromGesture = true)
+
+    fun dismissHistory() { mutableUiState.update { it.copy(pendingHistory = null) } }
+    fun confirmHistory() {
+        val pending = mutableUiState.value.pendingHistory ?: return
+        if (pending.hiddenPageId == null) requestHistory(pending.direction, pending.summary.token)
+    }
+    fun goToHistoryPage() {
+        val pending = mutableUiState.value.pendingHistory ?: return
+        val pageId = pending.hiddenPageId ?: return
+        val current = session?.state?.value ?: return
+        val summary = if (pending.direction == HistoryDirection.UNDO) current.nextUndo else current.nextRedo
+        if (summary != pending.summary || current.document.pages.none { it.id == pageId }) {
+            dismissHistory(); return
+        }
+        mutableUiState.update { it.copy(currentPageId = pageId, selectedStrokeIds = emptySet(),
+            selectionColorRequest = null, pendingHistory = null, undoSequenceToken = it.undoSequenceToken + 1) }
+    }
+    private fun requestHistory(direction: HistoryDirection, confirmedToken: Long? = null, fromGesture: Boolean = false): Boolean {
+        val currentSession = session ?: return reject("The note is not ready yet.")
+        val visiblePages = visiblePageIds
+        if (fromGesture && !currentSession.state.value.canUndo) return false
+        if (!fromGesture) mutableUiState.update { it.copy(undoSequenceToken = it.undoSequenceToken + 1) }
+        return when (val outcome = currentSession.requestHistory(direction, visiblePages, confirmedToken)) {
+            is HistorySubmission.Applied -> {
                 val after = currentSession.state.value.document
-                val restoredPageId = after.pages
-                    .firstOrNull { restored -> before.pages.none { it.id == restored.id } }
-                    ?.id
                 mutableUiState.update {
-                    it.copy(
-                        currentPageId = restoredPageId ?: it.currentPageId,
-                        inputResetToken = it.inputResetToken + 1,
-                        pendingPageDeletion = null,
-                        pendingPaperChange = null,
-                        message = null,
-                    )
+                    it.copy(currentPageId = outcome.focusPageId ?: it.currentPageId?.takeIf { id -> after.pages.any { page -> page.id == id } } ?: after.pages.first().id,
+                        inputResetToken = it.inputResetToken + 1, pendingPageDeletion = null,
+                        pendingPaperChange = null, pendingHistory = null, selectionColorRequest = null, message = null)
                 }
+                true
             }
-            is CommandSubmission.Rejected -> reject(outcome.message)
+            is HistorySubmission.HiddenPage -> {
+                mutableUiState.update { it.copy(pendingHistory = HistoryNotice(direction, outcome.summary, outcome.pageId), undoSequenceToken = it.undoSequenceToken + 1) }
+                false
+            }
+            is HistorySubmission.ConfirmationRequired -> {
+                mutableUiState.update { it.copy(pendingHistory = HistoryNotice(direction, outcome.summary), undoSequenceToken = it.undoSequenceToken + 1) }
+                false
+            }
+            is HistorySubmission.Rejected -> {
+                mutableUiState.update { it.copy(pendingHistory = null, undoSequenceToken = it.undoSequenceToken + 1) }
+                reject(outcome.message)
+            }
         }
     }
 
@@ -414,7 +454,7 @@ class EditorViewModel @AssistedInject constructor(
     private fun submit(session: DocumentSession, command: DocumentCommand): Boolean =
         when (val outcome = session.submit(command)) {
             is CommandSubmission.Accepted -> {
-                mutableUiState.update { it.copy(message = null) }
+                mutableUiState.update { it.copy(message = null, pendingHistory = null) }
                 true
             }
             is CommandSubmission.Rejected -> reject(outcome.message)
@@ -433,7 +473,7 @@ class EditorViewModel @AssistedInject constructor(
         if (currentIndex < 0) return
         val target = (currentIndex + offset).coerceIn(document.pages.indices)
         mutableUiState.update {
-            it.copy(currentPageId = document.pages[target].id, selectedStrokeIds = emptySet(), selectionColorRequest=null, message = null)
+            it.copy(currentPageId = document.pages[target].id, selectedStrokeIds = emptySet(), selectionColorRequest=null, pendingHistory=null, undoSequenceToken=it.undoSequenceToken+1, message = null)
         }
     }
 

@@ -103,7 +103,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private val menuTapDetector = SingleFingerTapDetector(ViewConfiguration.get(context),
         isInBounds = { x, y -> x >= 0f && y >= 0f && x < width && y < height },
         onTap = { onMenuDismissRequested() })
-    var onUndo: () -> Unit = {}
+    /** True only when Undo applied; blocked/no-op requests must break rolling taps. */
+    var onUndo: () -> Boolean = { false }
     private val undoDetector = TwoFingerUndoDetector(
         ViewConfiguration.get(context),
         isOnCanvas = { x, y -> mapToDocument(x, y) },
@@ -117,7 +118,14 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             if (field == value) return
             field = value
             strokePages.clear()
-            resetInputForWindowTransition()
+            resetInputForWindowTransition(preserveUndoSequence = true)
+        }
+    /** Explicit non-gesture history changes reset tap sequences without coupling them to ink cancellation. */
+    var undoSequenceToken: Long = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            undoDetector.reset()
         }
     /** True accepts one completed edit; the owner must publish the resulting page via [setPage]. */
     var onStrokesErased: (Set<String>) -> Boolean = { false }
@@ -380,8 +388,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         if (!hasWindowFocus) resetInputForWindowTransition()
     }
 
-    private fun resetInputForWindowTransition() {
-        undoDetector.reset()
+    private fun resetInputForWindowTransition(preserveUndoSequence: Boolean = false) {
+        if (!preserveUndoSequence) undoDetector.reset()
         menuTapDetector.reset()
         fingerFilter.reset()
         cancelFingerNavigation()

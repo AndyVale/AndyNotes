@@ -89,6 +89,12 @@ fun EditorRoute(
         onDismissPageDeletion = viewModel::dismissPageDeletion,
         onChangeBackground = viewModel::changePageBackground,
         onUndo = viewModel::undo,
+        onRedo = viewModel::redo,
+        onGestureUndo = viewModel::undoFromGesture,
+        onDisplayedPagesChanged = viewModel::setVisiblePages,
+        onConfirmHistory = viewModel::confirmHistory,
+        onDismissHistory = viewModel::dismissHistory,
+        onGoToHistoryPage = viewModel::goToHistoryPage,
         onRetrySave = viewModel::retrySave,
         onSelectPenColor = viewModel::selectPenColor,
         onToggleFavoriteColor = viewModel::toggleFavoriteColor,
@@ -137,6 +143,12 @@ fun EditorScreen(
     onExportPdf: (PdfExportMode) -> Unit = {},
     onCancelPdf: () -> Unit = {},
     onPdfFeedback: (String)->Unit = {},
+    onRedo: () -> Unit = {},
+    onGestureUndo: () -> Boolean = { false },
+    onDisplayedPagesChanged: (Set<String>) -> Unit = {},
+    onConfirmHistory: () -> Unit = {},
+    onDismissHistory: () -> Unit = {},
+    onGoToHistoryPage: () -> Unit = {},
 ) {
     var showRename by rememberSaveable { mutableStateOf(false) }
     var openTool by rememberSaveable { mutableStateOf<String?>(null) }
@@ -175,7 +187,29 @@ fun EditorScreen(
                 onDeletePage = { openTool = null; onDeletePage() },
                 onPaper = { openTool = null; showPaper = true },
                 onUndo = { openTool = null; onUndo() },
+                onRedo = { openTool = null; onRedo() },
             )
+            state.pendingHistory?.let { notice ->
+                androidx.compose.foundation.layout.FlowRow(
+                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer)
+                        .padding(horizontal = 16.dp).testTag("history_notice"),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val action = stringResource(if (notice.direction == com.andyvale.notetaking.core.document.HistoryDirection.UNDO)
+                        R.string.editor_undo_action else R.string.editor_redo_action)
+                    Text(if (notice.hiddenPageId != null) stringResource(R.string.editor_history_hidden, action,
+                        (document?.pages?.indexOfFirst { it.id == notice.hiddenPageId } ?: -1) + 1)
+                        else stringResource(R.string.editor_history_confirm, action),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    TextButton(onClick = if (notice.hiddenPageId != null) onGoToHistoryPage else onConfirmHistory,
+                        modifier = Modifier.testTag("history_action")) {
+                        Text(if (notice.hiddenPageId != null) stringResource(R.string.editor_history_go_to_page) else action)
+                    }
+                    TextButton(onClick = onDismissHistory, modifier = Modifier.testTag("dismiss_history")) {
+                        Text(stringResource(R.string.editor_cancel_action))
+                    }
+                }
+            }
             state.message?.let { message ->
                 Row(
                     modifier = Modifier
@@ -218,7 +252,9 @@ fun EditorScreen(
                         update = { surface ->
                             val view=surface.ink
                             view.inputResetToken=state.inputResetToken
+                            view.undoSequenceToken=state.undoSequenceToken
                             surface.feedback=onPdfFeedback
+                            surface.onDisplayedPagesChanged=onDisplayedPagesChanged
                             view.onPdfFeedback=onPdfFeedback
                             view.tool = state.selectedTool
                             view.penSize = state.penSize
@@ -228,7 +264,7 @@ fun EditorScreen(
                             view.eraserTool = state.eraserTool
                             view.onStrokePartsErased = onStrokePartsErased
                             view.onMenuDismissRequested = dismissTool
-                            view.onUndo = { if (state.canUndo) onUndo() }
+                            view.onUndo = onGestureUndo
                             view.onStrokeCompleted = onStrokeCompleted
                             view.onStrokesErased = onStrokesErased
                             view.lassoSettings = state.lassoSettings

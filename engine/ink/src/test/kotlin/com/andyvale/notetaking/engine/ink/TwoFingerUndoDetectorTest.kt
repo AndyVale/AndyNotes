@@ -14,16 +14,17 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class TwoFingerUndoDetectorTest {
     private var undos = 0
+    private var accepts = true
     private val detector = TwoFingerUndoDetector(
         ViewConfiguration.get(ApplicationProvider.getApplicationContext<Context>()),
-        { x, y -> x in 0f..500f && y in 0f..500f }, { undos++ },
+        { x, y -> x in 0f..500f && y in 0f..500f }, { if(accepts) undos++; accepts },
     )
 
-    @Test fun twoChordsUndoOnce_fourChordsUndoTwice() {
+    @Test fun rollingChordsUndoAfterEveryTapFollowingTheFirst() {
         tap(0); assertEquals(0, undos)
         tap(160); assertEquals(1, undos)
-        tap(320); assertEquals(1, undos)
-        tap(480); assertEquals(2, undos)
+        tap(320); assertEquals(2, undos)
+        tap(480); assertEquals(3, undos)
     }
 
     @Test fun movementExtraFingerCancellationAndLongPressReject() {
@@ -55,6 +56,17 @@ class TwoFingerUndoDetectorTest {
         detector.reset()
         tap(1600, count = 2); tap(1760, count = 3)
         assertEquals(2, undos)
+    }
+
+    @Test fun blockedUndoBreaksTheSequenceAndMovementCannotWalkTheAnchor() {
+        tap(0); accepts=false;tap(160);accepts=true
+        tap(320);assertEquals(0,undos)
+        tap(480);assertEquals(1,undos)
+        val slop=ViewConfiguration.get(ApplicationProvider.getApplicationContext<Context>()).scaledDoubleTapSlop.toFloat()
+        detector.reset();tap(800);tap(960,shift=slop*.6f)
+        val accepted=undos
+        // Near the preceding chord, but outside the original anchor's allowance.
+        tap(1120,shift=slop*1.2f);assertEquals(accepted,undos)
     }
 
     private fun tap(base: Long, invalid: String = "", shift: Float = 0f, count: Int = 2, slow: Boolean = false) {

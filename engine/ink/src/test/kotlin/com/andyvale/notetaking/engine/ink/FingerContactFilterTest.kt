@@ -26,7 +26,7 @@ class FingerContactFilterTest {
     private val cancellations = mutableListOf<Boolean>()
     private val detector = TwoFingerUndoDetector(
         ViewConfiguration.get(ApplicationProvider.getApplicationContext<Context>()),
-        { _, _ -> true }, { undos++ },
+        { _, _ -> true }, { undos++; true },
     )
     private var profile: PalmSizeProfile? = null
     private val filter = FingerContactFilter(
@@ -49,7 +49,7 @@ class FingerContactFilterTest {
         chord(260)
         chord(420)
         chord(580)
-        assertEquals(2, undos)
+        assertEquals(3, undos)
         assertFalse(ids.flatten().contains(palm.id))
         assertTrue(ids.contains(listOf(second.id, first.id))) // Pointer indexes can reorder.
         assertEquals(4, actions.count { it == MotionEvent.ACTION_DOWN })

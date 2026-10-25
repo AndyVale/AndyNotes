@@ -3,11 +3,11 @@ package com.andyvale.notetaking.engine.ink
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 
-/** Recognizes two stationary two-finger chords, firing only after all fingers lift. */
+/** Recognizes rolling stationary two-finger chords, firing only after all fingers lift. */
 internal class TwoFingerUndoDetector(
     configuration: ViewConfiguration,
     private val isOnCanvas: (Float, Float) -> Boolean,
-    private val onUndo: () -> Unit,
+    private val onUndo: () -> Boolean,
 ) {
     private val touchSlopSquared = configuration.scaledTouchSlop.toFloat().let { it * it }
     private val doubleTapSlopSquared = configuration.scaledDoubleTapSlop.toFloat().let { it * it }
@@ -80,8 +80,8 @@ internal class TwoFingerUndoDetector(
                 val dx = x - firstCenterX
                 val dy = y - firstCenterY
                 if (firstUpTime != null && firstContacts == peakContacts && dx * dx + dy * dy <= doubleTapSlopSquared) {
-                    firstUpTime = null
-                    onUndo()
+                    // Anchor proximity to the first chord; time rolls from the previous one.
+                    firstUpTime = if (onUndo()) event.eventTime else null
                 } else {
                     firstContacts = peakContacts
                     firstUpTime = event.eventTime

@@ -144,7 +144,7 @@ class InkEditorViewDeviceTest {
                 val x = view.width / 2f; val y = view.height / 2f
                 val palm = pointer(7, x+250f, y+250f)
                 var undos = 0
-                view.onUndo = { undos++ }
+                view.onUndo = { undos++;view.inputResetToken++;true }
                 fun tap(time: Long) {
                     val first = pointer(11, x - 30f, y)
                     val second = pointer(3, x + 30f, y)
@@ -157,7 +157,7 @@ class InkEditorViewDeviceTest {
                 }
                 val pan = view.viewportPanForTesting
                 tap(100); tap(260); tap(420); tap(580)
-                assertEquals(2, undos)
+                assertEquals(3, undos)
                 assertEquals(1f, view.viewportScaleForTesting, 0f)
                 assertEquals(pan, view.viewportPanForTesting)
 
@@ -179,7 +179,7 @@ class InkEditorViewDeviceTest {
                 pair(1040, MotionEvent.ACTION_MOVE, 120f, 80f)
                 pair(1070, MotionEvent.ACTION_MOVE, 120f, 160f)
                 assertTrue(view.viewportPanForTesting.second > beforePan.second)
-                assertEquals(2, undos)
+                assertEquals(3, undos)
                 view.dispatchFingerEvent(start, 1100, MotionEvent.ACTION_CANCEL, palm,
                     pointer(11, x - 120, y + 160), pointer(3, x + 120, y + 160))
                 assertEquals(beforePan, view.viewportPanForTesting)
@@ -195,7 +195,7 @@ class InkEditorViewDeviceTest {
                 val view = activity.inkView
                 view.setPage(blankPage())
                 var undos = 0
-                view.onUndo = { undos++ }
+                view.onUndo = { undos++; true }
                 val start = SystemClock.uptimeMillis()
                 val x = view.width / 2f; val y = view.height / 2f
                 val pan = view.viewportPanForTesting
@@ -260,7 +260,7 @@ class InkEditorViewDeviceTest {
                 val view = activity.inkView
                 view.setPage(blankPage())
                 var undos = 0
-                view.onUndo = { undos++ }
+                view.onUndo = { undos++; view.inputResetToken++; true }
                 val beforeScale = view.viewportScaleForTesting
                 val beforePan = view.viewportPanForTesting
                 val x = view.width / 2f
@@ -276,6 +276,13 @@ class InkEditorViewDeviceTest {
                 assertEquals(0, undos)
                 tap(base + 160)
                 assertEquals(1, undos)
+                tap(base + 320); assertEquals(2, undos)
+                tap(base + 480); assertEquals(3, undos)
+                view.onUndo = { false }
+                tap(base + 640)
+                view.onUndo = { undos++; view.inputResetToken++; true }
+                tap(base + 800); assertEquals(3, undos)
+                tap(base + 960); assertEquals(4, undos)
                 assertEquals(beforeScale, view.viewportScaleForTesting, 0f)
                 assertEquals(beforePan, view.viewportPanForTesting)
             }

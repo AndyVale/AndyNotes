@@ -487,3 +487,25 @@ fixtures (62.4/47.7 ms). See [evidence and remaining limits](page-preloading.md)
 No claim of immediate cold opening, battery-life improvement, simultaneous
 page display or physical palm acceptance follows from those tests. Visibility-
 aware Undo/Redo, rolling taps and toolbar favorites remain subsequent milestones.
+
+## Visible history and rolling Undo — 25 October 2026
+
+Keep chronological, session-only Undo/Redo across pages with 100 entries total,
+including Redo. Each entry retains immutable before/after content, action scope,
+and a cursor token that changes on edits and history traversal. New edits discard
+Redo. Navigation and tool preferences preserve history.
+
+Interactive requests provide the renderer's actually displayed page-ID set;
+loading, hidden and detached surfaces report an empty set. Hidden page edits
+block without consuming history and offer Go to page. Page structure, title,
+future-paper and all-paper changes require an explicit Undo/Redo confirmation in
+a non-modal banner. Tokens prevent a stale banner from authorizing another action.
+Restored/new pages become current. Save failures retain the existing restriction
+to content-reducing recovery edits; history moves only after save-queue acceptance.
+
+Rolling two-finger chords perform one Undo after the second tap, then one per
+additional nearby tap. Time rolls from the preceding tap while distance remains
+anchored to the first. Blocked/no-op requests break the sequence. Ink cancellation
+and tap-sequence reset have separate tokens so accepted gesture Undo can cancel
+provisional edits without losing the next tap. Palm classification is unchanged.
+Toolbar favorites remain the next review milestone.

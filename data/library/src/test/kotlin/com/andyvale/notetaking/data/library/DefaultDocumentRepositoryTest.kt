@@ -1,5 +1,7 @@
 package com.andyvale.notetaking.data.library
 
+import com.andyvale.notetaking.core.contracts.HistorySubmission
+import com.andyvale.notetaking.core.document.HistoryDirection
 import com.andyvale.notetaking.core.contracts.CommandSubmission
 import com.andyvale.notetaking.core.contracts.CreateDocumentOutcome
 import com.andyvale.notetaking.core.contracts.DeleteLibraryItemsOutcome
@@ -41,6 +43,63 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultDocumentRepositoryTest {
+    @Test fun hiddenHistoryNeverConsumesAnEntryAndRedoAlsoRequiresVisibility() = runTest {
+        val initial=blankDocument();val store=FakeDocumentStore(initial);val scope=testApplicationScope()
+        val repository=repository(store,scope);advanceUntilIdle()
+        val session=(repository.openDocument(initial.id) as OpenDocumentOutcome.Opened).session
+        session.submit(addStrokeCommand());advanceUntilIdle()
+        val before=session.state.value
+        assertTrue(session.requestHistory(HistoryDirection.UNDO,emptySet()) is HistorySubmission.HiddenPage)
+        assertEquals(before,session.state.value)
+        assertTrue(session.requestHistory(HistoryDirection.UNDO,setOf("page")) is HistorySubmission.Applied)
+        advanceUntilIdle();assertEquals(2L,session.state.value.durableRevision)
+        assertTrue(session.requestHistory(HistoryDirection.REDO,emptySet()) is HistorySubmission.HiddenPage)
+        assertTrue(session.requestHistory(HistoryDirection.REDO,setOf("page")) is HistorySubmission.Applied)
+        advanceUntilIdle();assertEquals(3L,session.state.value.durableRevision)
+        assertEquals(addStrokeCommand().stroke,store.document!!.pages.single().layers.single().elements.single())
+        scope.cancel()
+    }
+
+    @Test fun broadActionsRequireCurrentTokenAndStaleConfirmationCannotApplyANewEdit() = runTest {
+        val initial=blankDocument();val store=FakeDocumentStore(initial);val scope=testApplicationScope()
+        val repository=repository(store,scope);advanceUntilIdle()
+        val session=(repository.openDocument(initial.id) as OpenDocumentOutcome.Opened).session
+        val page=initial.pages.single().copy(id="second",layers=listOf(com.andyvale.notetaking.core.document.NoteLayer("other",emptyList())))
+        session.submit(DocumentCommand.AddPage("newpage","page",page));advanceUntilIdle()
+        val warning=session.requestHistory(HistoryDirection.UNDO,setOf("second")) as HistorySubmission.ConfirmationRequired
+        assertEquals(2,session.state.value.document.pages.size)
+        session.submit(addStrokeCommand());advanceUntilIdle()
+        assertTrue(session.requestHistory(HistoryDirection.UNDO,setOf("page"),warning.summary.token) is HistorySubmission.Rejected)
+        assertEquals(2L,session.state.value.document.revision)
+        assertTrue(session.requestHistory(HistoryDirection.UNDO,setOf("page")) is HistorySubmission.Applied)
+        val current=session.requestHistory(HistoryDirection.UNDO,setOf("second")) as HistorySubmission.ConfirmationRequired
+        assertTrue(session.requestHistory(HistoryDirection.UNDO,setOf("second"),current.summary.token) is HistorySubmission.Applied)
+        advanceUntilIdle();assertEquals(1,store.document!!.pages.size)
+        val redo=session.requestHistory(HistoryDirection.REDO,setOf("page")) as HistorySubmission.ConfirmationRequired
+        val restored=session.requestHistory(HistoryDirection.REDO,setOf("page"),redo.summary.token) as HistorySubmission.Applied
+        assertEquals("second",restored.focusPageId)
+        advanceUntilIdle();assertEquals(2,store.document!!.pages.size)
+        scope.cancel()
+    }
+
+    @Test fun rejectedRedoPreservesHistoryUntilSavingRecoversAndNewEditsClearIt() = runTest {
+        val initial=blankDocument();val store=FakeDocumentStore(initial);val scope=testApplicationScope()
+        val repository=repository(store,scope);advanceUntilIdle()
+        val session=(repository.openDocument(initial.id) as OpenDocumentOutcome.Opened).session
+        session.submit(addStrokeCommand());advanceUntilIdle()
+        store.failWrites=true;session.undo();advanceUntilIdle()
+        val before=session.state.value
+        assertTrue(session.redo() is CommandSubmission.Rejected)
+        assertEquals(before,session.state.value)
+        store.failWrites=false;session.retrySave();advanceUntilIdle()
+        assertTrue(session.redo() is CommandSubmission.Accepted);advanceUntilIdle()
+        session.undo();advanceUntilIdle()
+        session.submit(addStrokeCommand("fresh"));advanceUntilIdle()
+        assertFalse(session.state.value.canRedo)
+        assertTrue(session.redo() is CommandSubmission.Rejected)
+        scope.cancel()
+    }
+
     @Test
     fun selectedStrokeMoveAndDeleteAreSeparateDurableUndoEntriesAndStaleSourcesReject() = runTest {
         val source=addStrokeCommand().stroke
@@ -88,8 +147,8 @@ class DefaultDocumentRepositoryTest {
         assertEquals(initial.pages, store.document?.pages)
         assertEquals(initial.newPagePreset, store.document?.newPagePreset)
         assertFalse(session.state.value.canUndo)
-        // The session has no redo API; reapplying is a new ordinary command.
-        assertTrue(session.submit(command.copy(commandId = "reapply-paper")) is CommandSubmission.Accepted)
+        assertTrue(session.state.value.canRedo)
+        assertTrue(session.redo() is CommandSubmission.Accepted)
         advanceUntilIdle()
         assertEquals(settings, store.document?.newPagePreset)
         assertTrue(store.document!!.pages.all { it.paperSettings() == settings })

@@ -403,3 +403,17 @@ truth. Eviction, pressure and cancellation do not remove pages, source samples,
 managed assets or durable revisions. Cache matches use immutable source identity
 and background/geometry; edits and Undo invalidate stale resources. There is no
 schema migration, dependency change or persistent render-cache format.
+
+## Undo/Redo durability — 25 October 2026
+
+History remains memory-only with a combined 100-entry Undo/Redo bound. Before/after
+snapshots share immutable page/sample data. Each applied Undo or Redo publishes a
+new revision through the same ordered save path; Saved still means durable storage,
+not merely a successful history request. Failed/rejected requests do not move the
+cursor. After a save failure or excessive pending revisions, only reductions in
+content are accepted, including for Redo; retry can make a blocked restore usable.
+
+New edits clear Redo. History scope/cursor tokens and UI confirmations are not
+stored in schema 5, exported, or restored after process termination. Session reuse
+while the process lives can retain history across note navigation. No migration,
+managed-asset cleanup or original-ink conversion is introduced.

@@ -265,3 +265,18 @@ preparation neither changes the current page nor shows a foreground loader. The
 adaptive centered window may hold one or many pages; it has no fixed page-count
 cap. Writing and touch gestures pause speculative work. Tool controls and canvas
 clipping remain unchanged. See [page preloading](page-preloading.md).
+
+## Safer Undo and Redo — 25 October 2026
+
+Redo sits immediately beside Undo in one wrapping toolbar group, with fixed 48 dp
+touch targets and availability states. History is chronological across the note.
+For page-local history on a hidden page, a non-modal banner offers Go to page;
+this navigates only. Press Undo/Redo again once the page is displayed. Loading a
+page does not make it visible for this policy.
+
+Page addition/deletion and document-wide settings show an explicit Undo/Redo
+action plus Cancel in the banner. The action confirms that exact history cursor;
+a later edit invalidates it. Restored or newly created pages are shown afterward.
+The banner wraps on narrow layouts and leaves the canvas clipped below controls.
+Toolbar history actions break a rapid-tap sequence. Tool/color choices and ordinary
+navigation do not discard Undo/Redo history.
