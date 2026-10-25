@@ -55,6 +55,8 @@ the app does not recompress a complete journal for every pen movement.
 
 ### Initial private snapshot format — 21 October 2026
 
+Historical behavior; superseded by [schema 5](large-note-storage.md).
+
 The first implementation stores version-1 JSON envelopes below
 `filesDir/note-library-v1/<document-id>/revisions/`. It validates safe generated
 identities, limits a snapshot to 16 MiB, writes and syncs a temporary file,
@@ -98,8 +100,8 @@ At most 12 new favorites can be pinned without displacing existing ones.
 
 ### Paper geometry and new-page presets — 23 October 2026
 
-New writes use snapshot schema 4, retaining readers for schemas 1–3. Older builds
-cannot read schema 4. The
+Schema 4 introduced PDF backgrounds; current writes use schema 5 and retain
+readers for schemas 1–4. Older builds cannot read schema 5. The
 optional document `newPagePreset` stores physical width/height in points and the
 paper background. Its absence means inherit the current page when adding a page.
 Existing snapshots load without destructive migration and are rewritten only as
@@ -377,3 +379,9 @@ PDF text Copy alone writes to Android's clipboard.
 
 See [PDF evidence and bounded subset](pdf-backend.md). Editable `.xopp` import
 **and export** remain deferred requirements and are not replaced by PDF output.
+
+## Large-note storage milestone — 25 October 2026
+
+[Schema 5 and measured opening behavior](large-note-storage.md) supersedes the
+earlier whole-note JSON limit and failed-save editing policy. Page records preserve
+source samples and ordered layers; Xournal++ import and export remain later work.

@@ -183,7 +183,7 @@ fun DocumentElement.InkStroke.requireValid(): DocumentElement.InkStroke = apply 
     require(captureOrder >= 0) { "Capture order must not be negative." }
     require(brush.sizePoints.isFinite() && brush.sizePoints > 0f)
     require(brush.epsilonPoints.isFinite() && brush.epsilonPoints >= 0f)
-    samples.forEach { sample ->
+    if(samples is PackedStrokeSamples) samples.requireValid() else samples.forEach { sample ->
         require(sample.xPoints.isFinite() && sample.yPoints.isFinite())
         require(sample.elapsedTimeMillis >= 0)
         require(sample.pressure == null || (sample.pressure.isFinite() && sample.pressure >= 0f))

@@ -77,11 +77,11 @@ internal class DefaultDocumentRepository @Inject constructor(
             if(!recoveredAssets) store.discardInterruptedImports()
             val scan = store.scan()
             if(!recoveredAssets && scan.warnings.isEmpty()) {
-                assets?.discardUnpublishedAssets(scan.documents.mapTo(mutableSetOf()) { it.id })
+                assets?.discardUnpublishedAssets(scan.summaries.mapTo(mutableSetOf()) { it.id })
                 recoveredAssets=true
             }
-            val visibleDocuments = scan.documents.filterNot { it.id in index.deletedDocumentIds }
-            val storedDocumentIds = scan.documents.mapTo(mutableSetOf()) { it.id }
+            val visibleDocuments = scan.summaries.filterNot { it.id in index.deletedDocumentIds }
+            val storedDocumentIds = scan.summaries.mapTo(mutableSetOf()) { it.id }
             val placedDocumentIds = index.placements.mapTo(mutableSetOf()) { it.documentId }
             val missingPlacements = visibleDocuments
                 .asSequence()
@@ -107,7 +107,7 @@ internal class DefaultDocumentRepository @Inject constructor(
                 }
             }
             summaries.clear()
-            visibleDocuments.associateTo(summaries) { it.id to it.toSummary() }
+            visibleDocuments.associateTo(summaries) { it.id to it }
             val warnings = scan.warnings + cleanupFailures
             publishLibrary(errorMessage = warnings.firstOrNull())
         } catch (cancellation: CancellationException) {
@@ -668,17 +668,12 @@ private class DefaultDocumentSession(
     override fun submit(command: DocumentCommand): CommandSubmission = synchronized(lock) {
         if (deleted) return CommandSubmission.Rejected("The note was deleted.")
         val current = mutableState.value
-        if (current.saveStatus == SaveStatus.FAILED) {
-            return CommandSubmission.Rejected("Saving has failed. Retry before making more changes.")
-        }
-        if (current.document.revision - current.durableRevision >= MAX_PENDING_REVISIONS) {
-            return CommandSubmission.Rejected(
-                "Saving is falling behind. Wait for the note to finish saving.",
-            )
-        }
+        val recoveryOnly=current.saveStatus==SaveStatus.FAILED || current.document.revision-current.durableRevision>=MAX_PENDING_REVISIONS
         when (val result = current.document.applyCommand(command, currentTime.nowEpochMillis())) {
             is CommandResult.Rejected -> CommandSubmission.Rejected(result.reason)
             is CommandResult.Applied -> {
+                if(recoveryOnly && !reducesContent(current.document,result.document))
+                    return CommandSubmission.Rejected("Saving is pending or failed. Retry, or use Undo/delete/erase to reduce unsaved content.")
                 if (saves.trySend(result.document).isFailure) {
                     CommandSubmission.Rejected("The edit could not be queued for saving.")
                 } else {
@@ -699,20 +694,15 @@ private class DefaultDocumentSession(
     override fun undo(): CommandSubmission = synchronized(lock) {
         if (deleted) return CommandSubmission.Rejected("The note was deleted.")
         val current = mutableState.value
-        if (current.saveStatus == SaveStatus.FAILED) {
-            return CommandSubmission.Rejected("Saving has failed. Retry before undoing.")
-        }
-        if (current.document.revision - current.durableRevision >= MAX_PENDING_REVISIONS) {
-            return CommandSubmission.Rejected(
-                "Saving is falling behind. Wait for the note to finish saving.",
-            )
-        }
+        val recoveryOnly=current.saveStatus==SaveStatus.FAILED || current.document.revision-current.durableRevision>=MAX_PENDING_REVISIONS
         val previous = undoHistory.lastOrNull()
             ?: return CommandSubmission.Rejected("There is nothing to undo.")
         val restored = previous.copy(
             revision = current.document.revision + 1,
             updatedAtEpochMillis = currentTime.nowEpochMillis(),
         )
+        if(recoveryOnly && !reducesContent(current.document,restored))
+            return CommandSubmission.Rejected("Saving is pending or failed. This Undo would add content; retry saving first.")
         if (saves.trySend(restored).isFailure) {
             return CommandSubmission.Rejected("The undo could not be queued for saving.")
         }
@@ -730,7 +720,6 @@ private class DefaultDocumentSession(
         synchronized(lock) {
             if (deleted) return@synchronized
             val current = mutableState.value
-            if (current.document.revision == current.durableRevision) return@synchronized
             mutableState.value = current.copy(
                 saveStatus = SaveStatus.SAVING,
                 saveErrorMessage = null,
@@ -754,11 +743,11 @@ private class DefaultDocumentSession(
             store.write(snapshot)
         } catch (cancellation: CancellationException) {
             throw cancellation
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             synchronized(lock) {
                 mutableState.value = mutableState.value.copy(
                     saveStatus = SaveStatus.FAILED,
-                    saveErrorMessage = "The latest changes are not saved. Check storage and retry.",
+                    saveErrorMessage = if(error is StorageLimitException) error.message else "The latest changes are not saved. Retry saving, or use Undo/erase to reduce unsaved content. The last saved revision is intact.",
                 )
             }
             return
@@ -779,6 +768,15 @@ private class DefaultDocumentSession(
             )
         }
         onDurable(snapshot)
+    }
+
+    private fun reducesContent(before:NoteDocument,after:NoteDocument):Boolean {
+        fun cost(document:NoteDocument):Long = document.pages.sumOf { page ->
+            256L+page.layers.sumOf { layer -> 64L+layer.elements.sumOf { element ->
+                when(element) { is com.andyvale.notetaking.core.document.DocumentElement.InkStroke -> 64L+element.samples.size.toLong()*32 }
+            } }
+        }
+        return cost(after)<cost(before)
     }
 
     private companion object {

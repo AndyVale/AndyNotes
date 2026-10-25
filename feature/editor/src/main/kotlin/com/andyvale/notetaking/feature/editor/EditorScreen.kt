@@ -235,8 +235,7 @@ fun EditorScreen(
                             view.onSelectionEdit = onSelectionEdit
                             view.onSelectionError = onSelectionError
                             view.newStrokeIdentity=newStrokeIdentity
-                            view.updatePageSelection(page,state.selectedStrokeIds)
-                            surface.showPage(page)
+                            surface.showPage(page,state.selectedStrokeIds)
                             state.selectionColorRequest?.let { request ->
                                 if(view.recolorSelection(request.pageId,request.strokeIds,request.argb)) onSelectionColorHandled(request.id)
                             }

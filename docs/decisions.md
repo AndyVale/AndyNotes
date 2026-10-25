@@ -429,3 +429,17 @@ export worker and durable snapshot boundary remain; schema 4 is unchanged.
 The library Import file control now uses an original vector tray/arrow icon,
 followed by New Folder and New Note, with the same compact action geometry. Its
 label is generic for future formats, while the current picker accepts PDF only.
+
+## Large-note storage milestone — 25 October 2026
+
+[Schema 5 and measured opening behavior](large-note-storage.md) supersedes the
+earlier whole-note JSON limit and failed-save editing policy. Page records preserve
+source samples and ordered layers; Xournal++ import and export remain later work.
+
+### Faster handwriting page display — 25 October 2026
+
+The [page-display follow-up](large-note-storage.md#follow-up-page-display-and-return-visits)
+retains bounded recent-page renderer data and prepares opaque pressure-pen outlines
+on background workers. It preserves source data, layer order and translucent SDK
+rendering. See that report for benchmark methodology, actual timings, cache limits,
+appearance checks and remaining first-open costs. No new format/dependency is used.

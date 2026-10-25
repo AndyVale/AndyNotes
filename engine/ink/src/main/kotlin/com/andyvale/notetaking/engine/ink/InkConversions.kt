@@ -10,7 +10,7 @@ import com.andyvale.notetaking.core.document.InkBrush
 import com.andyvale.notetaking.core.document.InkBrushFamily
 import com.andyvale.notetaking.core.document.StrokeSample
 
-internal fun DocumentElement.InkStroke.toSdkStroke(): Stroke {
+internal fun DocumentElement.InkStroke.toSdkStroke(sdkBrush: Brush = brush.toSdkBrush()): Stroke {
     android.os.Trace.beginSection("Ink.mesh")
     try {
         val inputs = MutableStrokeInputBatch()
@@ -26,7 +26,7 @@ internal fun DocumentElement.InkStroke.toSdkStroke(): Stroke {
                 sample.orientationRadians ?: StrokeInput.NO_ORIENTATION,
             )
         }
-        return Stroke(brush.toSdkBrush(), inputs)
+        return Stroke(sdkBrush, inputs)
     } finally {
         android.os.Trace.endSection()
     }

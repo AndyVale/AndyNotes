@@ -32,7 +32,7 @@ class FileDocumentStoreTest {
     val temporaryFolder = TemporaryFolder()
 
     @Test
-    fun schemaFourRetainsExactPdfGeometryAndSchemaThreeStillOpens() = runTest {
+    fun schemaFiveRetainsExactPdfGeometryAndSchemaThreeStillOpens() = runTest {
         val root=temporaryFolder.newFolder("pdf-schema")
         val store=FileDocumentStore(root,StandardTestDispatcher(testScheduler),directorySync={})
         val base=blankDocument()
@@ -43,7 +43,7 @@ class FileDocumentStoreTest {
         val background=PageBackground.Pdf(com.andyvale.notetaking.core.document.PdfAssetReference(base.id,"original","a".repeat(64)),0,geometry)
         val pdf=base.copy(pages=listOf(base.pages.single().copy(widthPoints=geometry.widthPoints.toFloat(),heightPoints=geometry.heightPoints.toFloat(),background=background)))
         store.stageImport(pdf)
-        assertTrue(store.scan().documents.isEmpty())
+        assertTrue(store.scan().summaries.isEmpty())
         store.publishImport(pdf.id)
         assertEquals(pdf,store.load(pdf.id))
         store.stageImport(base.copy(id="interrupted"))
@@ -53,7 +53,7 @@ class FileDocumentStoreTest {
         val legacy=base.copy(id="legacy")
         store.write(legacy)
         val snapshot=java.io.File(root,"legacy/revisions").listFiles()!!.single { it.extension=="json" }
-        snapshot.writeText(snapshot.readText().replace("\"schemaVersion\":4","\"schemaVersion\":3"))
+        snapshot.writeText(snapshot.readText().replace("\"schemaVersion\":5","\"schemaVersion\":3"))
         assertEquals(legacy,store.load(legacy.id))
     }
 
@@ -176,7 +176,7 @@ class FileDocumentStoreTest {
             .writeText("truncated")
 
         assertEquals(revisionOne, store.load(revisionOne.id))
-        assertNotNull(store.scan().documents.singleOrNull())
+        assertNotNull(store.scan().summaries.singleOrNull())
     }
 
     @Test
@@ -249,7 +249,7 @@ class FileDocumentStoreTest {
 
         assertEquals(document, store.load(document.id))
         val encoded = root.resolve("document/revisions/00000000000000000001.json").readText()
-        assertTrue(encoded.contains("\"schemaVersion\":4"))
+        assertTrue(encoded.contains("\"schemaVersion\":5"))
     }
 
     @Test

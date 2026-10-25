@@ -298,6 +298,15 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         inProgressView.eagerInit()
     }
 
+    /** Snapshot on the UI thread; immutable SDK geometry can be reused by background preparation. */
+    fun preparationSnapshot(page:NotePage):PreparedInkPage=committedView.preparationSnapshot(page)
+    fun needsPagePreparation(page:NotePage):Boolean=committedView.needsPreparation(page)
+    fun publishPreparedPage(page:NotePage,prepared:PreparedInkPage,ids:Set<String>) {
+        committedView.preparedPage=prepared
+        try { updatePageSelection(page,ids) }
+        finally { committedView.preparedPage=null }
+    }
+
     fun setPage(page: NotePage) {
         if (this.page === page) return
         pasteHold.cancel()
@@ -1032,8 +1041,68 @@ private class CommittedInkView(context: Context) : View(context) {
         // layer forces a costly offscreen-layer flush whenever any chunk changes.
     }
 
+    // Only inactive pages count toward this cache; active-page memory remains unchanged.
+    // Sample/stroke caps bound retained native geometry without depending on note length.
+    private data class RetainedPage(
+        val cache: Map<String, CachedStroke>,
+        val chunks: List<RenderChunk>,
+        val nextGroup: Int,
+        val transform: Matrix,
+        val samples: Long,
+    )
+    private val retainedPages = LinkedHashMap<String, RetainedPage>()
+    private fun retainedStrokes(page: NotePage): Map<String, CachedStroke> =
+        if (this.page?.id == page.id) cache else retainedPages[page.id]?.cache.orEmpty()
+
+    private fun retainCurrentPage() {
+        val current = page ?: return
+        val transientIds = selectionIds + hiddenStrokeIds + partialPreview.keys
+        chunks.forEach { chunk -> if (chunk.strokes.any { it.domain.id in transientIds }) chunk.dirty = true }
+        val sampleCount = cache.values.sumOf { it.domain.samples.size.toLong() }
+        if (sampleCount > 120_000 || cache.size > 4_000) {
+            chunks.forEach { it.node.discardDisplayList() }
+            return
+        }
+        retainedPages.remove(current.id)?.chunks?.forEach { it.node.discardDisplayList() }
+        retainedPages[current.id] = RetainedPage(cache.toMap(), chunks, nextGroup, Matrix(documentToView), sampleCount)
+        while (retainedPages.size > 2 || retainedPages.values.sumOf { it.samples } > 120_000 ||
+            retainedPages.values.sumOf { it.cache.size } > 4_000) {
+            val oldest = retainedPages.keys.first()
+            retainedPages.remove(oldest)?.chunks?.forEach { it.node.discardDisplayList() }
+        }
+    }
+
+    var preparedPage:PreparedInkPage?=null
+    fun needsPreparation(page:NotePage):Boolean {
+        val available = retainedStrokes(page)
+        var strokes=0;var samples=0L
+        page.layers.forEach { layer -> layer.elements.forEach { element ->
+            if(element is DocumentElement.InkStroke && available[element.id]?.domain !== element) {
+                strokes++;samples+=element.samples.size
+                if(strokes>32 || samples>4096)return true
+            }
+        } }
+        return false
+    }
+    fun preparationSnapshot(page:NotePage):PreparedInkPage {
+        val available = retainedStrokes(page)
+        return PreparedInkPage(page.layers.flatMap { it.elements }
+        .filterIsInstance<DocumentElement.InkStroke>().mapNotNull { domain ->
+            available[domain.id]?.takeIf { it.domain===domain }?.let { domain.id to (domain to it.sdk) }
+        }.toMap(), available.mapNotNull { (id,stroke) -> stroke.outline?.let { id to it } }.toMap())
+    }
+
     fun setPage(page: NotePage) {
-        if (this.page?.id != page.id) { pdfBackground=null;cache.clear();nextGroup=0 }
+        if (this.page?.id != page.id) {
+            val restored = retainedPages.remove(page.id)
+            retainCurrentPage()
+            pdfBackground = null
+            cache.clear()
+            cache.putAll(restored?.cache.orEmpty())
+            chunks = restored?.chunks.orEmpty()
+            nextGroup = restored?.nextGroup ?: 0
+            documentToView.set(restored?.transform ?: Matrix())
+        }
         this.page = page
         val oldChunks = java.util.IdentityHashMap<CachedStroke, RenderChunk>()
         chunks.forEach { oldChunks[it.strokes.first()] = it }
@@ -1048,7 +1117,7 @@ private class CommittedInkView(context: Context) : View(context) {
             val rendered = cached ?: run {
                 val prepared = preparedFragments[domain.samples]
                 val group = prepared?.second ?: if (previousGroup != null && groupCount < 32) previousGroup else nextGroup++
-                CachedStroke(domain, prepared?.first ?: domain.toSdkStroke(), requireNotNull(group))
+                CachedStroke(domain, prepared?.first ?: preparedPage?.strokes?.get(domain.id)?.takeIf { it.first===domain }?.second ?: domain.toSdkStroke(), requireNotNull(group), preparedPage?.outlines?.get(domain.id))
                     .also { cache[domain.id] = it }
             }
             if (rendered.group == previousGroup) groupCount++ else { previousGroup = rendered.group; groupCount = 1 }
@@ -1183,6 +1252,8 @@ private class CommittedInkView(context: Context) : View(context) {
         if (previewNeedsDraw) { previewNeedsDraw = false; onPreviewDrawn?.invoke() }
     }
 
+    private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style=Paint.Style.FILL }
+
     private fun drawStrokes(canvas: Canvas, strokes: List<CachedStroke>) {
         viewRenderer.drawWithStrokes(canvas) { drawCanvas, scope ->
             drawCanvas.concat(documentToView)
@@ -1191,7 +1262,13 @@ private class CommittedInkView(context: Context) : View(context) {
                     val pieces = partialPreview[rendered.domain.id]
                     if (rendered.domain.id in selectionIds) {
                         drawCanvas.withSave { concat(selectionMatrix); scope.drawStroke(selectionMeshes[rendered.domain.id] ?: rendered.sdk) }
-                    } else if (pieces == null) scope.drawStroke(rendered.sdk) else pieces.forEach(scope::drawStroke)
+                    } else if (pieces == null) {
+                        val outline=rendered.outline
+                        if(outline!=null) {
+                            outlinePaint.color=rendered.domain.brush.colorArgb.toInt()
+                            drawCanvas.drawPath(outline,outlinePaint)
+                        } else scope.drawStroke(rendered.sdk)
+                    } else pieces.forEach(scope::drawStroke)
                 }
             }
             // Pending wet-to-dry handoff is drawn once, outside the cached committed chunks.
@@ -1205,12 +1282,13 @@ private class CommittedInkView(context: Context) : View(context) {
         val documentBounds = RectF().apply {
             var initialized = false
             strokes.forEach { stroke ->
-                val padding = stroke.domain.brush.sizePoints + stroke.domain.brush.epsilonPoints
-                stroke.domain.samples.forEach { sample ->
+                // The prepared mesh already owns exact pressure-aware bounds. Do not
+                // walk mapped samples and allocate point objects on the publication thread.
+                stroke.sdk.shape.computeBoundingBox()?.let { bounds ->
                     if (!initialized) {
-                        set(sample.xPoints-padding,sample.yPoints-padding,sample.xPoints+padding,sample.yPoints+padding)
+                        set(bounds.xMin,bounds.yMin,bounds.xMax,bounds.yMax)
                         initialized = true
-                    } else union(sample.xPoints-padding,sample.yPoints-padding,sample.xPoints+padding,sample.yPoints+padding)
+                    } else union(bounds.xMin,bounds.yMin,bounds.xMax,bounds.yMax)
                 }
             }
         }
@@ -1219,9 +1297,12 @@ private class CommittedInkView(context: Context) : View(context) {
         val domain: DocumentElement.InkStroke,
         val sdk: Stroke,
         val group: Int,
+        val outline: android.graphics.Path? = null,
     )
     override fun onDetachedFromWindow() {
         chunks.forEach { it.node.discardDisplayList(); it.dirty = true }
+        retainedPages.values.forEach { it.chunks.forEach { chunk -> chunk.node.discardDisplayList() } }
+        retainedPages.clear()
         super.onDetachedFromWindow()
     }
 

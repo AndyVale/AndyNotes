@@ -12,6 +12,10 @@ explicitly identified as implemented, the product features below remain
 requirements. Design baseline: 20 October 2026; latest eraser verification:
 23 October 2026.
 
+See [large-note storage and opening](docs/large-note-storage.md) for the removal of
+the whole-note ink limit, migration behavior, bounded recent-page rendering cache,
+and measured device results.
+
 ## Implemented now
 
 - A single-activity Compose app with Navigation 3, screen ViewModels, Hilt, and
@@ -113,11 +117,12 @@ requirements. Design baseline: 20 October 2026; latest eraser verification:
   See [PDF implementation, evidence and limits](docs/pdf-backend.md).
 - A pinned, checksummed Gradle Wrapper and centralized dependency versions.
 
-The current save format is an initial private format, not an export format. It
-writes immutable full-document snapshots after completed edits; log compaction,
-incremental persistence and measured save latency remain later reliability work.
-New writes use schema 4, retaining readers for schemas 1–3; older builds cannot
-read schema 4. PDF assets are private immutable dependencies of the note.
+The current save format is private, not an export format. Completed edits publish
+small revision manifests that reuse unchanged immutable page records. Source ink
+samples remain editable; vendor rendering meshes are derived data. Append logs
+and broader process-kill/failure-injection coverage remain later reliability work.
+New writes use schema 5 with compact page records, retaining readers for schemas 1–4; older builds cannot
+read schema 5. PDF assets are private immutable dependencies of the note.
 
 ## What the app is for
 

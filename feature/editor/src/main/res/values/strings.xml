@@ -96,4 +96,6 @@
     <string name="editor_export_pdf_print_detail">Bakes annotations into pages for compatible display</string>
     <string name="editor_export_pdf_annotations">PDF with annotations</string>
     <string name="editor_export_pdf_annotations_detail">Keeps annotation layers; some viewers may hide them</string>
+    <string name="editor_ink_loading">Preparing handwriting…</string>
+    <string name="editor_ink_loading_failed">Handwriting could not be prepared. Reopen the note to retry; saved content has not been changed.</string>
 </resources>

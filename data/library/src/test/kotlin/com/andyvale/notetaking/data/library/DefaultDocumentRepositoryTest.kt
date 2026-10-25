@@ -144,6 +144,29 @@ class DefaultDocumentRepositoryTest {
     }
 
     @Test
+    fun failedSaveAllowsReducingUndoAndErasingWithoutLosingThePreviousRevision() = runTest {
+        val initial=blankDocument();val store=FakeDocumentStore(initial,failWrites=true)
+        val scope=testApplicationScope();val repository=repository(store,scope)
+        advanceUntilIdle()
+        val session=(repository.openDocument(initial.id) as OpenDocumentOutcome.Opened).session
+        session.submit(addStrokeCommand());advanceUntilIdle()
+        assertEquals(SaveStatus.FAILED,session.state.value.saveStatus)
+        assertTrue(session.undo() is CommandSubmission.Accepted)
+        advanceUntilIdle()
+        assertEquals(0L,session.state.value.durableRevision)
+        assertTrue(session.state.value.document.pages.single().layers.single().elements.isEmpty())
+        store.failWrites=false;session.retrySave();advanceUntilIdle()
+        assertEquals(SaveStatus.SAVED,session.state.value.saveStatus)
+        assertTrue(session.submit(addStrokeCommand("second")) is CommandSubmission.Accepted)
+        advanceUntilIdle();store.failWrites=true
+        session.submit(addStrokeCommand("third"));advanceUntilIdle()
+        assertTrue(session.submit(DocumentCommand.EraseStrokes("recover","page","layer",setOf("third"))) is CommandSubmission.Accepted)
+        advanceUntilIdle();store.failWrites=false;session.retrySave();advanceUntilIdle()
+        assertEquals(SaveStatus.SAVED,session.state.value.saveStatus)
+        scope.cancel()
+    }
+
+    @Test
     fun undo_restoresLastEditAsNewDurableRevision() = runTest {
         val initial = blankDocument()
         val store = FakeDocumentStore(initial)

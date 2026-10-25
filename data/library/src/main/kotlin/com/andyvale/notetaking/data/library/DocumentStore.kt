@@ -1,10 +1,13 @@
 package com.andyvale.notetaking.data.library
 
 import com.andyvale.notetaking.core.document.NoteDocument
+import com.andyvale.notetaking.core.document.DocumentSummary
+import com.andyvale.notetaking.core.document.toSummary
 
 internal data class StoreScan(
     val documents: List<NoteDocument>,
     val warnings: List<String>,
+    val summaries: List<DocumentSummary> = documents.map { it.toSummary() },
 )
 
 internal interface DocumentStore {
