@@ -89,7 +89,10 @@ accessibility service or system key settings are required or changed.
 The reference tablet advertises BTN_STYLUS and BTN_STYLUS2. This proves two input
 channels are advertised, not which physical button corresponds to either, nor
 that firmware delivers every press to an app. The identification dialog verifies
-actual delivery. Firmware-reserved/system-consumed buttons cannot be recovered by
+actual delivery. On the TCL reference tablet, the user confirmed both buttons and
+the saved record mapped lower to `button:32` and upper to `button:64`. Android
+reports the digitizer name `tswt`; this is a system device label, not a verified
+physical pen model or documented acronym. Firmware-reserved/system-consumed buttons cannot be recovered by
 these app APIs. Distinct HID identities are not guessed to belong to one pen.
 If a device reports only an eraser-tool signal, it cannot distinguish a barrel
 button from an eraser tip sharing that same signal; bind it only through explicit

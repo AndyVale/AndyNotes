@@ -1306,6 +1306,11 @@ preference files byte-for-byte against the validated local backup. The real app
 window showed Settings first and the centered blank identification dialog; its
 160 dp pad and disabled confirmation were visually reviewed. The final local
 checks also cover quarantining buttons across cancellation/manual selection and
-compile a standalone generic-motion button-dispatch regression. Physical lower/
-upper identification and a final installed-build button check remain pending
-user feedback; no physical-button success is claimed.
+compile a standalone generic-motion button-dispatch regression. The user subsequently confirmed both physical buttons were identified and saved.
+The private settings record verified lower `button:32` → current eraser and upper
+`button:64` → Freehand Inclusive lasso, each Hold/Pen only, for the Android `tswt`
+descriptor. The four final isolated input tests passed again (6.529 seconds),
+including standalone generic-motion dispatch. The final APK was installed in place
+and launched successfully; all 20 backed-up files, including the confirmed button
+record, remained byte-identical. Identification confirms real button delivery,
+not physical acceptance of every drawing/selection/rotation interaction.
