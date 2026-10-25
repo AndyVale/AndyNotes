@@ -394,3 +394,12 @@ integration proof saves/reopens the fixture, checks complete source equality and
 mapped samples, and verifies filled intersections. The correction changes neither
 schema 5 nor source assets/records; existing notes need no destructive repair.
 See [rendering details](ink.md).
+
+## Adaptive derived resources — 25 October 2026
+
+[Page preloading](page-preloading.md) changes volatile editor resources only.
+Cached meshes/outlines, PDF bitmaps/text and display lists are never document
+truth. Eviction, pressure and cancellation do not remove pages, source samples,
+managed assets or durable revisions. Cache matches use immutable source identity
+and background/geometry; edits and Undo invalidate stale resources. There is no
+schema migration, dependency change or persistent render-cache format.

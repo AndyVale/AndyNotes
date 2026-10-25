@@ -26,6 +26,7 @@ class PageSwitchPerformanceTest {
         val dense=page("dense",1500);val small=page("small",50)
         ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
             instrumentation.waitForIdleSync()
+            scenario.onActivity { it.inkView.setPageCacheWindow(setOf(dense.id,small.id)) }
             listOf(dense,small,dense,small,dense).forEachIndexed { index,page ->
                 val start=System.nanoTime()
                 var reuse:PreparedInkPage?=null;var needs=false

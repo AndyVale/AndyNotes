@@ -466,3 +466,24 @@ input samples and real enclosed counters, and retain the optimized renderer afte
 strict pixel and durable-round-trip checks. No note migration or repair command
 is appropriate. Lasso polygon inclusion remains a separate even-odd operation.
 See [Ink rendering](ink.md) and [PDF evidence](pdf-backend.md).
+
+## Adaptive centered page cache — 25 October 2026
+
+The agreed window is selected by resources, not a fixed page count/radius; it can
+be one page or more than 100. The active page is pinned. Nearest pages prepare
+first; direction breaks distance ties. Ink, PDF visuals and text share one editor
+owner and budget, replacing independent two-entry caches.
+
+Implemented defaults: 300 ms input idle; one speculative geometry lane; memory
+class quarter clamped 24–96 MiB (low-RAM eighth clamped 8–24 MiB), also capped by
+system headroom; admission reserve 10%, up to 4 MiB; per-episode work allowance
+4 s charging / 2 s battery / 0.5 s low battery. Saver, thermal and pressure signals
+suppress work without polling. These are tunable engineering defaults. Public
+geometry complexity provides conservative byte estimates because raw Ink buffers
+are library-restricted; estimates are not total-process caps.
+
+Final prepared-navigation p95 met the 100 ms target in isolated TCL debug/release
+fixtures (62.4/47.7 ms). See [evidence and remaining limits](page-preloading.md).
+No claim of immediate cold opening, battery-life improvement, simultaneous
+page display or physical palm acceptance follows from those tests. Visibility-
+aware Undo/Redo, rolling taps and toolbar favorites remain subsequent milestones.

@@ -12,6 +12,7 @@ internal class FingerContactFilter(
     private val onCancel: (MotionEvent, rollbackViewport: Boolean) -> Unit,
     private val profileForDevice: (Int) -> PalmSizeProfile? = { null },
 ) {
+    val hasEligibleContacts:Boolean get() = accepted != 0
     private var accepted = 0
     private var ignored = 0
     private var streamDownTime = 0L

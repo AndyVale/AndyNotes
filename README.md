@@ -13,8 +13,9 @@ requirements. Design baseline: 20 October 2026; latest eraser verification:
 23 October 2026.
 
 See [large-note storage and opening](docs/large-note-storage.md) for the removal of
-the whole-note ink limit, migration behavior, bounded recent-page rendering cache,
-and measured device results.
+the whole-note ink limit, migration behavior, page rendering,
+and measured device results. See [adaptive page preloading](docs/page-preloading.md)
+for the resource-sized window and prepared-navigation measurements.
 
 ## Implemented now
 
@@ -119,6 +120,13 @@ and measured device results.
   stays on-device in private isolated workers with bounded results; there is no
   network service. PDFium chromium/8111, QPDF 12.4.2 and their notices are pinned.
   See [PDF implementation, evidence and limits](docs/pdf-backend.md).
+- Adaptive page preloading prepares a centered window after the requested page,
+  without a fixed page-count cap. One editor budget covers Ink geometry, PDF
+  backgrounds and text; memory, measured preparation cost, battery and thermal
+  signals determine how many fit. Writing pauses speculative work. Final TCL
+  fixtures retained 125 lightweight pages or four dense pages; prepared navigation
+  measured 62 ms p95 in debug and 48 ms in release. First-time preparation is still
+  visible. See [behavior, evidence and limits](docs/page-preloading.md).
 - A pinned, checksummed Gradle Wrapper and centralized dependency versions.
 
 The current save format is private, not an export format. Completed edits publish
@@ -239,6 +247,7 @@ not need a recognition engine, mathematical conversion UI, or encryption feature
 | [Storage and formats](docs/storage-and-formats.md) | Ownership, autosave, recovery, `.xopp`, complete-project import/export, and PDF fidelity. |
 | [Library navigation](docs/library-navigation.md) | Icon layout, title renaming, parent entries, and drag-and-drop moves. |
 | [Ink integration](docs/ink.md) | Input handling, Ink API boundaries, coordinate systems, tool semantics, and device validation. |
+| [Adaptive page preloading](docs/page-preloading.md) | Resource-selected cache window, memory/work policy, measurements and limits. |
 | [Editor toolbar](docs/editor-toolbar.md) | Compact controls, tool menus, color favorites/history, and paper formats with page-specific apply targets. |
 | [Security and encrypted folders](docs/security.md) | Import boundaries, permissions, future vaults, locking, and decrypted export. |
 | [Recognition and search](docs/recognition-and-search.md) | Future text/formula recognition, indexing, source preservation, and privacy. |

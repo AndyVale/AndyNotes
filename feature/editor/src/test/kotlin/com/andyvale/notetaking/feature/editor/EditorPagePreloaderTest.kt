@@ -1,0 +1,144 @@
+package com.andyvale.notetaking.feature.editor
+
+import com.andyvale.notetaking.core.document.*
+import com.andyvale.notetaking.engine.ink.PreparedInkPage
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class EditorPagePreloaderTest {
+    private fun page(i:Int)=DocumentFactory.blankA4("test","page-$i","layer-$i",0).pages.single()
+    private fun entry(page:NotePage)=PreparedEditorPage(page,PreparedInkPage.empty())
+    private class Harness(val scope:TestScope,count:Int=10,var delayMillis:Long=20) {
+        val pages=List(count) { i -> DocumentFactory.blankA4("test","page-$i","layer-$i",0).pages.single() }
+        val calls=mutableListOf<NotePage>()
+        var allowed=emptySet<String>()
+        val cache=EditorPagePreloader(scope,
+            prepare={ page,_ -> calls+=page;delay(delayMillis);PreparedEditorPage(page,PreparedInkPage.empty()) },
+            prepareText={ null }, nowMillis={ scope.testScheduler.currentTime },windowChanged={ allowed=it })
+        init { cache.setResources(PreloadResources(2L*1024*1024));cache.updateDocument(pages,pages.first().id);cache.currentReady(PreparedEditorPage(pages.first(),PreparedInkPage.empty())) }
+    }
+    @Test fun idleStartsProgressiveLoadingAndCanReachMoreThanOneHundredPages() = runTest {
+        val h=Harness(this,125,1)
+        advanceTimeBy(299);runCurrent();assertTrue(h.calls.isEmpty())
+        advanceUntilIdle()
+        assertEquals(125,h.cache.snapshot.cachedPages)
+        assertEquals(h.pages.drop(1),h.calls)
+        assertTrue(h.cache.snapshot.retainedBytes<=h.cache.snapshot.budgetBytes)
+        h.cache.close()
+    }
+    @Test fun writingPausesSpeculationAndCompletedWorkSurvives() = runTest {
+        val h=Harness(this,10,100)
+        advanceTimeBy(400);runCurrent() // First neighbour finished; second is now in flight.
+        val ready=h.cache.snapshot.cachedPages
+        h.cache.setBusy(true);runCurrent()
+        val calls=h.calls.size
+        advanceTimeBy(1000);runCurrent()
+        assertEquals(calls,h.calls.size)
+        assertEquals(ready,h.cache.snapshot.cachedPages)
+        h.cache.setBusy(false);advanceUntilIdle()
+        assertEquals(10,h.cache.snapshot.cachedPages)
+        h.cache.close()
+    }
+    @Test fun foregroundNavigationAdoptsTheMatchingInFlightPreparation() = runTest {
+        val h=Harness(this,4,100)
+        advanceTimeBy(310);runCurrent()
+        val target=h.pages[1]
+        h.cache.updateDocument(h.pages,target.id);h.cache.beginForegroundLoad()
+        val requested=async { h.cache.awaitInFlight(target) }
+        h.cache.setBusy(true)
+        advanceTimeBy(100);runCurrent()
+        val result=checkNotNull(requested.await())
+        h.cache.currentReady(result)
+        assertEquals(1,h.calls.count { it.id==target.id })
+        assertSame(target,result.source)
+        h.cache.close()
+    }
+    @Test fun workAllowanceIsNotResetByEveryWritingPause() = runTest {
+        val h=Harness(this,20,20)
+        h.cache.setResources(PreloadResources(2L*1024*1024,25.0))
+        advanceUntilIdle()
+        assertEquals(2,h.calls.size)
+        h.cache.setBusy(true);h.cache.setBusy(false);advanceUntilIdle()
+        assertEquals(2,h.calls.size)
+        assertTrue(h.cache.snapshot.speculativeMillis>=40.0)
+        h.cache.close()
+    }
+    @Test fun recenteringEvictsFarPagesAndPinsTheRequestedPageUnderPressure() = runTest {
+        val h=Harness(this,10,1)
+        h.cache.setResources(PreloadResources(5L*8192))
+        advanceUntilIdle();assertEquals(5,h.cache.snapshot.cachedPages)
+        val next=h.pages[2]
+        h.cache.updateDocument(h.pages,next.id);h.cache.currentReady(checkNotNull(h.cache.ready(next)))
+        advanceUntilIdle()
+        assertTrue(h.allowed.containsAll(h.pages.take(5).map { it.id }))
+        h.cache.setResources(PreloadResources(1))
+        assertEquals(setOf(next.id),h.allowed)
+        assertEquals(1,h.cache.snapshot.cachedPages)
+        assertNotNull(h.cache.ready(next))
+        h.cache.close()
+    }
+    @Test fun memoryAndBackgroundTransitionsReleaseInactiveResources() = runTest {
+        val h=Harness(this,30,1);advanceUntilIdle()
+        assertEquals(30,h.cache.snapshot.cachedPages)
+        h.cache.setForeground(false);runCurrent()
+        assertEquals(1,h.cache.snapshot.cachedPages)
+        val calls=h.calls.size;advanceTimeBy(10000);runCurrent();assertEquals(calls,h.calls.size)
+        h.cache.setForeground(true);advanceUntilIdle();assertEquals(30,h.cache.snapshot.cachedPages)
+        h.cache.close();assertEquals(0,h.cache.snapshot.cachedPages);assertTrue(h.allowed.isEmpty())
+    }
+    @Test fun powerSavingStopsWorkWithoutDiscardingUsefulReadyPages() = runTest {
+        val h=Harness(this,30,1);advanceUntilIdle()
+        val calls=h.calls.size
+        h.cache.setResources(PreloadResources(2L*1024*1024,speculationAllowed=false))
+        advanceTimeBy(10000);runCurrent()
+        assertEquals(30,h.cache.snapshot.cachedPages);assertEquals(calls,h.calls.size)
+        h.cache.close()
+    }
+    @Test fun failedPdfTextDoesNotDiscardThePreparedBackgroundOrRetryForever() = runTest {
+        val asset=PdfAssetReference("test","asset","0".repeat(64))
+        val geometry=PdfPageGeometry(PdfBox(0.0,0.0,100.0,100.0),PdfBox(0.0,0.0,100.0,100.0),0,1.0,100.0,100.0,PdfTransform(1.0,0.0,0.0,-1.0,0.0,100.0))
+        val pages=listOf(page(0),page(1).copy(background=PageBackground.Pdf(asset,0,geometry)))
+        var texts=0
+        val cache=EditorPagePreloader(this,prepare={ p,_ -> delay(1);entry(p) },prepareText={ texts++;throw java.io.IOException("synthetic failure") },nowMillis={ testScheduler.currentTime },windowChanged={})
+        cache.setResources(PreloadResources(64L*1024*1024));cache.updateDocument(pages,pages[0].id);cache.currentReady(entry(pages[0]))
+        advanceUntilIdle()
+        assertEquals(1,texts);assertNotNull(cache.ready(pages[1]));assertEquals(2,cache.snapshot.cachedPages)
+        cache.close()
+    }
+    @Test fun lateUncancellableResultCannotReplaceEditedPage() = runTest {
+        val pages=listOf(page(0),page(1));var calls=0
+        val cache=EditorPagePreloader(this,prepare={ p,_ ->
+            calls++;withContext(NonCancellable) { delay(100) };entry(p)
+        },prepareText={ null },nowMillis={ testScheduler.currentTime },windowChanged={})
+        cache.setResources(PreloadResources(100000));cache.updateDocument(pages,pages[0].id);cache.currentReady(entry(pages[0]))
+        advanceTimeBy(310);runCurrent()
+        cache.setBusy(true)
+        assertNull("A canceled native job must not be adopted by a foreground request",cache.awaitInFlight(pages[1]))
+        val replacement=pages[1].copy(layers=listOf(pages[1].layers.single().copy()))
+        cache.updateDocument(listOf(pages[0],replacement),pages[0].id)
+        advanceTimeBy(100);runCurrent()
+        assertNull(cache.ready(pages[1]));assertNull(cache.ready(replacement))
+        cache.setBusy(false);advanceUntilIdle()
+        assertNotNull(cache.ready(replacement));assertNull(cache.ready(pages[1]));assertEquals(2,calls)
+        cache.close()
+    }
+    @Test fun editedInactiveSourcesInvalidateRendererResourcesAndCloseRejectsLateUpdates() = runTest {
+        val pages=listOf(page(0),page(1))
+        val invalidated=mutableSetOf<String>()
+        val cache=EditorPagePreloader(this,prepare={ p,_ -> entry(p) },prepareText={ null },
+            nowMillis={ testScheduler.currentTime },windowChanged={},sourceChanged={ invalidated+=it })
+        cache.setResources(PreloadResources(100000));cache.updateDocument(pages,pages[0].id)
+        cache.currentReady(entry(pages[0]));advanceUntilIdle()
+        cache.setBusy(true)
+        val edited=pages[1].copy(layers=listOf(pages[1].layers.single().copy()))
+        cache.updateDocument(listOf(pages[0],edited),pages[0].id)
+        assertEquals(setOf(edited.id),invalidated)
+        assertNull(cache.ready(edited))
+        cache.close();cache.currentReady(entry(pages[0]));cache.setBusy(false)
+        cache.updateDocument(pages,pages[0].id);advanceUntilIdle()
+        assertEquals(0,cache.snapshot.cachedPages)
+    }
+}

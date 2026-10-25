@@ -45,8 +45,6 @@ class AndroidPdfTransfer @Inject constructor(
     private val transfers=Mutex()
     private val recovery=Mutex()
     private var recovered=false
-    private val images=object:android.util.LruCache<PageBackground.Pdf,Bitmap>(2){}
-    private val texts=object:android.util.LruCache<PageBackground.Pdf,PdfTextPage>(2){}
     private fun temporary(suffix:String)=File.createTempFile("pdf-",suffix,context.cacheDir)
     private fun selectedUri(token:String)=Uri.parse(token).also { require(it.scheme=="content") }
     private suspend fun recoverTemporaryFiles() = recovery.withLock {
@@ -193,8 +191,6 @@ class AndroidPdfTransfer @Inject constructor(
     private fun removePartial(uri:Uri):Boolean = try { android.provider.DocumentsContract.deleteDocument(context.contentResolver,uri) } catch(_:Exception) { false }
     override suspend fun render(background:PageBackground.Pdf):Bitmap = readMutex.withLock {
         recoverTemporaryFiles()
-        assets.openPdf(background.asset).use { }
-        images.get(background)?.let { return@withLock it }
         withContext(Dispatchers.IO) {
             val png=temporary(".png")
             try {
@@ -204,20 +200,19 @@ class AndroidPdfTransfer @Inject constructor(
                         operation(PdfOperation.RENDER,it,png,page=background.pageIndex,width=(g.widthPoints*scale).toInt().coerceAtLeast(1),height=(g.heightPoints*scale).toInt().coerceAtLeast(1))
                     }
                 }
-                checkNotNull(BitmapFactory.decodeFile(png.path)).also { images.put(background,it) }
+                checkNotNull(BitmapFactory.decodeFile(png.path))
             } finally { png.delete() }
         }
     }
     override suspend fun text(background:PageBackground.Pdf):PdfTextPage = readMutex.withLock {
         recoverTemporaryFiles()
-        texts.get(background)?.let { return@withLock it }
         withContext(Dispatchers.IO) {
             val output=temporary(".text")
             try {
                 assets.openPdf(background.asset).use { source -> ParcelFileDescriptor.dup(source.fd).use { operation(PdfOperation.TEXT,it,output,page=background.pageIndex) } }
                 val values=numbers(output)
                 check(values.size%5==0)
-                PdfTextPage(values.asList().chunked(5).map { PdfGlyph(it[0].toInt(),it[1].toFloat(),it[2].toFloat(),it[3].toFloat(),it[4].toFloat()) }).also { texts.put(background,it) }
+                PdfTextPage(values.asList().chunked(5).map { PdfGlyph(it[0].toInt(),it[1].toFloat(),it[2].toFloat(),it[3].toFloat(),it[4].toFloat()) })
             } finally { output.delete() }
         }
     }

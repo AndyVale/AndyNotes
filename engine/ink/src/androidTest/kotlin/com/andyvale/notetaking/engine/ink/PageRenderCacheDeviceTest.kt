@@ -19,6 +19,7 @@ class PageRenderCacheDeviceTest {
         ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val view=activity.inkView
+                view.setPageCacheWindow(setOf(a.id,b.id))
                 view.publishPreparedPage(a,ready,emptySet())
                 view.setPage(b)
                 assertFalse(view.needsPagePreparation(a))
@@ -36,11 +37,13 @@ class PageRenderCacheDeviceTest {
             }
         }
     }
-    @Test fun inactiveCacheKeepsOnlyTwoPagesAndEvictsTheOldest() {
+    @Test fun editorWindowOwnsRetentionAndEvictsExcludedPages() {
         val pages=(0..3).map { page("page-$it") }
         ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
+                activity.inkView.setPageCacheWindow(pages.map { it.id }.toSet())
                 pages.forEach(activity.inkView::setPage)
+                activity.inkView.setPageCacheWindow(pages.drop(1).map { it.id }.toSet())
                 assertTrue(activity.inkView.preparationSnapshot(pages[0]).strokes.isEmpty())
                 assertEquals(1,activity.inkView.preparationSnapshot(pages[1]).strokes.size)
                 assertEquals(1,activity.inkView.preparationSnapshot(pages[2]).strokes.size)

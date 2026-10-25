@@ -515,3 +515,19 @@ crossings. The real-window hardware comparison now uses a dense figure-eight;
 the earlier silhouette-only fixture was insufficient to catch small internal
 gaps. Exact SDK interior-pixel checks supplement that hardware/antialias check.
 PDF vector contour output uses the same corrected non-zero winding contract.
+
+## Adaptive page preparation — 25 October 2026
+
+The editor owns the resource-selected page window; Ink receives allowed page IDs
+and invalidations for stale inactive sources. Retained display lists share
+prepared geometry and release compositing textures while inactive. Preparation
+uses two bounded worker lanes for the requested page and one for speculative
+work, with cancellation between strokes. Public sample/outline counts estimate
+resource weight; no restricted raw-buffer API is used.
+
+A narrow input-activity callback reports transitions, not sample coordinates or
+whole-screen state. Active pen, filtered fingers and provisional/committing edits
+pause speculation; an excluded palm alone does not keep it busy. The separate
+render-memory callback reports active compositing layers after drawing. Existing
+pen capture, palm classification and nonzero Ink contour filling remain intact.
+See [adaptive preloading](page-preloading.md) for evidence and limits.

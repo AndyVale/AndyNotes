@@ -93,6 +93,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
                 val next = deferredInput.removeFirst()
                 try { dispatchTouchEvent(next) } finally { next.recycle() }
             }
+            reportInputActivity()
         }
     }
     private var activeRegularEraser = false
@@ -303,6 +304,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         )
         addView(selection.overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(pdfText.overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        committedView.onLayerMemoryChanged={ onRenderMemoryChanged(it) }
         inProgressView.addFinishedStrokesListener(this)
         inProgressView.eagerInit()
     }
@@ -310,6 +312,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     /** Snapshot on the UI thread; immutable SDK geometry can be reused by background preparation. */
     fun preparationSnapshot(page:NotePage):PreparedInkPage=committedView.preparationSnapshot(page)
     fun needsPagePreparation(page:NotePage):Boolean=committedView.needsPreparation(page)
+    fun setPageCacheWindow(pageIds:Set<String>)=committedView.setCacheWindow(pageIds)
+    fun invalidatePageCache(pageIds:Set<String>)=committedView.invalidateRetained(pageIds)
     fun publishPreparedPage(page:NotePage,prepared:PreparedInkPage,ids:Set<String>) {
         committedView.preparedPage=prepared
         try { updatePageSelection(page,ids) }
@@ -390,7 +394,20 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         clearHoverPreview()
     }
 
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    /** Activity transitions only, never individual coordinates/samples or Compose state. */
+    var onInputActivityChanged:(Boolean)->Unit = {}
+    var onRenderMemoryChanged:(Long)->Unit = {}
+    private var inputReportedActive=false
+    private fun reportInputActivity() {
+        val active=activeMode!=null || selection.penActive || pdfText.penActive || pasteHold.isActive ||
+            fingerFilter.hasEligibleContacts || deferredInput.isNotEmpty() || selection.isCommitting ||
+            eraserGesture?.finished==true || awaitingEraserPage!=null
+        if(active!=inputReportedActive) { inputReportedActive=active;onInputActivityChanged(active) }
+    }
+    override fun dispatchTouchEvent(event: MotionEvent):Boolean = try { dispatchCanvasTouchEvent(event) }
+        finally { reportInputActivity() }
+
+    private fun dispatchCanvasTouchEvent(event: MotionEvent): Boolean {
         if (eraserGesture?.finished == true || awaitingEraserPage != null || selection.isCommitting) {
             deferredInput.addLast(MotionEvent.obtain(event))
             return true
@@ -673,6 +690,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         activeDeviceId = null
         activeStrokeId = null
         activeMode = null
+        reportInputActivity()
     }
 
     private fun updateEraser(event: MotionEvent, pointerIndex: Int) {
@@ -1058,6 +1076,8 @@ private class CommittedInkView(context: Context) : View(context) {
     private var hiddenStrokeIds: Set<String> = emptySet()
     private val preparedFragments = java.util.IdentityHashMap<List<com.andyvale.notetaking.core.document.StrokeSample>, Pair<Stroke, Int>>()
     var onPreviewDrawn: (() -> Unit)? = null
+    var onLayerMemoryChanged:((Long)->Unit)?=null
+    private var reportedLayerBytes=0L
     private var previewNeedsDraw = false
     private var page: NotePage? = null
 
@@ -1067,16 +1087,25 @@ private class CommittedInkView(context: Context) : View(context) {
         // layer forces a costly offscreen-layer flush whenever any chunk changes.
     }
 
-    // Only inactive pages count toward this cache; active-page memory remains unchanged.
-    // Sample/stroke caps bound retained native geometry without depending on note length.
+    // Resource ownership/eviction belongs to the editor coordinator. These display lists
+    // share its prepared geometry; no independent page-count cache competes with that budget.
     private data class RetainedPage(
         val cache: Map<String, CachedStroke>,
         val chunks: List<RenderChunk>,
         val nextGroup: Int,
         val transform: Matrix,
-        val samples: Long,
     )
     private val retainedPages = LinkedHashMap<String, RetainedPage>()
+    private var cacheWindow=emptySet<String>()
+    fun invalidateRetained(pageIds:Set<String>) {
+        pageIds.forEach { id -> retainedPages.remove(id)?.chunks?.forEach { it.node.discardDisplayList() } }
+    }
+    fun setCacheWindow(pageIds:Set<String>) {
+        if(cacheWindow==pageIds)return
+        cacheWindow=pageIds
+        val removed=retainedPages.keys.filter { it !in pageIds }
+        removed.forEach { id -> retainedPages.remove(id)?.chunks?.forEach { it.node.discardDisplayList() } }
+    }
     private fun retainedStrokes(page: NotePage): Map<String, CachedStroke> =
         if (this.page?.id == page.id) cache else retainedPages[page.id]?.cache.orEmpty()
 
@@ -1084,18 +1113,14 @@ private class CommittedInkView(context: Context) : View(context) {
         val current = page ?: return
         val transientIds = selectionIds + hiddenStrokeIds + partialPreview.keys
         chunks.forEach { chunk -> if (chunk.strokes.any { it.domain.id in transientIds }) chunk.dirty = true }
-        val sampleCount = cache.values.sumOf { it.domain.samples.size.toLong() }
-        if (sampleCount > 120_000 || cache.size > 4_000) {
+        // Inactive pages retain display lists, never full compositing textures.
+        chunks.forEach { it.node.setUseCompositingLayer(false,null);it.layer=false }
+        if(current.id !in cacheWindow) {
             chunks.forEach { it.node.discardDisplayList() }
             return
         }
         retainedPages.remove(current.id)?.chunks?.forEach { it.node.discardDisplayList() }
-        retainedPages[current.id] = RetainedPage(cache.toMap(), chunks, nextGroup, Matrix(documentToView), sampleCount)
-        while (retainedPages.size > 2 || retainedPages.values.sumOf { it.samples } > 120_000 ||
-            retainedPages.values.sumOf { it.cache.size } > 4_000) {
-            val oldest = retainedPages.keys.first()
-            retainedPages.remove(oldest)?.chunks?.forEach { it.node.discardDisplayList() }
-        }
+        retainedPages[current.id] = RetainedPage(cache.toMap(), chunks, nextGroup, Matrix(documentToView))
     }
 
     var preparedPage:PreparedInkPage?=null
@@ -1115,7 +1140,8 @@ private class CommittedInkView(context: Context) : View(context) {
         return PreparedInkPage(page.layers.flatMap { it.elements }
         .filterIsInstance<DocumentElement.InkStroke>().mapNotNull { domain ->
             available[domain.id]?.takeIf { it.domain===domain }?.let { domain.id to (domain to it.sdk) }
-        }.toMap(), available.mapNotNull { (id,stroke) -> stroke.outline?.let { id to it } }.toMap())
+        }.toMap(), available.mapNotNull { (id,stroke) -> stroke.outline?.let { id to it } }.toMap(),
+            available.mapValues { it.value.estimatedBytes })
     }
 
     fun setPage(page: NotePage) {
@@ -1143,7 +1169,8 @@ private class CommittedInkView(context: Context) : View(context) {
             val rendered = cached ?: run {
                 val prepared = preparedFragments[domain.samples]
                 val group = prepared?.second ?: if (previousGroup != null && groupCount < 32) previousGroup else nextGroup++
-                CachedStroke(domain, prepared?.first ?: preparedPage?.strokes?.get(domain.id)?.takeIf { it.first===domain }?.second ?: domain.toSdkStroke(), requireNotNull(group), preparedPage?.outlines?.get(domain.id))
+                CachedStroke(domain, prepared?.first ?: preparedPage?.strokes?.get(domain.id)?.takeIf { it.first===domain }?.second ?: domain.toSdkStroke(), requireNotNull(group), preparedPage?.outlines?.get(domain.id),
+                    preparedPage?.strokeBytes?.get(domain.id) ?: (2048L+domain.samples.size*256L))
                     .also { cache[domain.id] = it }
             }
             if (rendered.group == previousGroup) groupCount++ else { previousGroup = rendered.group; groupCount = 1 }
@@ -1275,6 +1302,11 @@ private class CommittedInkView(context: Context) : View(context) {
                 } else drawStrokes(this, renderedStrokes)
             }
         } finally { android.os.Trace.endSection() }
+        val layerBytes=chunks.sumOf { if(it.layer)(it.node.right-it.node.left).toLong()*(it.node.bottom-it.node.top)*4 else 0L }
+        if(layerBytes!=reportedLayerBytes) {
+            reportedLayerBytes=layerBytes
+            post { onLayerMemoryChanged?.invoke(reportedLayerBytes) }
+        }
         if (previewNeedsDraw) { previewNeedsDraw = false; onPreviewDrawn?.invoke() }
     }
 
@@ -1324,6 +1356,7 @@ private class CommittedInkView(context: Context) : View(context) {
         val sdk: Stroke,
         val group: Int,
         val outline: android.graphics.Path? = null,
+        val estimatedBytes:Long,
     )
     override fun onDetachedFromWindow() {
         chunks.forEach { it.node.discardDisplayList(); it.dirty = true }

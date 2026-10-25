@@ -1,65 +1,154 @@
 package com.andyvale.notetaking.feature.editor
 
 import android.content.Context
+import android.os.SystemClock
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import com.andyvale.notetaking.core.document.NotePage
-import com.andyvale.notetaking.core.document.NoteLayer
 import com.andyvale.notetaking.core.document.PageBackground
 import com.andyvale.notetaking.engine.ink.InkEditorView
 import com.andyvale.notetaking.engine.ink.prepareInkPage
 import com.andyvale.notetaking.engine.pdf.PdfPageProvider
 import kotlinx.coroutines.*
 
-/** Owns derived geometry/pixels/text; all heavy preparation precedes UI publication. */
-internal class PdfEditorSurface(context:Context,private val provider:PdfPageProvider?):FrameLayout(context) {
-    val ink=InkEditorView(context)
-    private val status=TextView(context).apply { gravity=android.view.Gravity.CENTER;setBackgroundColor(0xffeeeeee.toInt()) }
-    private var scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
-    private var loading:Job?=null
-    private var key:Pair<String,PageBackground>?=null
-    private var requestedLayers:List<NoteLayer>?=null
-    private var latestPage:NotePage?=null
-    private var latestSelection=emptySet<String>()
-    var feedback:(String)->Unit={}
-    init { clipChildren=true;addView(ink,LayoutParams(-1,-1));addView(status,LayoutParams(-1,-1));status.visibility=GONE }
-    fun showPage(page:NotePage,selection:Set<String>) {
-        latestPage=page;latestSelection=selection
-        val next=page.id to page.background
-        if(key==next && loading?.isActive==true && requestedLayers===page.layers)return
-        if(key==next && !ink.needsPagePreparation(page) && ink.visibility==VISIBLE) {
-            ink.updatePageSelection(page,selection);return
+/** One editor owns the shared resource budget; View/Canvas publication stays on Main. */
+internal class PdfEditorSurface(context: Context, private val provider: PdfPageProvider?) : FrameLayout(context) {
+    val ink = InkEditorView(context)
+    private val status = TextView(context).apply { gravity = android.view.Gravity.CENTER; setBackgroundColor(0xffeeeeee.toInt()) }
+    private var scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var cache:EditorPagePreloader = createCache()
+    private var resourceOverride:PreloadResources?=null
+    private val resources:PreloadResourceMonitor = PreloadResourceMonitor(context) { if(resourceOverride==null)cache.setResources(it) }
+    private var loading: Job? = null
+    private var textLoading: Job? = null
+    private var failedText:Pair<String,PageBackground.Pdf>?=null
+    private var documentPages: List<NotePage> = emptyList()
+    private var latestPage: NotePage? = null
+    private var latestSelection = emptySet<String>()
+    private var loadingSource: NotePage? = null
+    private var displayed: PreparedEditorPage? = null
+    var feedback: (String) -> Unit = {}
+    internal val preloadSnapshot get() = cache.snapshot
+    internal fun setInputActiveForTesting(value:Boolean)=cache.setBusy(value)
+    internal fun applyResourceStateForTesting(value:PreloadResources) { resourceOverride=value;cache.setResources(value) }
+    init {
+        clipChildren = true
+        addView(ink, LayoutParams(-1, -1)); addView(status, LayoutParams(-1, -1)); status.visibility = GONE
+        ink.onInputActivityChanged = { cache.setBusy(it) }
+        ink.onRenderMemoryChanged = { cache.setViewportBytes(it) }
+    }
+    private fun createCache():EditorPagePreloader = EditorPagePreloader(scope,
+        prepare = { page, reuse -> prepare(page, reuse, true) },
+        prepareText = { page -> (page.background as? PageBackground.Pdf)?.let { checkNotNull(provider).text(it) } },
+        nowMillis = SystemClock::elapsedRealtime,
+        windowChanged = ink::setPageCacheWindow,
+        textReady = { page, text -> if (latestPage?.id == page.id) ink.setPdfText(page.id, text) },
+        cacheBytesChanged = { resources.significantGrowth(it) },sourceChanged=ink::invalidatePageCache)
+
+    private suspend fun prepare(page: NotePage, reuse: PreparedEditorPage?, speculative: Boolean): PreparedEditorPage = coroutineScope {
+        val geometry = async { prepareInkPage(page, reuse?.ink, speculative) }
+        val pdf = page.background as? PageBackground.Pdf
+        val sameBackground = reuse?.source?.background == page.background
+        val renderStarted=SystemClock.elapsedRealtime()
+        val reusedBitmap=reuse?.bitmap?.takeIf { sameBackground }
+        val bitmap = if (pdf == null) null else reusedBitmap ?: checkNotNull(provider).render(pdf)
+        val renderMillis=if(pdf!=null && reusedBitmap==null)(SystemClock.elapsedRealtime()-renderStarted).toDouble() else 0.0
+        val prepared=geometry.await()
+        PreparedEditorPage(page, prepared, bitmap, reuse?.text?.takeIf { sameBackground },prepared.preparationCpuMillis+renderMillis)
+    }
+    fun showPage(page: NotePage, selection: Set<String>, pages: List<NotePage> = listOf(page)) {
+        val moved = latestPage?.id != page.id
+        latestPage = page; latestSelection = selection; documentPages = pages
+        cache.updateDocument(pages, page.id)
+        if (moved) { textLoading?.cancel();textLoading=null;failedText=null;resources.refresh(recover = true) }
+        if (loading?.isActive == true && loadingSource?.let { compatible(it, page) } == true) return
+        val ready = cache.ready(page)
+        if (ready != null) {
+            loading?.cancel(); loadingSource = null
+            if (displayed !== ready || ink.visibility != VISIBLE) publish(ready)
+            else ink.updatePageSelection(page, selection)
+            cache.currentReady(ready)
+            ensureText(ready)
+            return
         }
-        loading?.cancel();key=next;requestedLayers=page.layers
-        val background=page.background as? PageBackground.Pdf
-        val needsGeometry=ink.needsPagePreparation(page)
-        if(background==null && !needsGeometry) {
-            ink.updatePageSelection(page,selection);ink.visibility=VISIBLE;status.visibility=GONE;return
+        val old = displayed
+        val paper = page.background !is PageBackground.Pdf
+        val backgroundReusable = old?.source?.background == page.background && (paper || old.bitmap != null)
+        if (!ink.needsPagePreparation(page) && (paper || backgroundReusable) && loading?.isActive != true) {
+            ink.updatePageSelection(page, selection)
+            val entry = PreparedEditorPage(page, ink.preparationSnapshot(page), old?.bitmap?.takeIf { backgroundReusable }, old?.text?.takeIf { backgroundReusable })
+            publish(entry); cache.currentReady(entry); ensureText(entry)
+            return
         }
-        val reuse=ink.preparationSnapshot(page)
-        status.text=context.getString(if(needsGeometry) R.string.editor_ink_loading else R.string.editor_pdf_loading)
-        status.visibility=VISIBLE;ink.visibility=INVISIBLE
-        loading=scope.launch {
+        loading?.cancel(); textLoading?.cancel(); cache.beginForegroundLoad(); loadingSource = page
+        val reuse = cache.reusable(page) ?: old?.takeIf { it.source.id == page.id }
+            ?: PreparedEditorPage(page,ink.preparationSnapshot(page))
+        status.text = context.getString(if (paper) R.string.editor_ink_loading else R.string.editor_pdf_loading)
+        status.visibility = VISIBLE; ink.visibility = INVISIBLE
+        loading = scope.launch {
             try {
-                val (prepared,bitmap)=coroutineScope {
-                    val meshes=async { prepareInkPage(page,reuse) }
-                    val bitmap=if(background==null)null else checkNotNull(provider).render(background)
-                    meshes.await() to bitmap
-                }
-                if(key!=next || requestedLayers!==page.layers)return@launch
-                val current=checkNotNull(latestPage)
-                ink.publishPreparedPage(current,prepared,latestSelection)
-                ink.setPdfBackground(current.id,bitmap)
-                ink.visibility=VISIBLE;status.visibility=GONE
-                if(background!=null) try {
-                    val text=checkNotNull(provider).text(background)
-                    if(key==next)ink.setPdfText(page.id,text)
-                } catch(cancellation:CancellationException) { throw cancellation }
-                catch(_:Exception) { if(key==next)feedback(context.getString(R.string.editor_pdf_text_failed)) }
-            } catch(cancellation:CancellationException) { throw cancellation }
-            catch(_:Exception) { if(key==next)status.text=context.getString(if(background==null) R.string.editor_ink_loading_failed else R.string.editor_pdf_background_failed) }
+                val started=SystemClock.elapsedRealtime()
+                val entry = cache.awaitInFlight(page) ?: prepare(page, reuse, false)
+                val current = latestPage ?: return@launch
+                if (!compatible(entry.source, current)) return@launch
+                val latest = entry.copy(source = current)
+                publish(latest); cache.currentReady(latest,maxOf((SystemClock.elapsedRealtime()-started).toDouble(),entry.preparationWorkMillis)); ensureText(latest)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: OutOfMemoryError) {
+                resources.onLowMemory()
+                status.text=context.getString(if(paper)R.string.editor_ink_loading_failed else R.string.editor_pdf_background_failed)
+            }
+            catch (_: Exception) {
+                if (latestPage?.let { compatible(it, page) } == true)
+                    status.text = context.getString(if (paper) R.string.editor_ink_loading_failed else R.string.editor_pdf_background_failed)
+            } finally { if (loadingSource === page) loadingSource = null }
         }
     }
-    override fun onDetachedFromWindow() { loading?.cancel();key=null;requestedLayers=null;scope.cancel();super.onDetachedFromWindow() }
-    override fun onAttachedToWindow() { super.onAttachedToWindow();if(!scope.isActive)scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate) }
+    private fun publish(entry: PreparedEditorPage) {
+        android.os.Trace.beginSection("Editor.publishPrepared")
+        try {
+        ink.publishPreparedPage(entry.source, entry.ink, latestSelection)
+        ink.setPdfBackground(entry.source.id, entry.bitmap)
+        entry.text?.let { ink.setPdfText(entry.source.id, it) }
+        displayed = entry; ink.visibility = VISIBLE; status.visibility = GONE
+        } finally { android.os.Trace.endSection() }
+    }
+    private fun ensureText(entry: PreparedEditorPage) {
+        val pdf = entry.source.background as? PageBackground.Pdf ?: return
+        if (entry.text != null || textLoading?.isActive == true || failedText==(entry.source.id to pdf)) return
+        textLoading = scope.launch {
+            try {
+                val text = checkNotNull(provider).text(pdf)
+                val current = latestPage ?: return@launch
+                if (current.id == entry.source.id && current.background == pdf) {
+                    ink.setPdfText(current.id, text); cache.recordText(current, text)
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { if (latestPage?.id == entry.source.id) {
+                failedText=entry.source.id to pdf
+                feedback(context.getString(R.string.editor_pdf_text_failed))
+            } }
+        }
+    }
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility); cache.setForeground(visibility == View.VISIBLE)
+        if (visibility == View.VISIBLE) {
+            resources.refresh(recover = true)
+            if(ink.visibility!=VISIBLE)latestPage?.let { showPage(it,latestSelection,documentPages) }
+        } else { loading?.cancel();textLoading?.cancel() }
+    }
+    override fun onDetachedFromWindow() {
+        resources.stop(); loading?.cancel(); textLoading?.cancel(); cache.close(); scope.cancel()
+        displayed = null; loadingSource = null; super.onDetachedFromWindow()
+    }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!scope.isActive) { scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate); cache = createCache() }
+        resourceOverride?.let(cache::setResources)
+        resources.start()
+        latestPage?.let { showPage(it, latestSelection, documentPages) }
+    }
+    private fun compatible(a: NotePage, b: NotePage) = a.id == b.id && a.layers === b.layers &&
+        a.background == b.background && a.widthPoints == b.widthPoints && a.heightPoints == b.heightPoints
 }

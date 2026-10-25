@@ -256,3 +256,12 @@ Current-page paper changes are disabled there; mixed notes label the bulk target
 All paper pages and future pages. Add inserts the future preset, otherwise A4,
 without duplicating the PDF. The preview uses that same rule. Paper, PDF pixels,
 ink, text highlights and controls share the existing canvas viewport and clipping.
+
+## Page preparation — 25 October 2026
+
+Navigation displays a prepared page immediately when available. Otherwise the
+existing loading/error surface belongs only to the requested page. Background
+preparation neither changes the current page nor shows a foreground loader. The
+adaptive centered window may hold one or many pages; it has no fixed page-count
+cap. Writing and touch gestures pause speculative work. Tool controls and canvas
+clipping remain unchanged. See [page preloading](page-preloading.md).

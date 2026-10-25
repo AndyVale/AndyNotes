@@ -1,0 +1,192 @@
+package com.andyvale.notetaking.feature.editor
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Debug
+import android.os.SystemClock
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import com.andyvale.notetaking.core.contracts.*
+import com.andyvale.notetaking.core.document.*
+import com.andyvale.notetaking.engine.pdf.PdfPageProvider
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
+import org.junit.Assert.*
+import org.junit.Test
+
+/** Only synthetic pages in a separate test APK; no production repository or assets. */
+class AdaptivePagePreloadDeviceTest {
+    private val instrumentation=InstrumentationRegistry.getInstrumentation()
+    private fun page(i:Int,count:Int=0):NotePage {
+        val blank=DocumentFactory.blankA4("fixture","page-$i","layer-$i",0).pages.single()
+        return blank.copy(layers=listOf(NoteLayer("layer-$i",List(count) { n ->
+            DocumentElement.InkStroke("$i-stroke-$n",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff193c90,1.5f,.1f),
+                List(67) { p -> StrokeSample(15f+n%35*16+p*.12f,20f+n/35*12+p%3*.1f,p.toLong(),.5f) },n.toLong())
+        })))
+    }
+    private fun PdfEditorSurface.surfaceReadyForTest()=ink.visibility==android.view.View.VISIBLE
+    private fun await(scenario:ActivityScenario<PreloadTestActivity>,timeout:Long=12000,predicate:(PdfEditorSurface)->Boolean) {
+        val end=SystemClock.elapsedRealtime()+timeout
+        while(SystemClock.elapsedRealtime()<end) {
+            var ready=false;scenario.onActivity { ready=predicate(it.surface) }
+            if(ready)return
+            SystemClock.sleep(20)
+        }
+        fail("Preload condition timed out")
+    }
+    @Test fun aHundredLightPagesFitAndMemoryPressureDropsInactivePages() {
+        val pages=List(125) { page(it) }
+        PreloadTestActivity.provider=null
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                it.surface.applyResourceStateForTesting(PreloadResources(16L*1024*1024))
+                it.surface.showPage(pages[0],emptySet(),pages)
+            }
+            await(scenario) { it.preloadSnapshot.cachedPages==125 }
+            scenario.onActivity {
+                val snapshot=it.surface.preloadSnapshot
+                assertTrue(snapshot.retainedBytes<=snapshot.budgetBytes)
+                it.surface.applyResourceStateForTesting(PreloadResources(1))
+                assertEquals(1,it.surface.preloadSnapshot.cachedPages)
+            }
+        }
+    }
+    @Test fun prefetchedDensePagesDisplayWithoutRebuildingAndReportRealFrames() {
+        val pages=List(10) { page(it,1500) }
+        PreloadTestActivity.provider=null
+        val output=File(instrumentation.targetContext.filesDir,"adaptive-preload-measurements.jsonl")
+        output.writeText("")
+        val baselinePss=Debug.MemoryInfo().also(Debug::getMemoryInfo).totalPss
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            val baselineFrame=CountDownLatch(1)
+            scenario.onActivity {
+                it.surface.setInputActiveForTesting(true)
+                it.surface.showPage(pages[0],emptySet(),pages)
+            }
+            await(scenario,15000) { it.preloadSnapshot.cachedPages==1 && it.surfaceReadyForTest() }
+            scenario.onActivity { activity ->
+                activity.surface.viewTreeObserver.registerFrameCommitCallback { baselineFrame.countDown() }
+                activity.surface.invalidate()
+            }
+            assertTrue(baselineFrame.await(10,TimeUnit.SECONDS))
+            val firstPagePss=Debug.MemoryInfo().also(Debug::getMemoryInfo).totalPss
+            scenario.onActivity { it.surface.setInputActiveForTesting(false) }
+            await(scenario,15000) { it.preloadSnapshot.cachedPages>=1 && !it.preloadSnapshot.preparing }
+            var before:PagePreloadSnapshot?=null
+            scenario.onActivity { before=it.surface.preloadSnapshot }
+            org.junit.Assume.assumeTrue("Device budget allows only the requested dense page",checkNotNull(before).cachedPages>=2)
+            val latencies=mutableListOf<Double>()
+            instrumentation.waitForIdleSync()
+            repeat(40) { step ->
+                val target=pages[if(step%2==0)1 else 0]
+                val frame=CountDownLatch(1);val start=System.nanoTime()
+                scenario.onActivity {
+                    it.surface.showPage(target,emptySet(),pages)
+                    it.surface.viewTreeObserver.registerFrameCommitCallback { frame.countDown() }
+                    it.surface.invalidate()
+                }
+                assertTrue(frame.await(10,TimeUnit.SECONDS))
+                latencies+=(System.nanoTime()-start)/1_000_000.0
+            }
+            val snapshot=checkNotNull(before)
+            val p95=latencies.sorted()[kotlin.math.ceil(latencies.size*.95).toInt()-1]
+            val cachedPss=Debug.MemoryInfo().also(Debug::getMemoryInfo).totalPss
+            val row="{\"baselinePssKiB\":$baselinePss,\"firstPagePssKiB\":$firstPagePss,\"cachedPssKiB\":$cachedPss,\"pages\":10,\"strokesPerPage\":1500,\"cachedPages\":${snapshot.cachedPages},\"estimatedBytes\":${snapshot.retainedBytes},\"budgetBytes\":${snapshot.budgetBytes},\"speculativeMillis\":${snapshot.speculativeMillis},\"nativeHeapBytes\":${Debug.getNativeHeapAllocatedSize()},\"navigationMillis\":$latencies,\"p95Millis\":$p95}"
+            output.appendText(row+"\n")
+            instrumentation.sendStatus(2,android.os.Bundle().apply { putString("preloadMetrics",row) })
+        }
+    }
+    @Test fun penContinuesWhenSpeculativeGeometryIsInterrupted() {
+        val pages=listOf(page(0),page(1,1500))
+        PreloadTestActivity.provider=null
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                it.surface.applyResourceStateForTesting(PreloadResources(96L*1024*1024))
+                it.surface.showPage(pages[0],emptySet(),pages)
+            }
+            await(scenario) { it.preloadSnapshot.preparationInFlight }
+            val finished=CountDownLatch(1)
+            scenario.onActivity { activity ->
+                val view=activity.surface.ink
+                view.onStrokeCompleted={ capture -> assertEquals(pages[0].id,capture.pageId);finished.countDown();true }
+                val time=SystemClock.uptimeMillis();val x=view.width/2f;val y=view.height/2f
+                for((action,elapsed,dx) in listOf(Triple(android.view.MotionEvent.ACTION_DOWN,0L,-20f),Triple(android.view.MotionEvent.ACTION_MOVE,20L,0f),Triple(android.view.MotionEvent.ACTION_UP,40L,20f))) {
+                    val properties=arrayOf(android.view.MotionEvent.PointerProperties().apply { id=0;toolType=android.view.MotionEvent.TOOL_TYPE_STYLUS })
+                    val coords=arrayOf(android.view.MotionEvent.PointerCoords().apply { this.x=x+dx;this.y=y;pressure=.8f })
+                    val input=android.view.MotionEvent.obtain(time,time+elapsed,action,1,properties,coords,0,0,1f,1f,0,0,android.view.InputDevice.SOURCE_STYLUS,0)
+                    try { assertTrue(view.dispatchTouchEvent(input)) } finally { input.recycle() }
+                }
+            }
+            assertTrue("Preloading must not swallow writing",finished.await(5,TimeUnit.SECONDS))
+        }
+    }
+
+    @Test fun crowdedThreeHundredPageDocumentRecentersWithoutPreparingEveryPage() {
+        // Share immutable synthetic source samples to isolate render-cache cost from
+        // constructing 30 million JVM samples; each page still builds its own geometry.
+        val source=page(0,1500)
+        val pages=List(300) { i -> source.copy(id="dense-$i",layers=listOf(source.layers.single().copy(id="dense-layer-$i"))) }
+        PreloadTestActivity.provider=null
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity { it.surface.applyResourceStateForTesting(PreloadResources(32L*1024*1024,4000.0)) }
+            for(index in listOf(0,150,299,0)) {
+                scenario.onActivity { it.surface.showPage(pages[index],emptySet(),pages) }
+                await(scenario,15000) { it.surfaceReadyForTest() && it.preloadSnapshot.cachedPages>=1 && !it.preloadSnapshot.preparing }
+                scenario.onActivity {
+                    val snapshot=it.surface.preloadSnapshot
+                    assertTrue(snapshot.cachedPages<10)
+                    assertTrue(snapshot.retainedBytes<=snapshot.budgetBytes)
+                }
+            }
+        }
+    }
+
+    private class FakePdf:PdfPageProvider {
+        val renders=mutableMapOf<Int,Int>();val texts=mutableMapOf<Int,Int>()
+        override suspend fun render(background:PageBackground.Pdf):Bitmap {
+            delay(30);renders[background.pageIndex]=(renders[background.pageIndex]?:0)+1
+            return Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        }
+        override suspend fun text(background:PageBackground.Pdf):PdfTextPage {
+            delay(10);texts[background.pageIndex]=(texts[background.pageIndex]?:0)+1
+            return PdfTextPage(emptyList())
+        }
+    }
+    @Test fun detachReattachRestartsTheResourceOwnerAndReleasesInactivePages() {
+        val pages=List(8) { page(it) }
+        PreloadTestActivity.provider=null
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                it.surface.applyResourceStateForTesting(PreloadResources(16L*1024*1024))
+                it.surface.showPage(pages[0],emptySet(),pages)
+            }
+            await(scenario) { it.preloadSnapshot.cachedPages==8 }
+            scenario.onActivity {
+                val parent=it.surface.parent as android.view.ViewGroup
+                parent.removeView(it.surface)
+                assertEquals(0,it.surface.preloadSnapshot.cachedPages)
+                parent.addView(it.surface)
+            }
+            await(scenario) { it.preloadSnapshot.cachedPages==8 && it.surfaceReadyForTest() }
+        }
+    }
+    @Test fun mixedPdfAndPaperReuseOneVisualAndTextCache() {
+        val provider=FakePdf();PreloadTestActivity.provider=provider
+        val geometry=PdfPageGeometry(PdfBox(0.0,0.0,595.0,842.0),PdfBox(0.0,0.0,595.0,842.0),0,1.0,595.0,842.0,PdfTransform(1.0,0.0,0.0,-1.0,0.0,842.0))
+        val asset=PdfAssetReference("fixture","asset","0".repeat(64))
+        val pages=List(6) { i -> page(i).let { if(i%2==1)it.copy(background=PageBackground.Pdf(asset,i,geometry)) else it } }
+        try {
+            ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+                scenario.onActivity { it.surface.showPage(pages[0],emptySet(),pages) }
+                await(scenario) { it.preloadSnapshot.cachedPages==6 && !it.preloadSnapshot.preparing }
+                scenario.onActivity { it.surface.showPage(pages[3],emptySet(),pages) }
+                await(scenario) { provider.texts[3]==1 }
+                scenario.onActivity { it.surface.showPage(pages[0],emptySet(),pages);it.surface.showPage(pages[3],emptySet(),pages) }
+                instrumentation.waitForIdleSync()
+                assertEquals(1,provider.renders[3]);assertEquals(1,provider.texts[3])
+            }
+        } finally { PreloadTestActivity.provider=null }
+    }
+}

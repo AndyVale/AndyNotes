@@ -1135,3 +1135,49 @@ library file, original PDF asset and recovery copy remained byte-for-byte
 unchanged. No strokes/pages were edited for the real-note window check. A physical
 review of the user's particular letter shapes remains the review acceptance step;
 Android Studio sync was not repeated for this source-only correction.
+
+## Adaptive page preloading — 25 October 2026
+
+See [the implementation and measured report](page-preloading.md) and
+[synthetic measurements](../testing/evidence/2026-10-25-adaptive-preloading.json).
+The `feature:editor` Android test APK has a nonexported fixture Activity and its
+own package; it does not use the production repository or assets.
+
+```sh
+./gradlew :feature:editor:testDebugUnitTest
+./gradlew :feature:editor:assembleDebugAndroidTest
+# Build the release fixture separately; the property selects its test variant.
+./gradlew -PeditorTestBuildType=release :feature:editor:assembleReleaseAndroidTest
+adb install -r feature/editor/build/outputs/apk/androidTest/release/editor-release-androidTest.apk
+adb shell am instrument -w -r \
+  -e class com.andyvale.notetaking.feature.editor.AdaptivePagePreloadDeviceTest \
+  com.andyvale.notetaking.feature.editor.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Ten coordinator and five policy tests pass: centered/direction-aware windows,
+125 cheap pages, single oversized active page, admission hysteresis, foreground
+adoption, cancellation/stale source rejection, pressure/background/power-saving
+policy, work accounting across input pauses, PDF text failures, invalidation and
+close. Actual system battery/thermal transitions were not forced on the tablet.
+
+All five initial release device cases passed; the added 300-page crowded case
+passed separately. They cover 125 light pages, a ten-page dense memory/frame
+fixture, stylus input during speculative native work, mixed PDF/paper reuse, and
+surface detach/reattach. The 300-page case jumps 0 → 150 → 299 → 0. To isolate
+render-cache cost, it shares immutable synthetic source samples across pages;
+derived geometry is still prepared per page. It is not evidence for loading a
+300-page real document from storage. No fixed-count ceiling is asserted.
+
+Forty dense prepared-page switches measured 62.4 ms p95 debug and 47.7 ms release;
+automatic memory policy retained four pages under its 64 MiB estimated budget.
+Release Perfetto confirmed no speculative preparation slices on Main. Full local
+tests, lint and debug assembly passed, as did 49 focused isolated Ink device
+regressions (input/erasers, lasso/clipboard, cache and hardware outline appearance,
+including filled intersections). Source models and process/GPU memory are outside
+the derived-cache estimate; report process PSS separately. No battery-lifetime,
+Android Studio sync or physical stylus/palm acceptance is implied.
+
+For read-only review on a real library, get permission for a temporary local
+backup, validate it, install in place without clearing data, and compare all
+private library/asset/recovery file hashes after reopening. Do not draw, erase,
+transform or delete originals merely to validate caching.

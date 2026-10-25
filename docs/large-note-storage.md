@@ -82,7 +82,7 @@ created Android mesh-rendering resources during the first draw. A synthetic
 1,089/1,072 ms on return in a same-window debug fixture. These measurements
 include preparation through the first committed frame, excluding Activity startup.
 
-The follow-up retains prepared strokes and display-list chunks for at most two
+The original follow-up retained prepared strokes and display-list chunks for at most two
 inactive pages, additionally capped at 120,000 source samples and 4,000 strokes
 in total. An individual page exceeding either cap is not retained. The active
 page remains independent of those inactive-page limits. This is a workload bound,
@@ -140,3 +140,12 @@ The updated debug app was installed in place on the TCL tablet after a private
 library backup. Its existing note reached the Saved state, and SHA-256 comparison
 of every library file before installation versus after reopening confirmed no
 content changes. No pages/strokes were removed or added for this window check.
+
+## Adaptive window supersedes the original fixed cache
+
+The fixed two-inactive-page/sample-count limits above describe the earlier
+measurement baseline. The current implementation replaces them with a shared,
+resource-sized centered window and prepares nearby pages before navigation.
+See [adaptive page preparation](page-preloading.md) for the implemented policy,
+final measurements, tests and limits. The storage schema and canonical ink are
+unchanged.
