@@ -23,7 +23,7 @@ for the resource-sized window and prepared-navigation measurements.
   edge-to-edge system-bar handling. “NoteTaking” is a provisional display/project
   name; the application ID is `com.andyvale.notetaking`.
 - Real `core:document`, `core:contracts`, `data:library`, `engine:ink`,
-  `engine:pdf`, `data:transfer`, `feature:library`, `feature:settings`, and `feature:editor` modules, added only for responsibilities
+  `engine:pdf`, `engine:text`, `data:transfer`, `feature:library`, `feature:settings`, and `feature:editor` modules, added only for responsibilities
   implemented in this milestone.
 - A private library that creates and reopens blank portrait A4 notes. Each note
   starts with one blank page and one editable ordered layer.
@@ -109,7 +109,7 @@ for the resource-sized window and prepared-navigation measurements.
 - Pen and eraser size sliders favor small sizes with progressively increasing
   increments. Position 40 matches the former pen position 10 and eraser position
   15; endpoints remain 0.5–10 pt pen width and 2–40 pt eraser radius.
-- Ordered background saving of app-owned, versioned JSON snapshots. A saved label
+- Ordered background saving of compact revision manifests and immutable page records. A saved label
   appears only after the revision is written, synced, published, and read back.
   The newest three revisions are retained for basic recovery.
 - Pure model/geometry tests, repository failure/recovery tests, Robolectric Compose
@@ -122,7 +122,13 @@ for the resource-sized window and prepared-navigation measurements.
   leave PDF pages fixed and bulk changes apply to paper pages and future pages.
 - A **Text** tool after Lasso selects existing PDF words/ranges with pen or eligible
   finger, shows selection handles, and copies via an explicit Copy button. Textless
-  scans remain viewable/annotatable; OCR and typed text are deferred.
+  scans remain viewable/annotatable; OCR is deferred.
+- A separate Text writing tool creates editable multiline boxes with bundled
+  DejaVu fonts, uniform formatting, Done/Cancel and recoverable private drafts.
+  Lasso supports mixed ink/text editing and compatible transforms. Viewing PDFs
+  retain selectable typed text; annotation-mode selection depends on the viewer.
+  See [typed text, evidence and delivery sequence](docs/typed-text.md). Offline
+  formulas and Xournal++ exchange remain subsequent review milestones.
 - The editor overflow menu offers **PDF for viewing/printing** and **PDF with
   annotations**, exporting every page from one durable revision. Viewing/printing
   bakes visible static annotation appearances and handwriting into ordinary vector
@@ -147,8 +153,8 @@ The current save format is private, not an export format. Completed edits publis
 small revision manifests that reuse unchanged immutable page records. Source ink
 samples remain editable; vendor rendering meshes are derived data. Append logs
 and broader process-kill/failure-injection coverage remain later reliability work.
-New writes use schema 5 with compact page records, retaining readers for schemas 1–4; older builds cannot
-read schema 5. PDF assets are private immutable dependencies of the note.
+New writes use schema 6 with compact page records and typed-text elements, retaining
+readers for schemas 1–5; older builds cannot read schema 6. PDF assets are private immutable dependencies of the note.
 
 ## What the app is for
 
@@ -190,8 +196,10 @@ special treatment.
 The initial compatibility reference is **Xournal++ 1.3.8**. This is a fixed test
 baseline, not a promise to support every feature or every future release.
 Handwriting, PDF backgrounds, and images are the priority. Imported layer
-structure must be preserved, but layer-management controls are deferred. LaTeX
-authoring and a general rich-text editor are not first-version requirements.
+structure must be preserved, but layer-management controls are deferred. Typed
+text precedes offline mathematical LaTeX authoring, then Xournal++ import
+and export, with one review boundary per milestone. Mixed formatting within a
+text box and a general rich-text editor remain outside this work.
 Unsupported imported content must never be silently discarded.
 
 ## How files will work
@@ -257,6 +265,8 @@ not need a recognition engine, mathematical conversion UI, or encryption feature
 | Document | Purpose |
 | --- | --- |
 | [AGENTS.md](AGENTS.md) | Architecture, planned Android module structure, coding standards, skill requirements, and commit rules. |
+| [Typed text](docs/typed-text.md) | Authoring, mixed selections, drafts, selectable PDF output and the formula/XOPP delivery sequence. |
+| [Typed-text security](docs/typed-text-security.md) | Font, draft, storage and export boundaries; future formula gates. |
 | [PDF integration](docs/pdf-backend.md) | Offline native adapter, synthetic fixtures, actual fidelity evidence and remaining PDF milestones. |
 | [Storage and formats](docs/storage-and-formats.md) | Ownership, autosave, recovery, `.xopp`, complete-project import/export, and PDF fidelity. |
 | [Library navigation](docs/library-navigation.md) | Icon layout, title renaming, parent entries, and drag-and-drop moves. |

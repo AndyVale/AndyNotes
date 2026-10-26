@@ -24,7 +24,7 @@
 
 namespace {
 constexpr size_t MaxInput = 64 * 1024 * 1024;
-constexpr size_t MaxRequest = 8 * 1024 * 1024;
+constexpr size_t MaxRequest = 64 * 1024 * 1024;
 constexpr size_t MaxOutput = 256 * 1024 * 1024;
 constexpr int MaxPages = 500;
 constexpr int MaxChars = 20000;
@@ -300,8 +300,8 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_andyvale_notetaking_engine_pdf_PdfNative_export(JNIEnv* env, jobject, jint fd, jint requestFd, jint outputFd) {
     try {
         Request request(requestFd);
-        auto magic=request.integer(); require(magic==0x50444631 || magic==0x50444632 || magic==0x50444633,"INVALID");
-        auto mode=magic==0x50444633 ? request.integer() : 2; require(mode<=2,"INVALID");
+        auto magic=request.integer(); require(magic==0x50444631 || magic==0x50444632 || magic==0x50444633 || magic==0x50444634,"INVALID");
+        auto mode=(magic==0x50444633 || magic==0x50444634) ? request.integer() : 2; require(mode<=2,"INVALID");
         auto count=request.integer(); require(count>0 && count<=MaxPages,"LIMIT");
         std::unique_ptr<Source> src;
         if(magic==0x50444631) { src=std::make_unique<Source>(fd); require(count==src->pages.size(),"INVALID"); }
@@ -343,7 +343,8 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_export(JNIEnv* env, jobject, j
                 if(pattern==2) for(float x=spacing;x<info.w;x+=spacing) line(x,0,x,float(info.h));
             }
             auto shapes = request.integer(); require(shapes <= 10000, "LIMIT"); hasInk.push_back(shapes > 0);
-            for (uint32_t shape=0; shape<shapes; ++shape) {
+            if(magic==0x50444634)require(shapes<=1,"INVALID");
+            for (uint32_t shape=0; shape<shapes && magic!=0x50444634; ++shape) {
                 auto argb = request.integer(); auto contours = request.integer();
                 require(contours > 0 && contours <= 10000, "LIMIT");
                 FPDF_PAGEOBJECT path = nullptr;
@@ -368,11 +369,17 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_export(JNIEnv* env, jobject, j
             require(FPDFPage_GenerateContent(page.value), "INVALID");
             if(paperPage)require(FPDFPage_GenerateContent(paperPage->value),"INVALID");
         }
+        MemoryWriter buffer;
+        if(magic==0x50444634) {
+            auto length=request.integer();require(length>0 && length<=MaxRequest && length<=request.bytes.size()-request.offset,"LIMIT");
+            buffer.data.assign(request.bytes.begin()+request.offset,request.bytes.begin()+request.offset+length);request.offset+=length;
+        } else require(FPDF_SaveAsCopy(ink.value,&buffer,FPDF_NO_INCREMENTAL), "IO");
         require(request.offset == request.bytes.size(), "INVALID");
-        MemoryWriter buffer; require(FPDF_SaveAsCopy(ink.value,&buffer,FPDF_NO_INCREMENTAL), "IO");
         QPDF overlay; overlay.setSuppressWarnings(true); overlay.setAttemptRecovery(false);
         overlay.processMemoryFile("private vector overlay",buffer.data.data(),buffer.data.size());
+        require(!overlay.isEncrypted() && overlay.getRoot().getKey("/AcroForm").isNull() && overlay.getRoot().getKey("/OpenAction").isNull(),"INVALID");
         auto overlayPages = QPDFPageDocumentHelper::get(overlay).getAllPages();
+        require(overlayPages.size()==count && !overlay.anyWarnings(),"INVALID");
         MemoryWriter paperBytes;
         QPDF paperPdf;std::vector<QPDFPageObjectHelper> paperPages;
         if(paperCount>0) {

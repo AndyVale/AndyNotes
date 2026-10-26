@@ -1314,3 +1314,59 @@ including standalone generic-motion dispatch. The final APK was installed in pla
 and launched successfully; all 20 backed-up files, including the confirmed button
 record, remained byte-identical. Identification confirms real button delivery,
 not physical acceptance of every drawing/selection/rotation interaction.
+
+## Typed text milestone 1 — 26 October 2026
+
+See [behavior/limits](typed-text.md), [security](typed-text-security.md) and
+[reproducible font/XOPP/PDF fixtures](../testing/text/README.md).
+
+Executed with the existing pinned toolchain:
+
+```sh
+./gradlew test testDebugUnitTest lintDebug :app:assembleDebug \
+  :app:assembleDebugAndroidTest :engine:ink:assembleDebugAndroidTest \
+  :engine:text:assembleDebugAndroidTest
+```
+
+- Local JUnit results: 243 tests, no failures/errors; lint and debug builds pass.
+  New coverage includes atomic mixed edits, incompatible transforms, stroke-only
+  erasing, Unicode beyond the old UTF limit, explicit schema-5 compact manifests,
+  draft conflation/retry/corruption/deletion, recovery conflicts and one Undo per Done.
+- TCL API 36: the complete isolated Ink suite passes 64 tests. Five focused typed
+  checks were rerun after composing-range support: layout-only tap, native IME
+  Editable/composition preservation and recovery, refreshed text lasso bounds,
+  stable live-surface sizing, and mixed duplicate/recolor/delete all pass.
+- Those five focused input checks also pass on the Android 13 phone emulator.
+  The broader 62-test phone run had five viewport/hardware-pixel assertion failures.
+  All five reproduce against unchanged commit `a05704e` built in an isolated `/tmp`
+  tree; this milestone does not resolve them. Full phone input acceptance remains open.
+- Hilt `PdfWorkflowTest`: four tests pass on both devices, including real managed
+  import → mixed ink/text → both export modes → reimport, unchanged source bytes,
+  original PDF text, fractional page sizes and repeated exports.
+- `TypedTextWorkflowTest` passes on both devices with real app windows and docked
+  keyboards: font/bold/numeric size, explicit multiline Unicode, no revision while
+  typing, portrait/landscape text/cursor retention, visible canvas, reachable Done,
+  Undo/Redo and Cancel. Android 16 large screens ignore Activity orientation
+  requests; the tablet test temporarily rotates the display through `wm`, then
+  restores its original setting. The IME may finish composition during recreation;
+  pre-edit characters survive but its private candidate state is not guaranteed.
+- The isolated twelve-style Android layout → PDF proof passes on the TCL and
+  Android 13 emulator.
+  Independent pypdf extraction and embedded-TrueType checks pass for all twelve
+  pages, with NFC/whitespace normalization. Poppler renders and the full font
+  contact sheet were visually reviewed. `verify_workflow.py` verifies typed text
+  exactly once on each of six mixed export pages, including annotation appearances.
+  Poppler renders of both export modes and repeated viewing exports are pixel-identical
+  across all six pages. Source PDFs stay unchanged.
+- Official Xournal++ 1.3.8 ARM64 binary/version/checksum was verified. The synthetic
+  fixture opens/exports, but this Mac substitutes Helvetica for unavailable DejaVu
+  fonts and uses a Type 3 fallback glyph. This is not font-matched interchange
+  acceptance. Production XOPP import/export and formula authoring remain pending.
+
+Visual phone/tablet keyboard screenshots and synthetic PDFs stay in `/tmp` or
+app cache, not Git. A complete private-file backup preceded the in-place tablet
+update. The 25 original note/asset/settings files remain byte-identical; all
+original folders and placements remain present. Study/Tokenizer are preserved; tests create/remove their
+own synthetic notes only. Android Studio sync was not separately exercised in
+this milestone. Floating keyboards, physical pen/palm comfort and broader IME
+candidate behavior still need user/device acceptance.

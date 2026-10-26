@@ -44,6 +44,67 @@ class PdfWorkflowTest {
     private inline fun android.graphics.Bitmap.useBitmap(block:(android.graphics.Bitmap)->Unit) { try { block(this) } finally { recycle() } }
     private fun checkAccepted(result:CommandSubmission) { assertTrue(result.toString(),result is CommandSubmission.Accepted) }
 
+    @Test fun typedTextAndInkExportInBothModesWithoutChangingOriginalPdf(): Unit = runBlocking {
+        val noteIds=mutableListOf<String>()
+        try {
+            withContext(Dispatchers.IO) {
+                val imported=transfer.importPdf(fixture("static.pdf").toString(),null) {} as PdfImportOutcome.Imported
+                noteIds+=imported.documentId
+                val session=(repository.openDocument(imported.documentId) as OpenDocumentOutcome.Opened).session
+                val original=session.state.value.document
+                val background=original.pages.first().background as PageBackground.Pdf
+                val originalBytes=assets.openPdf(background.asset).use { it.readBytes() }
+                val paper=NotePage("typed-paper",420.5f,595.25f,PageBackground.Ruled(),listOf(NoteLayer("typed-layer",emptyList())))
+                checkAccepted(session.submit(DocumentCommand.AddPage("typed-add-page",original.pages.last().id,paper)))
+                val typesetter=com.andyvale.notetaking.engine.text.TextTypesetter(context)
+                for((index,page) in session.state.value.document.pages.withIndex()) {
+                    val body="Typed page ${index+1}: café αβ\nExplicit line two: office fi fl"
+                    val style=TextStyle(TextFont.entries[index%3],12.5f,0xff172554,index%2==0,index%2==1)
+                    val layout=typesetter.prepare(body,style)
+                    val text=DocumentElement.TextElement("typed-$index",body,style,50f,180f,layout.widthPoints,layout.heightPoints)
+                    val behind=DocumentElement.InkStroke("behind-$index",InkBrush(InkBrushFamily.PRESSURE_PEN,0x804B32BAL,9f,.1f),
+                        listOf(StrokeSample(45f,188f,0,.8f),StrokeSample(290f,188f,20,.8f)),index*2L)
+                    val above=behind.copy(id="above-$index",brush=behind.brush.copy(colorArgb=0x80DC2626),captureOrder=index*2L+1,
+                        samples=behind.samples.map { it.copy(yPoints=it.yPoints+14f) })
+                    checkAccepted(session.submit(DocumentCommand.EditElements("typed-insert-$index",page.id,emptyMap(),emptyMap(),
+                        mapOf(page.layers.last().id to listOf(behind,text,above)))))
+                }
+                val evidence=File(context.cacheDir,"typed-pdf-workflow").apply { mkdirs() }
+                for(mode in PdfExportMode.entries) {
+                    val destination=documentUri("typed-${mode.name}")
+                    assertEquals(PdfExportOutcome.Exported,transfer.exportPdf(imported.documentId,destination.toString(),mode) {})
+                    context.contentResolver.openInputStream(destination)!!.use { input -> File(evidence,"${mode.name}.pdf").outputStream().use { input.copyTo(it) } }
+                    val result=transfer.importPdf(destination.toString(),null) {} as PdfImportOutcome.Imported
+                    noteIds+=result.documentId
+                    val document=(repository.openDocument(result.documentId) as OpenDocumentOutcome.Opened).session.state.value.document
+                    assertEquals(6,document.pages.size)
+                    for((index,page) in document.pages.withIndex()) {
+                        val extracted=compose.activity.pdfPages.text(page.background as PageBackground.Pdf)
+                        val plain=buildString { extracted.glyphs.forEach { appendCodePoint(it.codePoint) } }
+                        // Annotation appearances are visible but are not part of PDFium's
+                        // page-text API. Viewing output must always expose ordinary text.
+                        if(mode==PdfExportMode.VIEWING_PRINTING) {
+                            assertTrue("${mode.name}, page $index",plain.contains("Typed page ${index+1}: café αβ"))
+                            assertTrue(plain.contains("Explicit line two: office fi fl"))
+                        }
+                    }
+                    val dimensions=(document.pages.last().background as PageBackground.Pdf).geometry
+                    assertEquals(420.5,dimensions.widthPoints,.001)
+                    assertEquals(595.25,dimensions.heightPoints,.001)
+                }
+                val repeated=documentUri("typed-repeat")
+                assertEquals(PdfExportOutcome.Exported,transfer.exportPdf(imported.documentId,repeated.toString()) {})
+                context.contentResolver.openInputStream(repeated)!!.use { input -> File(evidence,"repeat.pdf").outputStream().use { input.copyTo(it) } }
+                assertArrayEquals(originalBytes,assets.openPdf(background.asset).use { it.readBytes() })
+            }
+        } finally {
+            withContext(Dispatchers.IO) {
+                noteIds.forEach { repository.deleteDocument(it) }
+                created.forEach { context.contentResolver.delete(it,null,null) }
+            }
+        }
+    }
+
     @Test fun importAnnotateEraseTransformExportReimportAndShowRealControls() {
         var importedId:String?=null;var reopenedId:String?=null
         try {

@@ -14,7 +14,7 @@ internal data class PageBlob(val sha256:String,val bytes:Long)
 /** Versioned application-owned page records; sample fields retain their original bits. */
 internal object PageBinaryCodec {
     private const val MAGIC=0x4E544950 // NTIP
-    private const val VERSION=1
+    private const val VERSION=2
     const val MAX_PAGE_BYTES=256L*1024*1024
 
     fun write(file:File,layers:List<NoteLayer>):PageBlob {
@@ -45,6 +45,16 @@ internal object PageBinaryCodec {
                                 (if(sample.orientationRadians!=null)4 else 0) or (if(sample.isInterpolated)8 else 0))
                         }
                     }
+                    is DocumentElement.TextElement -> {
+                        element.requireValid()
+                        output.writeUTF(element.id); output.writeInt(1)
+                        val body=element.text.encodeToByteArray()
+                        output.writeInt(body.size); output.write(body)
+                        output.writeInt(element.style.font.ordinal); output.writeFloat(element.style.sizePoints)
+                        output.writeLong(element.style.colorArgb); output.writeBoolean(element.style.bold); output.writeBoolean(element.style.italic)
+                        output.writeFloat(element.xPoints); output.writeFloat(element.yPoints)
+                        output.writeFloat(element.widthPoints); output.writeFloat(element.heightPoints); output.writeInt(element.layoutVersion)
+                    }
                 } }
             }
             output.flush();raw.fd.sync()
@@ -67,7 +77,8 @@ internal object PageBinaryCodec {
         verify(file,blob)
         val buffer=FileInputStream(file).use { it.channel.map(FileChannel.MapMode.READ_ONLY,0,blob.bytes).order(ByteOrder.BIG_ENDIAN) }
         check(buffer.int==MAGIC) { "Invalid saved page record." }
-        if(buffer.int!=VERSION)throw UnsupportedStorageVersionException("Unsupported saved page record.")
+        val version=buffer.int
+        if(version !in 1..VERSION)throw UnsupportedStorageVersionException("Unsupported saved page record.")
         fun text():String {
             val length=buffer.short.toInt() and 65535
             check(length<=buffer.remaining())
@@ -80,7 +91,17 @@ internal object PageBinaryCodec {
             val id=text();val elements=buffer.int;check(elements>=0 && elements<=buffer.remaining()/40)
             val strokes=ArrayList<DocumentElement>(elements)
             repeat(elements) {
-                val strokeId=text();if(buffer.int!=0)throw UnsupportedStorageVersionException("Unsupported saved brush record.")
+                val strokeId=text(); val tag=buffer.int
+                if(tag==1 && version>=2) {
+                    val length=buffer.int; check(length in 1..TextLimits.MAX_CHARACTERS*4 && length<=buffer.remaining())
+                    val bytes=ByteArray(length);buffer.get(bytes)
+                    val font=buffer.int; check(font in TextFont.entries.indices)
+                    val style=TextStyle(TextFont.entries[font],buffer.float,buffer.long,buffer.get().toInt()!=0,buffer.get().toInt()!=0)
+                    strokes+=DocumentElement.TextElement(strokeId,bytes.decodeToString(throwOnInvalidSequence=true),style,
+                        buffer.float,buffer.float,buffer.float,buffer.float,buffer.int).requireValid()
+                    return@repeat
+                }
+                if(tag!=0)throw UnsupportedStorageVersionException("Unsupported saved element record.")
                 val brush=InkBrush(InkBrushFamily.PRESSURE_PEN,buffer.long,buffer.float,buffer.float)
                 val captureOrder=buffer.long;val points=buffer.int;val start=buffer.position()
                 val samples=PackedStrokeSamples.fromImmutableBuffer(buffer,start,points)

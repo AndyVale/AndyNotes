@@ -3,6 +3,15 @@ package com.andyvale.notetaking.core.document
 sealed interface DocumentCommand {
     val commandId: String
 
+    /** One ordered atomic edit across object types. Replacements retain identity and visual position. */
+    data class EditElements(
+        override val commandId: String,
+        val pageId: String,
+        val expected: Map<String, DocumentElement>,
+        val replacements: Map<String, DocumentElement?>,
+        val insertions: Map<String, List<DocumentElement>> = emptyMap(),
+    ) : DocumentCommand
+
     data class RenameDocument(
         override val commandId: String,
         val title: String,
@@ -77,6 +86,45 @@ fun NoteDocument.applyCommand(
 ): CommandResult {
     if (command.commandId.isBlank()) {
         return CommandResult.Rejected("Command identity must not be blank.")
+    }
+
+    if (command is DocumentCommand.EditElements) {
+        val page = pages.firstOrNull { it.id == command.pageId }
+            ?: return CommandResult.Rejected("The page no longer exists.")
+        val originals = page.layers.flatMap { it.elements }.associateBy { it.id }
+        if (!command.expected.keys.containsAll(command.replacements.keys) ||
+            command.expected.any { (id, source) -> id != source.id || originals[id] != source })
+            return CommandResult.Rejected("The selected objects have changed. Select them again.")
+        if (command.insertions.keys.any { id -> page.layers.none { it.id == id } })
+            return CommandResult.Rejected("The destination layer no longer exists.")
+        if (updatedAtEpochMillis < createdAtEpochMillis) return CommandResult.Rejected("Invalid edit time.")
+        try {
+            val identities = pages.flatMap { it.layers }.flatMap { it.elements }.mapTo(HashSet()) { it.id }
+            val lastOrder = page.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.InkStroke>().maxOfOrNull { it.captureOrder } ?: -1L
+            val orders = hashSetOf<Long>()
+            command.insertions.values.flatten().forEach { element ->
+                element.requireValidElement()
+                require(identities.add(element.id)) { "Copies require new identities." }
+                if (element is DocumentElement.InkStroke)
+                    require(element.captureOrder > lastOrder && orders.add(element.captureOrder)) { "Copies require new capture order." }
+            }
+            command.replacements.forEach { (id, element) -> element?.let {
+                require(it.id == id); it.requireValidElement()
+                val source = originals.getValue(id)
+                require(source::class == it::class) { "An edit cannot change object type." }
+                if (source is DocumentElement.InkStroke && it is DocumentElement.InkStroke)
+                    require(source.captureOrder == it.captureOrder)
+            } }
+        } catch (failure: IllegalArgumentException) {
+            return CommandResult.Rejected(failure.message ?: "Invalid object edit.")
+        }
+        if (command.insertions.values.all { it.isEmpty() } && command.replacements.all { (id, value) -> originals[id] == value })
+            return CommandResult.Rejected("The objects are unchanged.")
+        val layers = page.layers.map { layer -> layer.copy(elements = layer.elements.mapNotNull { element ->
+            if (element.id in command.replacements) command.replacements[element.id] else element
+        } + command.insertions[layer.id].orEmpty()) }
+        return CommandResult.Applied(copy(revision = revision + 1, updatedAtEpochMillis = updatedAtEpochMillis,
+            pages = pages.map { if (it.id == page.id) it.copy(layers = layers) else it }))
     }
 
     if (command is DocumentCommand.RenameDocument) {
@@ -236,7 +284,8 @@ fun NoteDocument.applyCommand(
         is DocumentCommand.ChangePaperSettings,
         is DocumentCommand.RenameDocument,
         is DocumentCommand.EraseStrokeParts,
-        is DocumentCommand.EditStrokes -> error("Handled above.")
+        is DocumentCommand.EditStrokes,
+        is DocumentCommand.EditElements -> error("Handled above.")
     }
     val layerId = when (command) {
         is DocumentCommand.AddStroke -> command.layerId
@@ -247,7 +296,8 @@ fun NoteDocument.applyCommand(
         is DocumentCommand.ChangePaperSettings,
         is DocumentCommand.RenameDocument,
         is DocumentCommand.EraseStrokeParts,
-        is DocumentCommand.EditStrokes -> error("Handled above.")
+        is DocumentCommand.EditStrokes,
+        is DocumentCommand.EditElements -> error("Handled above.")
     }
     val pageIndex = pages.indexOfFirst { it.id == pageId }
     if (pageIndex < 0) return CommandResult.Rejected("The target page no longer exists.")
@@ -259,7 +309,8 @@ fun NoteDocument.applyCommand(
     val updatedElements = when (command) {
         is DocumentCommand.RenameDocument,
         is DocumentCommand.EraseStrokeParts,
-        is DocumentCommand.EditStrokes -> error("Handled above.")
+        is DocumentCommand.EditStrokes,
+        is DocumentCommand.EditElements -> error("Handled above.")
         is DocumentCommand.AddPage,
         is DocumentCommand.DeletePage,
         is DocumentCommand.ChangePageBackground,
@@ -282,7 +333,7 @@ fun NoteDocument.applyCommand(
             if (command.strokeIds.isEmpty()) {
                 return CommandResult.Rejected("No strokes intersected the eraser.")
             }
-            val retained = layer.elements.filterNot { it.id in command.strokeIds }
+            val retained = layer.elements.filterNot { it is DocumentElement.InkStroke && it.id in command.strokeIds }
             if (retained.size == layer.elements.size) {
                 return CommandResult.Rejected("The selected strokes no longer exist.")
             }

@@ -249,7 +249,7 @@ class LassoClipboardDeviceTest {
         f.selectAll()
         f.scenario.onActivity { activity ->
             val v=activity.inkView;val box=v.selectionBoundsForTesting
-            val controls=SelectionAction.entries.filter { it!=SelectionAction.PASTE }.map { v.actionBoundsForTesting(it) }
+            val controls=SelectionAction.entries.filter { it!=SelectionAction.PASTE && it!=SelectionAction.EDIT }.map { v.actionBoundsForTesting(it) }
             val target=48*v.resources.displayMetrics.density
             controls.forEach { rect ->
                 assertEquals(target,rect.width(),1f);assertEquals(target,rect.height(),1f)
@@ -281,7 +281,7 @@ class LassoClipboardDeviceTest {
                 rendered.shape.populateOutlinePosition(g,o,i,p);outline+=LassoPoint(p.x,p.y)
             }
         }
-        LassoWorker().use { worker ->
+        LassoWorker(androidx.test.core.app.ApplicationProvider.getApplicationContext()).use { worker ->
             for(transform in listOf(StrokeTransform(200f,200f,0.25f),StrokeTransform(200f,200f,3f),
                 StrokeTransform(200f,200f,radians=1.2f),StrokeTransform(200f,200f,mirrorX=true),StrokeTransform(200f,200f,mirrorY=true))) {
                 val latch=java.util.concurrent.CountDownLatch(1)
@@ -290,7 +290,7 @@ class LassoClipboardDeviceTest {
                     complete={ edit=it;latch.countDown() },failed={ latch.countDown() })
                 assertTrue(latch.await(10,java.util.concurrent.TimeUnit.SECONDS))
                 val completed=requireNotNull(edit)
-                assertStrokeNear(transform.apply(source),requireNotNull(completed.replacements[source.id]))
+                assertStrokeNear(transform.apply(source),requireNotNull(completed.replacements[source.id]) as DocumentElement.InkStroke)
                 val preview=outline.map { point -> floatArrayOf(point.x,point.y).also { transform.toMatrix().mapPoints(it) } }
                 val actual=requireNotNull(completed.meshes[source.id]?.shape?.computeBoundingBox())
                 // Ink may tessellate rotations/reflections differently, within brush epsilon.

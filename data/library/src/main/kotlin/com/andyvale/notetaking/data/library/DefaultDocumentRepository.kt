@@ -59,6 +59,7 @@ internal class DefaultDocumentRepository @Inject constructor(
     private val currentTime: CurrentTime,
     private val identityGenerator: IdentityGenerator,
     private val assets: com.andyvale.notetaking.core.contracts.AssetStore? = null,
+    private val textDrafts: com.andyvale.notetaking.core.contracts.TextDraftRepository? = null,
 ) : DocumentRepository {
     private val repositoryMutex = Mutex()
     private val sessions = mutableMapOf<String, DefaultDocumentSession>()
@@ -397,7 +398,7 @@ internal class DefaultDocumentRepository @Inject constructor(
         publishLibrary()
         val failedCleanup = mutableSetOf<String>()
         for (id in documentIds) {
-            try { store.delete(id);assets?.deleteDocumentAssets(id) }
+            try { store.delete(id);assets?.deleteDocumentAssets(id);textDrafts?.deleteDocument(id) }
             catch (cancellation: CancellationException) { throw cancellation }
             catch (_: Exception) { failedCleanup += id }
         }
@@ -441,6 +442,7 @@ internal class DefaultDocumentRepository @Inject constructor(
         val cleanupWarning = try {
             store.delete(documentId)
             assets?.deleteDocumentAssets(documentId)
+            textDrafts?.deleteDocument(documentId)
             try {
                 persistIndex { current ->
                     current.copy(deletedDocumentIds = current.deletedDocumentIds - documentId)
@@ -508,6 +510,7 @@ internal class DefaultDocumentRepository @Inject constructor(
             try {
                 store.delete(documentId)
             assets?.deleteDocumentAssets(documentId)
+            textDrafts?.deleteDocument(documentId)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
@@ -598,6 +601,7 @@ internal class DefaultDocumentRepository @Inject constructor(
             try {
                 store.delete(documentId)
                 assets?.deleteDocumentAssets(documentId)
+                textDrafts?.deleteDocument(documentId)
                 cleaned += documentId
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -785,7 +789,8 @@ private class DefaultDocumentSession(
     private fun reducesContent(before:NoteDocument,after:NoteDocument):Boolean {
         fun cost(document:NoteDocument):Long = document.pages.sumOf { page ->
             256L+page.layers.sumOf { layer -> 64L+layer.elements.sumOf { element ->
-                when(element) { is com.andyvale.notetaking.core.document.DocumentElement.InkStroke -> 64L+element.samples.size.toLong()*32 }
+                when(element) { is com.andyvale.notetaking.core.document.DocumentElement.InkStroke -> 64L+element.samples.size.toLong()*32
+                    is com.andyvale.notetaking.core.document.DocumentElement.TextElement -> 128L+element.text.length.toLong()*4 }
             } }
         }
         return cost(after)<cost(before)

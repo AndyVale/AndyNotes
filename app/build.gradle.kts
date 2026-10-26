@@ -112,6 +112,7 @@ dependencies {
     implementation(project(":feature:library"))
     implementation(project(":feature:settings"))
     implementation(project(":engine:ink"))
+    implementation(project(":engine:text"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui)

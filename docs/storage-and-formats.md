@@ -442,3 +442,7 @@ load/write failures with retry; opening a missing/corrupt record never assigns o
 overwrites buttons automatically. Runtime numeric IDs, pressed states, positions
 and editor-session toggle latches are not stored. Note schema 5, color record
 version 2, PDF assets and exchange formats are unchanged. See [pen buttons](pen-buttons.md).
+
+## Typed text: schema 6 and page record 2
+
+Schema 6 adds uniform text elements with stable identity, UTF-8 body, font/style, physical bounds and layout version. Page-record 2 reads the existing ink tag and the new text tag; version-1 records remain readable. Schemas 1–5 remain supported, explicitly including schema-5 compact manifests. Previous verified revisions and unchanged page reuse remain. Older builds refuse schema 6. Recoverable text drafts use a separate private bounded AtomicFile record; they are not durable document edits. See [draft semantics and limits](typed-text.md) and [security](typed-text-security.md).

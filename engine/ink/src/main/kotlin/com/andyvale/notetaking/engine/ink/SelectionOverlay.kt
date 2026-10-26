@@ -9,10 +9,12 @@ import android.widget.Toast
 import com.andyvale.notetaking.core.document.LassoPoint
 import kotlin.math.ceil
 
-internal enum class SelectionAction { DUPLICATE, COPY, CUT, DELETE, PASTE, SCALE_TL, SCALE_TR, SCALE_BL, SCALE_BR, RESIZE_L, RESIZE_R, RESIZE_T, RESIZE_B, ROTATE, MIRROR_H, MIRROR_V }
+internal enum class SelectionAction { EDIT, DUPLICATE, COPY, CUT, DELETE, PASTE, SCALE_TL, SCALE_TR, SCALE_BL, SCALE_BR, RESIZE_L, RESIZE_R, RESIZE_T, RESIZE_B, ROTATE, MIRROR_H, MIRROR_V }
 
 /** Screen-space controls remain reachable when selected ink is outside the physical page. */
 internal class SelectionOverlay(context: Context,onAction:(SelectionAction)->Unit):FrameLayout(context) {
+    var compatibleOnly=false
+    var canEditText=false
     private val density=resources.displayMetrics.density
     val box=RectF()
     val dockBounds=RectF()
@@ -34,6 +36,7 @@ internal class SelectionOverlay(context: Context,onAction:(SelectionAction)->Uni
     private val fill=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=0x18265CB4 }
     private val buttons=SelectionAction.entries.associateWith { action -> ImageButton(context).apply {
         val (icon,label)=when(action) {
+            SelectionAction.EDIT -> R.drawable.ic_selection_edit to R.string.ink_selection_edit_text
             SelectionAction.DUPLICATE -> R.drawable.ic_selection_duplicate to R.string.ink_selection_duplicate
             SelectionAction.DELETE -> R.drawable.ic_selection_delete to R.string.ink_selection_delete
             SelectionAction.COPY -> R.drawable.ic_selection_copy to R.string.ink_selection_copy
@@ -71,7 +74,7 @@ internal class SelectionOverlay(context: Context,onAction:(SelectionAction)->Uni
         } ?: hits.firstOrNull() ?: edgeAt(x,y)
     }
     private fun edgeAt(x:Float,y:Float):SelectionAction? {
-        if(handleFrame.isEmpty || grabBounds.contains(x,y)) return null
+        if(compatibleOnly || handleFrame.isEmpty || grabBounds.contains(x,y)) return null
         val f=handleFrame;val r=24*density
         val candidates=listOf(SelectionAction.RESIZE_L to kotlin.math.abs(x-f.left),SelectionAction.RESIZE_R to kotlin.math.abs(x-f.right),
             SelectionAction.RESIZE_T to kotlin.math.abs(y-f.top),SelectionAction.RESIZE_B to kotlin.math.abs(y-f.bottom))
@@ -85,7 +88,7 @@ internal class SelectionOverlay(context: Context,onAction:(SelectionAction)->Uni
     }
     private fun place(action:SelectionAction,rect:RectF?) {
         val button=buttons.getValue(action)
-        if(rect==null) { bounds.getValue(action).setEmpty();button.visibility=GONE;button.isPressed=false;return }
+        if(rect==null || (action==SelectionAction.EDIT && !canEditText) || (compatibleOnly && (action.name.startsWith("RESIZE_") || action in listOf(SelectionAction.ROTATE,SelectionAction.MIRROR_H,SelectionAction.MIRROR_V)))) { bounds.getValue(action).setEmpty();button.visibility=GONE;button.isPressed=false;return }
         bounds.getValue(action).set(rect);button.visibility=VISIBLE
         button.translationX=rect.left;button.translationY=rect.top
     }
@@ -129,6 +132,7 @@ internal class SelectionOverlay(context: Context,onAction:(SelectionAction)->Uni
             handle(SelectionAction.RESIZE_R,handleFrame.right,handleFrame.centerY())
             handle(SelectionAction.RESIZE_T,handleFrame.centerX(),handleFrame.top)
             handle(SelectionAction.RESIZE_B,handleFrame.centerX(),handleFrame.bottom)
+            place(SelectionAction.EDIT,RectF(dockBounds.centerX()-target/2,(dockBounds.top-target).coerceAtLeast(0f),dockBounds.centerX()+target/2,dockBounds.top.coerceAtLeast(target)))
             listOf(SelectionAction.MIRROR_H,SelectionAction.ROTATE,SelectionAction.MIRROR_V).forEachIndexed { i,action ->
                 val left=dockBounds.centerX()+(i-1.5f)*target
                 val top=(dockBounds.top-target-transformRow).coerceAtLeast(0f)

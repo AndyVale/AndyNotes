@@ -48,7 +48,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         cacheBytesChanged = { resources.significantGrowth(it) },sourceChanged=ink::invalidatePageCache)
 
     private suspend fun prepare(page: NotePage, reuse: PreparedEditorPage?, speculative: Boolean): PreparedEditorPage = coroutineScope {
-        val geometry = async { prepareInkPage(page, reuse?.ink, speculative) }
+        val geometry = async { prepareInkPage(page, reuse?.ink, speculative, ink.textTypesetter) }
         val pdf = page.background as? PageBackground.Pdf
         val sameBackground = reuse?.source?.background == page.background
         val renderStarted=SystemClock.elapsedRealtime()

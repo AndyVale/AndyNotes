@@ -95,7 +95,7 @@
     <string name="editor_export_pdf_print">PDF for viewing/printing</string>
     <string name="editor_export_pdf_print_detail">Bakes annotations into pages for compatible display</string>
     <string name="editor_export_pdf_annotations">PDF with annotations</string>
-    <string name="editor_export_pdf_annotations_detail">Keeps annotation layers; some viewers may hide them</string>
+    <string name="editor_export_pdf_annotations_detail">Keeps annotation layers; display and typed-text selection depend on the viewer</string>
     <string name="editor_ink_loading">Preparing handwriting…</string>
     <string name="editor_ink_loading_failed">Handwriting could not be prepared. Reopen the note to retry; saved content has not been changed.</string>
     <string name="editor_redo_action">Redo</string>
@@ -104,4 +104,22 @@
     <string name="editor_history_go_to_page">Go to page</string>
     <string name="editor_pinned_color_description">Pinned color #%1$s</string>
     <string name="editor_recolor_pinned_description">Recolor selected strokes #%1$s</string>
+    <string name="editor_writing_tool">Write text</string>
+    <string name="editor_font_sans">Sans</string>
+    <string name="editor_font_serif">Serif</string>
+    <string name="editor_font_mono">Mono</string>
+    <string name="editor_text_bold">Bold</string>
+    <string name="editor_text_italic">Italic</string>
+    <string name="editor_text_size">Size (pt)</string>
+    <string name="editor_text_draft_status">Editing text — not applied</string>
+    <string name="editor_text_draft_failed">Draft recovery could not be saved. Retry before leaving.</string>
+    <string name="editor_text_draft_saving">Saving draft recovery…</string>
+    <string name="editor_text_done">Done</string>
+    <string name="editor_apply_text">Apply</string>
+    <string name="editor_finish_text">Finish editing text?</string>
+    <string name="editor_finish_text_detail">Apply this edit, discard the draft, or keep writing.</string>
+    <string name="editor_discard_text">Discard</string>
+    <string name="editor_stay_text">Stay</string>
+    <string name="editor_recover_text">An unapplied text draft is available.</string>
+    <string name="editor_restore_text">Restore draft</string>
 </resources>

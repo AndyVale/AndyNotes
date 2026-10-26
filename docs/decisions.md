@@ -547,3 +547,7 @@ Normal tool preferences remain unchanged. Firmware-consumed events are a reporte
 limit; do not silently remap system keys, merge unrelated HID identities, add
 privileged services or claim physical pen identity from a tablet digitizer.
 See [implementation and evidence](pen-buttons.md).
+
+## Typed text before Xournal++ — 26 October 2026
+
+The approved delivery order is typed text/shared object editing, offline mathematical LaTeX authoring, XOPP import, then editable XOPP ZIP/folder export. This supersedes the earlier authoring deferral for this sequence. Each is a separate review milestone. Xournal++ 1.3.8 remains the baseline. Milestone 1 introduces `engine:text`, uniform text elements, atomic mixed-object commands, separate drafts and selectable PDF composition. See [the implemented boundary and later gates](typed-text.md). No formula renderer or production XOPP codec is implied.

@@ -22,4 +22,6 @@
     <string name="ink_pdf_no_text">No selectable text on this page. Scanned pages need OCR, which is not available yet.</string>
     <string name="ink_pdf_tap_text">Tap a word or drag across PDF text to select it.</string>
     <string name="ink_pdf_text_loading">PDF text is still loading. Try again in a moment.</string>
+    <string name="ink_selection_edit_text">Edit text</string>
+    <string name="ink_writing_field">Write text</string>
 </resources>

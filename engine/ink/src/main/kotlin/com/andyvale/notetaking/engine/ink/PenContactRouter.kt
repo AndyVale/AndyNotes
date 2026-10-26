@@ -56,6 +56,11 @@ internal class PenContactRouter(private val configuration:()->PenInputConfigurat
         return result
     }
     private fun split(sample:MotionEvent,time:Long,previous:PenInputConfiguration,next:PenInputConfiguration) {
+        if(previous.tool==InkTool.WRITING) {
+            val cancel=single(sample,0,MotionEvent.ACTION_CANCEL,time)
+            try { dispatch(cancel,previous,false) } finally { cancel.recycle() }
+            segment=next;untilLift=true;return
+        }
         val end=single(sample,0,MotionEvent.ACTION_UP,time)
         try { dispatch(end,previous,false) } finally { end.recycle() }
         segment=next

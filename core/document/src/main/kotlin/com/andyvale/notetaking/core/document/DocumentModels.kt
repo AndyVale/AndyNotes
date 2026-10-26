@@ -69,6 +69,25 @@ data class NoteLayer(
 sealed interface DocumentElement {
     val id: String
 
+    /** Source text plus measured layout bounds; no platform layout/renderer objects are stored. */
+    @Serializable
+    @SerialName("text")
+    data class TextElement(
+        override val id: String,
+        val text: String,
+        val style: TextStyle,
+        val xPoints: Float,
+        val yPoints: Float,
+        val widthPoints: Float,
+        val heightPoints: Float,
+        val layoutVersion: Int = 1,
+    ) : DocumentElement {
+        // Strings are immutable; unchanged boxes must not rescan all characters
+        // when a later pen command validates the document. Copies validate anew.
+        @kotlinx.serialization.Transient
+        @Volatile internal var bodyValidated: Boolean = false
+    }
+
     @Serializable
     @SerialName("ink_stroke")
     data class InkStroke(
@@ -150,6 +169,7 @@ fun NoteDocument.requireValid(): NoteDocument = apply {
                 require(elementIds.add(element.id)) { "Element identities must be unique." }
                 when (element) {
                     is DocumentElement.InkStroke -> element.requireValid()
+                    is DocumentElement.TextElement -> element.requireValid()
                 }
             }
         }

@@ -105,7 +105,7 @@ internal fun PenColorSwatch(argb: Int, selected: Int?, enabled: Boolean, onSelec
 }
 
 @Composable
-private fun CustomPenColorDialog(initial: Int, onDismiss: () -> Unit, onApply: (Int) -> Unit) {
+internal fun CustomPenColorDialog(initial: Int, onDismiss: () -> Unit, onApply: (Int) -> Unit) {
     val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(initial, it) }
     var hue by rememberSaveable { mutableFloatStateOf(hsv[0]) }
     var saturation by rememberSaveable { mutableFloatStateOf(hsv[1]) }

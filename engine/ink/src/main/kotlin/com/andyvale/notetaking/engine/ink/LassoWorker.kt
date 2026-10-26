@@ -1,6 +1,9 @@
 package com.andyvale.notetaking.engine.ink
 
+import android.content.Context
 import android.graphics.RectF
+import com.andyvale.notetaking.engine.text.PreparedText
+import com.andyvale.notetaking.engine.text.TextTypesetter
 import android.os.Handler
 import android.os.Looper
 import android.os.Trace
@@ -13,17 +16,24 @@ import com.andyvale.notetaking.core.document.*
 import java.util.concurrent.Executors
 
 /** Immutable input/render handles. All mesh inspection and replacement meshing is worker-owned. */
-internal data class SelectionStroke(val source: DocumentElement.InkStroke, val rendered: Stroke)
+internal data class SelectionStroke(val source: DocumentElement, val rendered: Stroke? = null, val text: PreparedText? = null) {
+    fun bounds(): RectF? = when(val value=source) {
+        is DocumentElement.InkStroke -> rendered?.shape?.computeBoundingBox()?.let { RectF(it.xMin,it.yMin,it.xMax,it.yMax) }
+        is DocumentElement.TextElement -> RectF(value.xPoints,value.yPoints,value.xPoints+value.widthPoints,value.yPoints+value.heightPoints)
+    }
+}
 internal data class SelectionEdit(
     val pageId: String,
-    val expected: Map<String, DocumentElement.InkStroke>,
-    val replacements: Map<String, DocumentElement.InkStroke?>,
+    val expected: Map<String, DocumentElement>,
+    val replacements: Map<String, DocumentElement?>,
     val meshes: Map<String, Stroke>,
-    val insertions: Map<String, List<DocumentElement.InkStroke>> = emptyMap(),
+    val insertions: Map<String, List<DocumentElement>> = emptyMap(),
     val selectAfter: Set<String>? = null,
+    val texts: Map<String, Pair<DocumentElement.TextElement, PreparedText>> = emptyMap(),
 )
 
-internal class LassoWorker : AutoCloseable {
+internal class LassoWorker(context: Context) : AutoCloseable {
+    private val typesetter=TextTypesetter(context)
     private val executor = Executors.newSingleThreadExecutor { task -> Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); task.run() }, "ink-selection").apply { isDaemon = true } }
     private val main = Handler(Looper.getMainLooper())
     private var cache = emptyMap<String, Geometry>()
@@ -60,8 +70,13 @@ internal class LassoWorker : AutoCloseable {
                 if (stroke.source.id !in candidates) continue
                 // Public outline vertices establish containment; native segment/mesh tests
                 // catch crossings, boundary contact, and lasso loops wholly inside thick ink.
-                val boundaryHit = region.edges.any { (a,b) ->
-                    geometry.entry.rendered.shape.intersects(
+                val boundaryHit = if(stroke.source is DocumentElement.TextElement) {
+                    val box=geometry.bounds
+                    region.edges.any { (a,b) -> LassoRegion(listOf(a,b,b)).selectsTriangle(
+                        LassoPoint(box.left,box.top),LassoPoint(box.right,box.top),LassoPoint(box.right,box.bottom),LassoInclusion.INCLUSIVE) ||
+                        LassoRegion(listOf(a,b,b)).selectsTriangle(LassoPoint(box.left,box.top),LassoPoint(box.right,box.bottom),LassoPoint(box.left,box.bottom),LassoInclusion.INCLUSIVE) }
+                } else region.edges.any { (a,b) ->
+                    requireNotNull(geometry.entry.rendered).shape.intersects(
                         MutableSegment(MutableVec(a.x,a.y),MutableVec(b.x,b.y)),AffineTransform.IDENTITY)
                 }
                 val matches = when(inclusion) {
@@ -81,9 +96,10 @@ internal class LassoWorker : AutoCloseable {
         complete: (SelectionEdit) -> Unit, failed: () -> Unit) = execute {
         Trace.beginSection("Lasso.prepareTransform")
         try {
-            val replacements = strokes.associate { entry -> checkActive(); entry.source.id to transform.apply(entry.source) }
-            val meshes = replacements.mapValues { (_, stroke) -> checkActive(); stroke.toSdkStroke() }
-            publish { complete(SelectionEdit(pageId,strokes.associate { it.source.id to it.source },replacements,meshes)) }
+            val replacements = strokes.associate { entry -> checkActive(); entry.source.id to transform.applyElement(entry.source) }
+            val meshes = meshes(replacements.values)
+            val preparedTexts = texts(replacements.values)
+            publish { complete(SelectionEdit(pageId,strokes.associate { it.source.id to it.source },replacements,meshes,texts=preparedTexts)) }
         } catch (_: java.util.concurrent.CancellationException) { /* Superseded by navigation/Undo. */ }
         catch (_: RuntimeException) { publish(failed) }
         finally { Trace.endSection() }
@@ -95,26 +111,28 @@ internal class LassoWorker : AutoCloseable {
         try {
             val replacements = strokes.associate { entry ->
                 checkActive()
-                entry.source.id to entry.source.copy(brush = entry.source.brush.copy(colorArgb = argb.toLong() and 0xFFFFFFFFL))
+                entry.source.id to entry.source.recolored(argb.toLong() and 0xFFFFFFFFL)
             }
-            val meshes = replacements.mapValues { (_, stroke) -> checkActive(); stroke.toSdkStroke() }
-            publish { complete(SelectionEdit(pageId, strokes.associate { it.source.id to it.source },replacements,meshes)) }
+            val meshes = meshes(replacements.values)
+            val preparedTexts = texts(replacements.values)
+            publish { complete(SelectionEdit(pageId, strokes.associate { it.source.id to it.source },replacements,meshes,texts=preparedTexts)) }
         } catch (_: java.util.concurrent.CancellationException) { /* Superseded by navigation/Undo. */ }
         catch (_: RuntimeException) { publish(failed) }
         finally { Trace.endSection() }
     }
 
-    fun insert(pageId: String, expected: Map<String, DocumentElement.InkStroke>,
-        destinations: Map<String, List<DocumentElement.InkStroke>>, dx: Float, dy: Float,
+    fun insert(pageId: String, expected: Map<String, DocumentElement>,
+        destinations: Map<String, List<DocumentElement>>, dx: Float, dy: Float,
         complete: (SelectionEdit) -> Unit, failed: () -> Unit) = execute {
         Trace.beginSection("Lasso.insert")
         try {
             val insertions = destinations.mapValues { (_, sources) -> sources.map { source ->
                 checkActive()
-                source.copy(samples = source.samples.map { it.copy(xPoints=it.xPoints+dx,yPoints=it.yPoints+dy) })
+                StrokeTransform(dx=dx,dy=dy).applyElement(source)
             } }
-            val meshes=insertions.values.flatten().associate { stroke -> checkActive(); stroke.id to stroke.toSdkStroke() }
-            publish { complete(SelectionEdit(pageId,expected,emptyMap(),meshes,insertions,meshes.keys)) }
+            val meshes=meshes(insertions.values.flatten())
+            val preparedTexts = texts(insertions.values.flatten())
+            publish { complete(SelectionEdit(pageId,expected,emptyMap(),meshes,insertions,insertions.values.flatten().mapTo(linkedSetOf()) { it.id },preparedTexts)) }
         } catch (_: java.util.concurrent.CancellationException) { /* Superseded by navigation/Undo. */ }
         catch (_: RuntimeException) { publish(failed) }
         finally { Trace.endSection() }
@@ -124,7 +142,7 @@ internal class LassoWorker : AutoCloseable {
         if (snapshot === strokes) return
         val old = cache
         val updated = strokes.associate { entry -> checkActive(); entry.source.id to
-            (old[entry.source.id]?.takeIf { it.entry.rendered === entry.rendered } ?: geometry(entry)) }
+            (old[entry.source.id]?.takeIf { it.entry.source == entry.source && it.entry.rendered === entry.rendered } ?: geometry(entry)) }
         checkActive()
         cache = updated
         root = Node.build(cache.values.toList())
@@ -134,7 +152,11 @@ internal class LassoWorker : AutoCloseable {
     private fun geometry(entry: SelectionStroke): Geometry {
         val outline = ArrayList<LassoPoint>()
         val position = MutableVec()
-        val mesh=entry.rendered.shape
+        if(entry.source is DocumentElement.TextElement) {
+            val box=requireNotNull(entry.bounds())
+            return Geometry(entry,listOf(LassoPoint(box.left,box.top),LassoPoint(box.right,box.top),LassoPoint(box.right,box.bottom),LassoPoint(box.left,box.bottom)),box)
+        }
+        val mesh=requireNotNull(entry.rendered).shape
         mesh.initializeSpatialIndex()
         for (group in 0 until mesh.getRenderGroupCount()) {
             for (path in 0 until mesh.getOutlineCount(group)) {
@@ -150,6 +172,10 @@ internal class LassoWorker : AutoCloseable {
         return Geometry(entry, outline, box)
     }
 
+    private fun meshes(elements: Collection<DocumentElement>) = elements.filterIsInstance<DocumentElement.InkStroke>().associate { checkActive();it.id to it.toSdkStroke() }
+    private fun texts(elements: Collection<DocumentElement>) = elements.filterIsInstance<DocumentElement.TextElement>().associate {
+        checkActive(); it.id to (it to typesetter.prepare(it.text,it.style))
+    }
     private fun execute(work: () -> Unit) {
         val token=epoch
         if (!closed) executor.execute {

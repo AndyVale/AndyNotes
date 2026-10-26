@@ -24,6 +24,8 @@ fun NotePage.resizeWouldHideInk(settings: PaperSettings): Boolean {
     if (settings.widthPoints >= widthPoints && settings.heightPoints >= heightPoints) return false
     return layers.any { layer -> layer.elements.any { element ->
         when (element) {
+            is DocumentElement.TextElement -> element.xPoints < 0f || element.yPoints < 0f ||
+                element.xPoints + element.widthPoints > settings.widthPoints || element.yPoints + element.heightPoints > settings.heightPoints
             is DocumentElement.InkStroke -> element.samples.any { sample ->
                 val margin = element.brush.sizePoints
                 sample.xPoints - margin < 0f || sample.yPoints - margin < 0f ||

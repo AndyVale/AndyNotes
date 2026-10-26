@@ -43,6 +43,19 @@ class PenContactRouterTest {
         assertEquals(listOf(0,2,1),calls)
     }
 
+    @Test fun leavingWritingCancelsPlacementAndConsumesUntilLift() {
+        var current=config(InkTool.WRITING)
+        val calls=mutableListOf<Pair<Int,InkTool>>()
+        val router=PenContactRouter({current}) { e,c,_ -> calls+=e.actionMasked to c.tool;true }
+        send(router,MotionEvent.ACTION_DOWN)
+        current=config(InkTool.PEN);router.changed(120)
+        send(router,MotionEvent.ACTION_MOVE);send(router,MotionEvent.ACTION_UP)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN to InkTool.WRITING, MotionEvent.ACTION_CANCEL to InkTool.WRITING),calls)
+        send(router,MotionEvent.ACTION_DOWN)
+        assertEquals(MotionEvent.ACTION_DOWN to InkTool.PEN,calls.last())
+        router.reset()
+    }
+
     private fun send(router:PenContactRouter,action:Int) {
         val p=arrayOf(MotionEvent.PointerProperties().apply { id=7;toolType=MotionEvent.TOOL_TYPE_STYLUS })
         val c=arrayOf(MotionEvent.PointerCoords().apply { x=30f;y=40f;pressure=.7f })

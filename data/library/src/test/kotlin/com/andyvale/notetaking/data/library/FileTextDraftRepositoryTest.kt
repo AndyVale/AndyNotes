@@ -1,0 +1,50 @@
+package com.andyvale.notetaking.data.library
+
+import com.andyvale.notetaking.core.contracts.*
+import com.andyvale.notetaking.core.document.*
+import java.io.File
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class) @Config(sdk=[35])
+class FileTextDraftRepositoryTest {
+    @get:Rule val temporary=TemporaryFolder()
+    private fun draft(text:String)=TextDraft("doc","page","text",text,TextStyle(),1f,2f,selectionStart=1,selectionEnd=2)
+    @Test fun latestDraftSurvivesReopeningAndClearCannotBeUndoneByAnEarlierQueuedWrite()=runTest {
+        val root=temporary.newFolder();val repo=FileTextDraftRepository(root,backgroundScope)
+        repeat(50) { repo.save(draft("Draft $it")) };runCurrent();advanceTimeBy(201);runCurrent()
+        val reopened=FileTextDraftRepository(root,backgroundScope)
+        assertEquals(draft("Draft 49"),(reopened.read("doc") as DraftReadResult.Ready).draft)
+        repo.save(draft("stale"));repo.clear("doc");runCurrent();advanceTimeBy(201);runCurrent()
+        assertNull((FileTextDraftRepository(root,backgroundScope).read("doc") as DraftReadResult.Ready).draft)
+    }
+    @Test fun failureIsVisibleAndRetryPreservesTheDraftWithoutChangingTheNote()=runTest {
+        val root=temporary.newFile();val repo=FileTextDraftRepository(root,backgroundScope)
+        repo.save(draft("recover"));runCurrent();advanceTimeBy(201);runCurrent()
+        assertTrue(repo.writes.value.getValue("doc").failed)
+        assertTrue(root.delete());assertTrue(root.mkdir());repo.retry("doc");runCurrent();advanceTimeBy(201);runCurrent()
+        assertFalse(repo.writes.value.getValue("doc").failed)
+        assertEquals(draft("recover"),(FileTextDraftRepository(root,backgroundScope).read("doc") as DraftReadResult.Ready).draft)
+    }
+    @Test fun corruptRecoveryIsNotOverwrittenByOpeningTheNote()=runTest {
+        val root=temporary.newFolder();val file=File(root,"doc.json").apply { writeText("broken") }
+        assertEquals(DraftReadResult.Failed,FileTextDraftRepository(root,backgroundScope).read("doc"))
+        assertEquals("broken",file.readText())
+    }
+    @Test fun deletingNoteRemovesPrivateDraftAndRejectsLateEditorWrites()=runTest {
+        val root=temporary.newFolder();val repo=FileTextDraftRepository(root,backgroundScope)
+        repo.save(draft("Recoverable"));runCurrent();advanceTimeBy(201);runCurrent()
+        assertTrue(File(root,"doc.json").exists())
+        repo.save(draft("Queued"));repo.deleteDocument("doc")
+        repo.save(draft("Late from removed screen"));runCurrent();advanceTimeBy(201);runCurrent()
+        assertFalse(File(root,"doc.json").exists())
+        assertNull((FileTextDraftRepository(root,backgroundScope).read("doc") as DraftReadResult.Ready).draft)
+    }
+}

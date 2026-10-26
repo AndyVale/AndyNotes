@@ -40,6 +40,7 @@ dependencies {
     implementation(project(":core:contracts"))
     implementation(project(":core:document"))
     implementation(project(":engine:ink"))
+    implementation(project(":engine:text"))
     implementation(project(":engine:pdf"))
     implementation(libs.androidx.activity.compose)
     implementation(composeBom)

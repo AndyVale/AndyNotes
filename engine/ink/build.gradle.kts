@@ -29,6 +29,7 @@ kotlin {
 
 dependencies {
     api(project(":core:document"))
+    implementation(project(":engine:text"))
     implementation(project(":core:contracts"))
     implementation(libs.androidx.core.ktx)
     api(libs.androidx.ink.authoring)

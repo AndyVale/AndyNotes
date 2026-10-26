@@ -76,6 +76,9 @@ internal fun CompactEditorToolbar(
     onLassoSettings: (LassoSettings) -> Unit,
     onExportPdf: (PdfExportMode)->Unit = {},
     onRedo: () -> Unit = {},
+
+    onWritingStyle:(com.andyvale.notetaking.core.document.TextStyle)->Unit = {},
+    compactForText:Boolean = false,
 ) {
     val effectiveTool=state.buttonTool ?: state.selectedTool
     val effectiveEraser=state.buttonTool?.takeIf { it==InkTool.STROKE_ERASER || it==InkTool.REGULAR_ERASER } ?: state.eraserTool
@@ -84,11 +87,11 @@ internal fun CompactEditorToolbar(
     val selectedPage = state.document?.pages?.firstOrNull { it.id == state.currentPageId }
     val selectedColors = remember(selectedPage?.layers, state.selectedStrokeIds) {
         if (state.selectedStrokeIds.isEmpty()) emptySet() else selectedPage?.layers
-            ?.flatMap { it.elements }?.filterIsInstance<DocumentElement.InkStroke>()
-            ?.filter { it.id in state.selectedStrokeIds }?.map { it.brush.colorArgb.toInt() }?.toSet().orEmpty()
+            ?.flatMap { it.elements }?.filter { it is DocumentElement.InkStroke || it is DocumentElement.TextElement }
+            ?.filter { it.id in state.selectedStrokeIds }?.map { it.colorArgb.toInt() }?.toSet().orEmpty()
     }
     Column(Modifier.fillMaxWidth().testTag("editor_toolbar")) {
-        Row(Modifier.fillMaxWidth().dismissOnFilteredContact { onOpenTool(null) }, verticalAlignment = Alignment.CenterVertically) {
+        if(!compactForText)Row(Modifier.fillMaxWidth().dismissOnFilteredContact { onOpenTool(null) }, verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text(stringResource(R.string.editor_back_action)) }
             TextButton(onClick = onRename, modifier = Modifier.weight(1f).testTag("editor_title")) {
                 Text(state.document?.title ?: stringResource(R.string.editor_default_title), modifier = Modifier.fillMaxWidth(),
@@ -116,7 +119,7 @@ internal fun CompactEditorToolbar(
                         modifier=Modifier.testTag("export_pdf_annotations"))
                 }
             }
-            Text(when (state.saveStatus) {
+            if(!compactForText)Text(if(state.textDraft!=null) stringResource(R.string.editor_text_draft_status) else when (state.saveStatus) {
                 SaveStatus.SAVED -> stringResource(R.string.editor_saved_status, state.durableRevision)
                 SaveStatus.SAVING -> stringResource(R.string.editor_saving_status)
                 SaveStatus.FAILED -> stringResource(R.string.editor_failed_status)
@@ -125,7 +128,7 @@ internal fun CompactEditorToolbar(
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 16.dp).testTag("save_status"))
         }
-        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 24.dp).dismissOnFilteredContact { onOpenTool(null) },
+        if(!compactForText)FlowRow(Modifier.fillMaxWidth().padding(horizontal = 24.dp).dismissOnFilteredContact { onOpenTool(null) },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             itemVerticalAlignment = Alignment.CenterVertically) {
             ToolMenuButton("pen_tool", stringResource(R.string.editor_pen_tool), R.drawable.ic_pen,
@@ -190,9 +193,15 @@ internal fun CompactEditorToolbar(
             ToolMenuButton("text_tool",stringResource(R.string.editor_text_tool),R.drawable.ic_text,
                 selected=effectiveTool==InkTool.TEXT,expanded=false,
                 onClick={onSelectTool(InkTool.TEXT);onOpenTool(null)},onLongClick={onSelectTool(InkTool.TEXT);onOpenTool(null)}) {}
+            ToolMenuButton("writing_tool",stringResource(R.string.editor_writing_tool),R.drawable.ic_writing,
+                selected=effectiveTool==InkTool.WRITING,expanded=openTool=="writing",
+                onClick={onSelectTool(InkTool.WRITING);onOpenTool(null)},
+                onLongClick={onSelectTool(InkTool.WRITING);onOpenTool("writing")}) {
+                WritingMenu(state.textDraft?.style ?: state.writingStyle,state.penColors.colors.favorites,onWritingStyle)
+            }
             Row {
-                ToolbarIcon(R.drawable.ic_undo, R.string.editor_undo_action, "undo", state.canUndo, onUndo)
-                ToolbarIcon(R.drawable.ic_redo, R.string.editor_redo_action, "redo", state.canRedo, onRedo)
+                ToolbarIcon(R.drawable.ic_undo, R.string.editor_undo_action, "undo", state.canUndo && state.textDraft==null, onUndo)
+                ToolbarIcon(R.drawable.ic_redo, R.string.editor_redo_action, "redo", state.canRedo && state.textDraft==null, onRedo)
             }
             val count = state.document?.pages?.size ?: 0
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -1,6 +1,9 @@
 package com.andyvale.notetaking.feature.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -68,6 +71,18 @@ fun EditorRoute(
         onCancelPdf=viewModel::cancelPdf,
         onPdfFeedback=viewModel::pdfFeedback,
         onBack = onBack,
+        onRequestLeaveText = viewModel::requestLeaveText,
+        onBeginText = viewModel::beginText,
+        onEditText = viewModel::editText,
+        onTextDraftChanged = viewModel::updateTextDraft,
+        onWritingStyle = viewModel::setWritingStyle,
+        onCommitText = viewModel::commitTextDraft,
+        onCancelText = viewModel::cancelTextDraft,
+        onStayText = viewModel::stayInText,
+        onRestoreText = viewModel::restoreTextDraft,
+        onDiscardRecoveredText = viewModel::discardRecoveredText,
+        onRetryTextDraft = viewModel::retryTextDraft,
+        onElementSelectionEdit = viewModel::editSelectedElements,
         onRenameDocument = viewModel::renameDocument,
         onSelectTool = viewModel::selectTool,
         onSelectPenSize = viewModel::selectPenSize,
@@ -155,6 +170,14 @@ fun EditorScreen(
     onConfirmHistory: () -> Unit = {},
     onDismissHistory: () -> Unit = {},
     onGoToHistoryPage: () -> Unit = {},
+    onRequestLeaveText: ((()->Unit)->Unit) = { it() },
+    onBeginText:(Float,Float)->Unit = {_,_->},
+    onEditText:(DocumentElement.TextElement)->Unit = {},
+    onTextDraftChanged:(com.andyvale.notetaking.core.document.TextDraft)->Unit = {},
+    onWritingStyle:(com.andyvale.notetaking.core.document.TextStyle)->Unit = {},
+    onCommitText:()->Unit = {}, onCancelText:()->Unit = {}, onStayText:()->Unit = {},
+    onRestoreText:()->Unit = {}, onDiscardRecoveredText:()->Unit = {}, onRetryTextDraft:()->Unit = {},
+    onElementSelectionEdit: ((String,Map<String,DocumentElement>,Map<String,DocumentElement?>,Map<String,List<DocumentElement>>)->Boolean)? = null,
 ) {
     var showRename by rememberSaveable { mutableStateOf(false) }
     var openTool by rememberSaveable { mutableStateOf<String?>(null) }
@@ -163,38 +186,47 @@ fun EditorScreen(
         currentInfo = androidx.navigationevent.NavigationEventInfo.None)
     if (androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner.current != null) {
         androidx.navigationevent.compose.NavigationBackHandler(backState,
-            isBackEnabled = openTool != null, onBackCompleted = { openTool = null })
+            isBackEnabled = openTool != null || state.textDraft!=null, onBackCompleted = { if(openTool!=null)openTool=null else onRequestLeaveText(onBack) })
     }
     val document = state.document
     val currentPageIndex = document?.pages?.indexOfFirst { it.id == state.currentPageId }
         ?.takeIf { it >= 0 } ?: 0
     val currentPage = document?.pages?.getOrNull(currentPageIndex)
     val dismissTool by androidx.compose.runtime.rememberUpdatedState<() -> Unit>({ openTool = null })
-    Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
+    val keyboard=androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val openToolSettings:(String?)->Unit={ tool -> if(tool=="writing")keyboard?.hide();openTool=tool }
+    val compactTextControls=state.textDraft!=null
+    Scaffold(modifier = modifier.fillMaxSize(),contentWindowInsets=androidx.compose.foundation.layout.WindowInsets.safeDrawing.union(androidx.compose.foundation.layout.WindowInsets.ime)) { innerPadding ->
+        Column(Modifier.fillMaxSize().padding(innerPadding)) {
             CompactEditorToolbar(
-                onExportPdf=onExportPdf,
-                state = state, pageIndex = currentPageIndex, openTool = openTool,
-                onOpenTool = { openTool = it },
-                onBack = { openTool = null; onBack() },
-                onRename = { openTool = null; showRename = true },
+                onExportPdf={ mode -> onRequestLeaveText { onExportPdf(mode) } },
+                state = state, onWritingStyle=onWritingStyle, compactForText=compactTextControls, pageIndex = currentPageIndex, openTool = openTool,
+                onOpenTool = openToolSettings,
+                onBack = { openTool = null; onRequestLeaveText(onBack) },
+                onRename = { openTool = null; onRequestLeaveText { showRename = true } },
                 onLassoSettings = onLassoSettings,
-                onSelectTool = onSelectTool, onSelectPenSize = onSelectPenSize,
-                onSelectEraserSize = onSelectEraserSize, onSelectPenColor = onSelectPenColor,
+                onSelectTool = { tool -> if(tool==InkTool.WRITING && state.textDraft!=null)Unit else onRequestLeaveText { onSelectTool(tool) } },
+                onSelectPenSize = { size -> onRequestLeaveText { onSelectPenSize(size) } },
+                onSelectEraserSize = { size -> onRequestLeaveText { onSelectEraserSize(size) } },
+                onSelectPenColor = { color -> onRequestLeaveText { onSelectPenColor(color) } },
                 onToggleFavoriteColor = onToggleFavoriteColor,
                 onRetryColors = onRetryColorPreferences,
-                onPreviousPage = { openTool = null; onPreviousPage() },
-                onNextPage = { openTool = null; onNextPage() },
-                onAddPage = { openTool = null; onAddPage() },
-                onDeletePage = { openTool = null; onDeletePage() },
-                onPaper = { openTool = null; showPaper = true },
+                onPreviousPage = { openTool = null; onRequestLeaveText(onPreviousPage) },
+                onNextPage = { openTool = null; onRequestLeaveText(onNextPage) },
+                onAddPage = { openTool = null; onRequestLeaveText(onAddPage) },
+                onDeletePage = { openTool = null; onRequestLeaveText(onDeletePage) },
+                onPaper = { openTool = null; onRequestLeaveText { showPaper = true } },
                 onUndo = { openTool = null; onUndo() },
                 onRedo = { openTool = null; onRedo() },
             )
+            if(state.textDraft!=null) TextDraftBar(state,onCommitText,onCancelText,onRetryTextDraft,
+                compactTextControls,openTool=="writing",openToolSettings,onWritingStyle,{onRequestLeaveText(onBack)})
+            if(state.recoverableTextDraft!=null) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
+                Text(stringResource(R.string.editor_recover_text),Modifier.weight(1f))
+                TextButton(onClick=onRestoreText) { Text(stringResource(R.string.editor_restore_text)) }
+                TextButton(onClick=onDiscardRecoveredText) { Text(stringResource(R.string.editor_discard_text)) }
+            }
+            state.textError?.let { Text(it,Modifier.padding(horizontal=16.dp).testTag("text_error"),color=MaterialTheme.colorScheme.error) }
             state.pendingHistory?.let { notice ->
                 androidx.compose.foundation.layout.FlowRow(
                     modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer)
@@ -257,6 +289,12 @@ fun EditorScreen(
                             .testTag("ink_surface"),
                         update = { surface ->
                             val view=surface.ink
+                            view.onTextPlacementRequested=onBeginText
+                            view.onEditTextRequested=onEditText
+                            view.onTextDraftChanged=onTextDraftChanged
+                            view.textDraft=state.textDraft
+                            view.textCommitting=state.textCommitting
+                            view.onElementSelectionEdit=onElementSelectionEdit
                             view.inputResetToken=state.inputResetToken
                             view.undoSequenceToken=state.undoSequenceToken
                             surface.feedback=onPdfFeedback
@@ -323,6 +361,11 @@ fun EditorScreen(
             } },
             dismissButton = { TextButton(onDismissPaperResize) { Text(stringResource(R.string.editor_cancel_action)) } })
     }
+    if(state.pendingDraftExit) AlertDialog(onDismissRequest=onStayText,
+        title={Text(stringResource(R.string.editor_finish_text))},
+        text={Text(stringResource(R.string.editor_finish_text_detail))},
+        confirmButton={TextButton(onClick=onCommitText,enabled=!state.textCommitting && state.textDraft?.text?.isNotBlank()==true) { Text(stringResource(R.string.editor_apply_text)) }},
+        dismissButton={Row { TextButton(onClick=onCancelText,enabled=!state.textCommitting) { Text(stringResource(R.string.editor_discard_text)) };TextButton(onClick=onStayText) { Text(stringResource(R.string.editor_stay_text)) } }})
     if (showRename) {
         RenameNoteDialog(state.document?.title.orEmpty(),onDismiss={ showRename=false },onConfirm={ name ->
             showRename=false

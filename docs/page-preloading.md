@@ -127,3 +127,10 @@ existing Tokenizer note opened at Saved revision 1936 and navigated to page 2 of
 2 with the toolbar available. SHA-256 maps of all 18 private library, PDF-asset
 and recovery files matched before installation and after this read-only check.
 No original strokes or pages were added, removed, transformed or recolored.
+
+## Typed layouts — 26 October 2026
+
+Prepared typed-text layouts share the existing page cache and byte budget. Their
+measured preparation CPU time participates in the same speculative-work policy;
+text-heavy pages are not treated as free to prepare. Font programs are bundled
+app resources, not duplicated managed note assets. See [typed text](typed-text.md).

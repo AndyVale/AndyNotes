@@ -1,0 +1,86 @@
+[
+  {
+    "font": "DejaVu Sans",
+    "text": "SANS bold=false italic=false\nTyped text proof: café, naïve, città.\nGreek: α β γ Δ Ω. Symbols: ∑ ∞ ≠.\nExplicit lines: office fi fl ﬁ; é.",
+    "x": 36,
+    "y": 48,
+    "size": 14
+  },
+  {
+    "font": "DejaVu Sans Italic",
+    "text": "SANS bold=false italic=true\nTyped text proof: café, naïve, città.\nGreek: α β γ Δ Ω. Symbols: ∑ ∞ ≠.\nExplicit lines: office fi fl ﬁ; é.",
+    "x": 36,
+    "y": 48,
+    "size": 14
+  },
+  {
+    "font": "DejaVu Sans Bold",
+    "text": "SANS bold=true italic=false\nTyped text proof: café, naïve, città.\nGreek: α β γ Δ Ω. Symbols: ∑ ∞ ≠.\nExplicit lines: office fi fl ﬁ; é.",
+    "x": 36,
+    "y": 48,
+    "size": 14
+  },
+  {
+    "font": "DejaVu Sans Bold Italic",
+    "text": "SANS bold=true italic=true\nTyped text proof: café, naïve, città.\nGreek: α β γ Δ Ω. Symbols: ∑ ∞ ≠.\nExplicit lines: office fi fl ﬁ; é.",
+    "x": 36,
+    "y": 48,
+    "size": 14
+  },
+  {
+    "font": "DejaVu Serif",
+    "text": "SERIF bold=false italic=false\nTyped text proof: café, naïve, città.\nGreek: α β γ Δ Ω. Symbols: ∑ ∞ ≠.\nExplicit lines: office fi fl ﬁ; é.",
+    "x": 36,
+    "y": 48,
+    "size": 14
+  },
+  {
+    "font": "DejaVu Serif Italic",
+    "text": "SERIF bold=false italic=true\nTyped text proof: café, naïve, città.\nGreek: α β γ Δ Ω. Symbols: ∑ ∞ ≠.\nExplicit lines: office fi fl ﬁ; é.",
+    "x": 36,
+    "y": 48,
+    "size": 14
+  },
+  {
+    "font": "DejaVu Serif Bold",
+    "text": "SERIF bold=true italic=false\nTyped text proof: café, naïve, città.\nGreek: α β γ Δ Ω. Symbols: ∑ ∞ ≠.\nExplicit lines: office fi fl ﬁ; é.",
+    "x": 36,
+    "y": 48,
+    "size": 14
+  },
+  {
+    "font": "DejaVu Serif Bold Italic",
+    "text": "SERIF bold=true italic=true\nTyped text proof: café, naïve, città.\nGreek: α β γ Δ Ω. Symbols: ∑ ∞ ≠.\nExplicit lines: office fi fl ﬁ; é.",
+    "x": 36,
+    "y": 48,
+    "size": 14
+  },
+  {
+    "font": "DejaVu Sans Mono",
+    "text": "MONO bold=false italic=false\nTyped text proof: café, naïve, città.\nGreek: α β γ Δ Ω. Symbols: ∑ ∞ ≠.\nExplicit lines: office fi fl ﬁ; é.",
+    "x": 36,
+    "y": 48,
+    "size": 14
+  },
+  {
+    "font": "DejaVu Sans Mono Italic",
+    "text": "MONO bold=false italic=true\nTyped text proof: café, naïve, città.\nGreek: α β γ Δ Ω. Symbols: ∑ ∞ ≠.\nExplicit lines: office fi fl ﬁ; é.",
+    "x": 36,
+    "y": 48,
+    "size": 14
+  },
+  {
+    "font": "DejaVu Sans Mono Bold",
+    "text": "MONO bold=true italic=false\nTyped text proof: café, naïve, città.\nGreek: α β γ Δ Ω. Symbols: ∑ ∞ ≠.\nExplicit lines: office fi fl ﬁ; é.",
+    "x": 36,
+    "y": 48,
+    "size": 14
+  },
+  {
+    "font": "DejaVu Sans Mono Bold Italic",
+    "text": "MONO bold=true italic=true\nTyped text proof: café, naïve, città.\nGreek: α β γ Δ Ω. Symbols: ∑ ∞ ≠.\nExplicit lines: office fi fl ﬁ; é.",
+    "x": 36,
+    "y": 48,
+    "size": 14
+  }
+]

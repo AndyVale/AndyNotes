@@ -315,3 +315,7 @@ context; selection recoloring still leaves pen preferences unchanged. Temporary
 Lasso uses its binding's shape/inclusion without replacing the normal Lasso menu
 settings. Toggle is session-only and survives page/view recreation; holds do not
 restore as pressed after interruption.
+
+## Text writing — 26 October 2026
+
+A fixed writing icon follows the unchanged PDF Text selection icon and precedes Undo. Tap selects writing; long press opens uniform font/size/bold/italic/color controls. Tap the page or an existing text box to edit; Done/Cancel stays reachable above the keyboard. Leaving asks Apply/Discard/Stay. Writing preferences remain independent of pen colors. Mixed lasso selections hide incompatible transforms and offer Edit for a single text box. See [typed-text behavior](typed-text.md).

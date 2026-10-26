@@ -434,6 +434,49 @@ class EditorViewModelTest {
     private fun EditorViewModel.currentPageForTest() = uiState.value.document!!.pages
         .first { it.id == uiState.value.currentPageId }
 
+    @Test fun typingIsOneUndoableEditAndCancelDoesNotChangeDocumentOrPenPreferences()=runTest(dispatcher.scheduler) {
+        val session=FakeDocumentSession(blankDocument());val prefs=FakeColorPreferences();val drafts=FakeDrafts()
+        val vm=EditorViewModel("document",FakeRepository(session),SequenceIds(),prefs,textDrafts=drafts,
+            textMeasurer=com.andyvale.notetaking.core.contracts.TextMeasurer { _,_->com.andyvale.notetaking.core.contracts.TextMeasurement(80f,30f) })
+        runCurrent();val colors=prefs.penColors.value
+        vm.beginText(20f,30f);vm.updateTextDraft(vm.uiState.value.textDraft!!.copy(text="Hello café\nαβ",selectionStart=5,selectionEnd=5));runCurrent()
+        assertEquals(0,session.state.value.document.revision)
+        assertEquals(5,drafts.value?.selectionStart)
+        vm.commitTextDraft();runCurrent()
+        assertNull(vm.uiState.value.textDraft);assertEquals(1,session.state.value.document.revision)
+        val text=session.state.value.document.pages.single().layers.single().elements.single() as DocumentElement.TextElement
+        vm.editText(text);vm.updateTextDraft(vm.uiState.value.textDraft!!.copy(text="Canceled"));vm.cancelTextDraft();runCurrent()
+        assertEquals(text,session.state.value.document.pages.single().layers.single().elements.single())
+        assertEquals(colors,prefs.penColors.value)
+        vm.setVisiblePages(setOf("page"));vm.undo();runCurrent()
+        assertTrue(session.state.value.document.pages.single().layers.single().elements.isEmpty())
+        vm.redo();runCurrent();assertEquals(text,session.state.value.document.pages.single().layers.single().elements.single())
+    }
+    @Test fun leavingTextRequiresExplicitChoiceAndFailedLayoutRetainsDraft()=runTest(dispatcher.scheduler) {
+        val session=FakeDocumentSession(blankDocument());var leave=0
+        val vm=EditorViewModel("document",FakeRepository(session),SequenceIds(),FakeColorPreferences(),
+            textMeasurer=com.andyvale.notetaking.core.contracts.TextMeasurer { _,_->error("Unsupported text layout") })
+        runCurrent();vm.beginText(20f,30f);vm.updateTextDraft(vm.uiState.value.textDraft!!.copy(text="Draft"))
+        vm.requestLeaveText { leave++ };assertTrue(vm.uiState.value.pendingDraftExit);assertEquals(0,leave)
+        vm.stayInText();assertNotNull(vm.uiState.value.textDraft)
+        vm.requestLeaveText { leave++ };vm.commitTextDraft();runCurrent()
+        assertNotNull(vm.uiState.value.textDraft);assertEquals(0,leave);assertNotNull(vm.uiState.value.textError)
+        assertEquals(0,session.state.value.document.revision)
+        vm.cancelTextDraft();assertEquals(1,leave)
+    }
+    @Test fun recoveredDraftRestoresCursorAndConflictBecomesANewBox()=runTest(dispatcher.scheduler) {
+        val old=DocumentElement.TextElement("old","Before",com.andyvale.notetaking.core.document.TextStyle(),1f,2f,60f,15f)
+        val changed=old.copy(text="Changed on page")
+        val document=blankDocument().let { it.copy(pages=listOf(it.pages.single().copy(layers=listOf(com.andyvale.notetaking.core.document.NoteLayer("layer",listOf(changed)))))) }
+        val drafts=FakeDrafts().apply { value=com.andyvale.notetaking.core.document.TextDraft("document","page",old.id,"Recover me",old.style,1f,2f,old,3,5) }
+        val vm=EditorViewModel("document",FakeRepository(FakeDocumentSession(document)),SequenceIds(),FakeColorPreferences(),textDrafts=drafts)
+        runCurrent();assertNotNull(vm.uiState.value.recoverableTextDraft);vm.restoreTextDraft()
+        val recovered=vm.uiState.value.textDraft!!
+        assertNull(recovered.original);assertTrue(recovered.elementId!=old.id)
+        assertEquals(3,recovered.selectionStart);assertEquals(5,recovered.selectionEnd)
+        assertEquals(changed,vm.uiState.value.document!!.pages.single().layers.single().elements.single())
+    }
+
     private fun blankDocument() = DocumentFactory.blankA4(
         documentId = "document",
         pageId = "page",
@@ -528,4 +571,14 @@ private class FakeColorPreferences : com.andyvale.notetaking.core.contracts.Edit
     override fun selectPenColor(argb: Int) { penColors.value = penColors.value.copy(colors = penColors.value.colors.select(argb)) }
     override fun toggleFavoriteColor(argb: Int) { penColors.value = penColors.value.copy(colors = penColors.value.colors.toggleFavorite(argb)) }
     override fun retrySave() = Unit
+}
+
+private class FakeDrafts:com.andyvale.notetaking.core.contracts.TextDraftRepository {
+    var value:com.andyvale.notetaking.core.document.TextDraft?=null
+    override val writes=MutableStateFlow<Map<String,com.andyvale.notetaking.core.contracts.DraftWriteState>>(emptyMap())
+    override suspend fun read(documentId:String)=com.andyvale.notetaking.core.contracts.DraftReadResult.Ready(value)
+    override fun save(draft:com.andyvale.notetaking.core.document.TextDraft) { value=draft }
+    override fun clear(documentId:String) { value=null }
+    override fun retry(documentId:String) {}
+    override suspend fun deleteDocument(documentId:String) { value=null }
 }

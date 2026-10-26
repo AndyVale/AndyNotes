@@ -574,3 +574,7 @@ A completed queued gesture survives later hover exit. Source-page navigation,
 explicit history reset, device loss and cancellation still invalidate provisional
 input. Lasso completion consumes remaining contact until physical UP. Synthetic
 transitions bypass selection icons and preserve samples, pressure and page origin.
+
+## Typed boxes and mixed selection — 26 October 2026
+
+The shared contact filter handles writing-tool placement and the native on-page text field; a writing tap requests a box without creating ink. Second-finger navigation retains its existing priority. IME composition is not replaced during draft rebinding. Lasso treats typed boxes as rectangular objects and prepares new layouts on its ordered worker. Erasers affect ink only. Text-containing groups permit translation and positive proportional scaling; side stretch, mirrors and rotation are hidden. The private clipboard can carry immutable text across notes. See [typed-text details and limits](typed-text.md).

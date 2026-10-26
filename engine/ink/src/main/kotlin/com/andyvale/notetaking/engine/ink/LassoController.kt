@@ -14,7 +14,7 @@ import kotlin.math.PI
 
 /** Owns provisional gestures and worker generations; nothing here changes document truth. */
 internal class LassoController(
-    context: Context,
+    private val context: Context,
     private val strokes: () -> List<SelectionStroke>,
     private val preview: (Set<String>, StrokeTransform) -> Unit,
     private val meshPreview: (Map<String,androidx.ink.strokes.Stroke>) -> Unit,
@@ -23,6 +23,7 @@ internal class LassoController(
     private val changed: (Set<String>) -> Unit,
     private val ready: () -> Unit,
     private val failed: () -> Unit,
+    private val editText: (DocumentElement.TextElement) -> Unit = {},
     private val clipboard: StrokeClipboard = ApplicationStrokeClipboard.instance,
     private val newIdentity: () -> String = { java.util.UUID.randomUUID().toString() },
 ) {
@@ -30,7 +31,7 @@ internal class LassoController(
     var settings = LassoSettings()
     var ids: Set<String> = emptySet(); private set
     private var page: NotePage? = null
-    private var worker = LassoWorker()
+    private var worker = LassoWorker(context)
     private var generation = 0
     private val transform = Matrix()
     private val inverse = Matrix()
@@ -205,7 +206,7 @@ internal class LassoController(
                         retainedFrame?.let { liveFrame=RectF(it).apply { editTransform.toMatrix().mapRect(this) } }
                     } else {
                         val resize=requireNotNull(current.resize)
-                        editTransform=resize.at(documentPoint(x,y))
+                        editTransform=resize.at(documentPoint(x,y),allowFlip=current.sources.none { it.source is DocumentElement.TextElement }).let { constrainTextScale(it,current.sources) }
                         liveFrame=RectF(resize.frame).apply { editTransform.toMatrix().mapRect(this) }
                     }
                     if(current.action.isSide) requestSidePreview(current) else preview(ids,editTransform)
@@ -285,11 +286,15 @@ internal class LassoController(
             if(generation==token) publish(edit)
         },failed={ if(generation==token) { isCommitting=false; cancel(); failed(); ready() } })
     }
+    private fun constrainTextScale(value:StrokeTransform,entries:List<SelectionStroke>):StrokeTransform {
+        val sizes=entries.mapNotNull { (it.source as? DocumentElement.TextElement)?.style?.sizePoints }
+        return if(sizes.isEmpty())value else value.copy(scale=value.scale.coerceIn(sizes.maxOf { 1f/it },sizes.minOf { 512f/it }),mirrorX=false,mirrorY=false)
+    }
     private fun selected()=strokes().filter { it.source.id in ids }
     private fun selectedBounds(entries: List<SelectionStroke>): RectF? {
         var result:RectF?=null
-        entries.forEach { entry -> entry.rendered.shape.computeBoundingBox()?.let {
-            val box=RectF(it.xMin,it.yMin,it.xMax,it.yMax)
+        entries.forEach { entry -> entry.bounds()?.let {
+            val box=RectF(it)
             if(result==null) result=box else result?.union(box)
         } }
         return result
@@ -298,6 +303,7 @@ internal class LassoController(
         if(isCommitting) return
         if(gesture!=null) cancel()
         when(action) {
+            SelectionAction.EDIT -> (selected().singleOrNull()?.source as? DocumentElement.TextElement)?.let(editText)
             SelectionAction.DELETE -> delete()
             SelectionAction.COPY,SelectionAction.CUT -> {
                 val entries=selected(); val bounds=selectedBounds(entries) ?: return
@@ -319,7 +325,7 @@ internal class LassoController(
                     val vertical=action==SelectionAction.RESIZE_T || action==SelectionAction.RESIZE_B
                     val x=if(vertical) 0f else (if(action==SelectionAction.SCALE_TL || action==SelectionAction.SCALE_BL || action==SelectionAction.RESIZE_L) -1 else 1)*frame.width()*0.1f
                     val y=if(horizontal) 0f else (if(action==SelectionAction.SCALE_TL || action==SelectionAction.SCALE_TR || action==SelectionAction.RESIZE_T) -1 else 1)*frame.height()*0.1f
-                    editTransform=resize.at(LassoPoint(x,y))
+                    editTransform=constrainTextScale(resize.at(LassoPoint(x,y),allowFlip=entries.none { it.source is DocumentElement.TextElement }),entries)
                     liveFrame=RectF(frame).apply { editTransform.toMatrix().mapRect(this) }
                 } else editTransform=StrokeTransform(bounds.centerX(),bounds.centerY(),
                     scale=if(action.name.startsWith("SCALE_")) 1.1f else 1f,
@@ -337,8 +343,7 @@ internal class LassoController(
         val current=page ?: return
         val originals=selected(); if(originals.isEmpty()) return
         var order=current.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.InkStroke>().maxOfOrNull { it.captureOrder } ?: -1
-        val destinations=current.layers.associate { layer -> layer.id to layer.elements.filterIsInstance<DocumentElement.InkStroke>()
-            .filter { it.id in ids }.map { it.copy(id=newIdentity(),captureOrder=++order) } }.filterValues { it.isNotEmpty() }
+        val destinations=current.layers.associate { layer -> layer.id to layer.elements.filter { it.id in ids }.map { it.withIdentity(newIdentity(),++order) } }.filterValues { it.isNotEmpty() }
         val scale=FloatArray(9).also(transform::getValues)[Matrix.MSCALE_X]
         insert(current.id,originals.associate { it.source.id to it.source },destinations,12*density/scale,12*density/scale)
     }
@@ -348,11 +353,11 @@ internal class LassoController(
         val current=page ?: return
         val layer=current.layers.firstOrNull() ?: return
         var order=current.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.InkStroke>().maxOfOrNull { it.captureOrder } ?: -1
-        val copies=snapshot.strokes.map { it.copy(id=newIdentity(),captureOrder=++order) }
+        val copies=snapshot.strokes.map { it.withIdentity(newIdentity(),++order) }
         insert(current.id,emptyMap(),mapOf(layer.id to copies),point.x-snapshot.centerX,point.y-snapshot.centerY)
     }
-    private fun insert(pageId:String, expected:Map<String,DocumentElement.InkStroke>,
-        destinations:Map<String,List<DocumentElement.InkStroke>>,dx:Float,dy:Float) {
+    private fun insert(pageId:String, expected:Map<String,DocumentElement>,
+        destinations:Map<String,List<DocumentElement>>,dx:Float,dy:Float) {
         val token=generation
         isCommitting=true
         worker.insert(pageId,expected,destinations,dx,dy,complete={ edit ->
@@ -365,7 +370,7 @@ internal class LassoController(
         if(gesture!=null) cancel()
         if(page?.id!=pageId || ids!=requestedIds || ids.isEmpty()) return true
         val entries=selected()
-        if(entries.all { it.source.brush.colorArgb.toInt()==argb }) return true
+        if(entries.all { it.source.colorArgb.toInt()==argb }) return true
         val token=generation
         isCommitting=true
         worker.recolor(pageId,entries,argb,complete={ edit -> if(generation==token) publish(edit) },
@@ -404,17 +409,19 @@ internal class LassoController(
         val previewMatrix=editTransform.toMatrix()
         val box=RectF()
         var initialized=false
-        selected.forEach { entry -> entry.rendered.shape.computeBoundingBox()?.let { bounds ->
-            val r=RectF(bounds.xMin,bounds.yMin,bounds.xMax,bounds.yMax)
+        selected.forEach { entry -> entry.bounds()?.let { bounds ->
+            val r=RectF(bounds)
             previewMatrix.mapRect(r); transform.mapRect(r)
             if(!initialized) { box.set(r); initialized=true } else box.union(r)
         } }
         val frame=(liveFrame ?: retainedFrame)?.let { RectF(it).apply { transform.mapRect(this) } }
+        overlay.compatibleOnly=selected.any { it.source is DocumentElement.TextElement }
+        overlay.canEditText=selected.singleOrNull()?.source is DocumentElement.TextElement
         overlay.update(if(initialized) box else null,transform,frame)
     }
     fun detach() { cancel(); generation++; isCommitting=false; worker.close() }
-    fun attach() { worker=LassoWorker(); worker.prepare(strokes()); refresh() }
-    private enum class Action { LASSO,DRAG,DUPLICATE,DELETE,COPY,CUT,PASTE,SCALE_TL,SCALE_TR,SCALE_BL,SCALE_BR,RESIZE_L,RESIZE_R,RESIZE_T,RESIZE_B,ROTATE,MIRROR_H,MIRROR_V;
+    fun attach() { worker=LassoWorker(context); worker.prepare(strokes()); refresh() }
+    private enum class Action { LASSO,DRAG,EDIT,DUPLICATE,DELETE,COPY,CUT,PASTE,SCALE_TL,SCALE_TR,SCALE_BL,SCALE_BR,RESIZE_L,RESIZE_R,RESIZE_T,RESIZE_B,ROTATE,MIRROR_H,MIRROR_V;
         val isSide get()=name.startsWith("RESIZE_")
         val isResize get()=isSide || name.startsWith("SCALE_")
         val isTransform get()=this==DRAG || this==ROTATE || isResize

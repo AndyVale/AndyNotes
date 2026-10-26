@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":core:contracts"))
     implementation(project(":engine:pdf"))
     implementation(project(":engine:ink"))
+    implementation(project(":engine:text"))
     implementation(libs.hilt.android)
     implementation(libs.kotlinx.coroutines.android)
     ksp(libs.hilt.compiler)

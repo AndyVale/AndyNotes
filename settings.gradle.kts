@@ -39,6 +39,7 @@ include(
     ":data:transfer",
     ":engine:ink",
     ":engine:pdf",
+    ":engine:text",
     ":feature:editor",
     ":feature:library",
     ":feature:settings",

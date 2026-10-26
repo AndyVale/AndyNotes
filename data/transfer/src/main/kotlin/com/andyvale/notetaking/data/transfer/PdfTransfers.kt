@@ -135,8 +135,12 @@ class AndroidPdfTransfer @Inject constructor(
                 // A descriptor lease remains valid if the note is deleted during export.
                 val source=references.singleOrNull()?.let { checkNotNull(captured).assets.getValue(it) }
                 try {
+                    val hasText=document.pages.any { page -> page.layers.any { layer -> layer.elements.any { it is DocumentElement.TextElement } } }
+                    val composed=if(hasText)temporary(".text-overlay.pdf") else null
+                    try {
+                    if(composed!=null)withContext(Dispatchers.Default) { composed.outputStream().use { writeAppOverlay(context,document,it) } }
                     DataOutputStream(request.outputStream()).use { output ->
-                        output.writeInt(0x50444633);output.writeInt(if(mode==PdfExportMode.VIEWING_PRINTING) 0 else 1);output.writeInt(document.pages.size)
+                        output.writeInt(if(hasText)0x50444634 else 0x50444633);output.writeInt(if(mode==PdfExportMode.VIEWING_PRINTING) 0 else 1);output.writeInt(document.pages.size)
                         document.pages.forEachIndexed { index,page ->
                             currentCoroutineContext().ensureActive()
                             progress(PdfProgress("Preparing page ${index+1} of ${document.pages.size}…",index.toFloat()/document.pages.size))
@@ -146,6 +150,7 @@ class AndroidPdfTransfer @Inject constructor(
                             output.writeInt(when(background) { is PageBackground.Ruled->1;is PageBackground.SquareGrid->2;else->0 })
                             output.writeFloat(when(background) { is PageBackground.Ruled->background.spacingPoints;is PageBackground.SquareGrid->background.spacingPoints;else->24f })
                             output.writeInt(when(background) { is PageBackground.Ruled->background.lineColorArgb.toInt();is PageBackground.SquareGrid->background.lineColorArgb.toInt();else->0xffd7dee8.toInt() })
+                            if(hasText) { output.writeInt(if(page.layers.any { it.elements.isNotEmpty() })1 else 0);return@forEachIndexed }
                             val shapes=withContext(Dispatchers.Default) {
                                 prepareInkVectorOutlines(page.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.InkStroke>())
                             }
@@ -159,9 +164,15 @@ class AndroidPdfTransfer @Inject constructor(
                             check(request.length()<=8L*1024*1024) { "The vector export exceeds the current size limit." }
                         }
                     }
+                    composed?.let { check(it.length()<=60L*1024*1024) { "The text overlay exceeds the supported size." }
+                        java.io.FileOutputStream(request,true).use { raw -> DataOutputStream(raw).use { output ->
+                            output.writeInt(it.length().toInt());it.inputStream().use { input -> input.copyTo(output) }
+                        } }
+                    }
                     progress(PdfProgress("Building PDF…",0.7f))
                     val input=source?.let { ParcelFileDescriptor.dup(it.fd) } ?: ParcelFileDescriptor.open(empty,ParcelFileDescriptor.MODE_READ_ONLY)
                     input.use { operation(PdfOperation.EXPORT,it,result,request) }
+                    } finally { composed?.delete() }
                 } finally { source?.close() }
                 progress(PdfProgress("Verifying PDF…",0.85f))
                 readMutex.withLock { operation(PdfOperation.INSPECT,result,validation) }

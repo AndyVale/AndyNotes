@@ -7,6 +7,7 @@ enum class InkTool {
     PEN,
     LASSO,
     TEXT,
+    WRITING,
     STROKE_ERASER,
     REGULAR_ERASER,
 }

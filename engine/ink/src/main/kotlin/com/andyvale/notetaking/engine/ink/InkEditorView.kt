@@ -149,8 +149,43 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     fun setPdfBackground(pageId:String, bitmap:android.graphics.Bitmap?) {
         if(page?.id==pageId) committedView.setPdfBackground(bitmap)
     }
+    val textTypesetter = com.andyvale.notetaking.engine.text.TextTypesetter(context)
     private val committedView = CommittedInkView(context)
+    var onTextPlacementRequested:(Float,Float)->Unit={_,_->}
+    var onTextDraftChanged:(com.andyvale.notetaking.core.document.TextDraft)->Unit={}
+    private val writingOverlay=TextWritingOverlay(context,textTypesetter) { onTextDraftChanged(it) }
+    var textDraft:com.andyvale.notetaking.core.document.TextDraft?=null
+        set(value) {
+            if(field==value)return
+            if(field!=null && value==null)writingOverlay.hideKeyboard()
+            field=value;committedView.editingTextId=value?.original?.id;writingOverlay.bind(value);committedView.invalidate();reportInputActivity()
+        }
+    internal val textEditorForTesting:android.widget.EditText get()=writingOverlay.editor
+    /** Freeze the accepted draft while its immutable layout is being prepared. */
+    var textCommitting: Boolean = false
+        set(value) { field = value; writingOverlay.editor.isEnabled = !value }
+    private val writingPenTap=WritingTap(ViewConfiguration.get(context),true,::requestWriting)
+    private val writingFingerTap=WritingTap(ViewConfiguration.get(context),false,::requestWriting)
+    private fun textAt(x:Float,y:Float):DocumentElement.TextElement? {
+        if(!mapToDocument(x,y))return null
+        val px=mappedPoint[0];val py=mappedPoint[1]
+        return page?.layers?.flatMap { it.elements }?.asReversed()?.filterIsInstance<DocumentElement.TextElement>()?.firstOrNull {
+            px>=it.xPoints && py>=it.yPoints && px<=it.xPoints+it.widthPoints && py<=it.yPoints+it.heightPoints
+        }
+    }
+    private fun requestWriting(x:Float,y:Float) {
+        if(textDraft!=null)return
+        val text=textAt(x,y)
+        if(text!=null)onEditTextRequested(text)
+        else if(mapToDocument(x,y))onTextPlacementRequested(mappedPoint[0],mappedPoint[1])
+    }
     private val inProgressView = InProgressStrokesView(context)
+    private var liveInkWidth = 0
+    private var liveInkHeight = 0
+    private val liveInkAllocation by lazy {
+        context.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
+    }
+    internal val liveInkSizeForTesting get() = inProgressView.width to inProgressView.height
     private val hoverPreviewView = HoverPreviewView(context)
     var lassoSettings = com.andyvale.notetaking.core.document.LassoSettings()
         set(value) { field=value; selection.settings=value }
@@ -158,13 +193,21 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     var newStrokeIdentity: () -> String = { java.util.UUID.randomUUID().toString() }
     /** Completed document-point edit with expected sources; true requires publication via [setPage]. */
     var onSelectionEdit: (String, Map<String, DocumentElement.InkStroke>, Map<String, DocumentElement.InkStroke?>, Map<String,List<DocumentElement.InkStroke>>) -> Boolean = { _,_,_,_ -> false }
+    var onElementSelectionEdit: ((String, Map<String,DocumentElement>,Map<String,DocumentElement?>,Map<String,List<DocumentElement>>) -> Boolean)? = null
+    var onEditTextRequested: (DocumentElement.TextElement) -> Unit = {}
     var onSelectionError: () -> Unit = {}
     private val selection = LassoController(context,
         strokes = { committedView.selectionStrokes },
         preview = committedView::setSelectionPreview,
         meshPreview = { committedView.setSelectionMeshPreview(it);onSelectionMeshPreviewReadyForTesting?.invoke() },
         prepareEdit = committedView::prepareSelectionEdit,
-        submit = { onSelectionEdit(it.pageId,it.expected,it.replacements,it.insertions) },
+        submit = { edit ->
+            onElementSelectionEdit?.invoke(edit.pageId,edit.expected,edit.replacements,edit.insertions) ?: run {
+                if(edit.expected.values.any { it !is DocumentElement.InkStroke } || edit.replacements.values.any { it!=null && it !is DocumentElement.InkStroke } || edit.insertions.values.flatten().any { it !is DocumentElement.InkStroke }) false
+                else onSelectionEdit(edit.pageId,edit.expected.mapValues { it.value as DocumentElement.InkStroke },
+                    edit.replacements.mapValues { it.value as? DocumentElement.InkStroke },edit.insertions.mapValues { it.value.filterIsInstance<DocumentElement.InkStroke>() })
+            }
+        }, editText = { onEditTextRequested(it) },
         changed = { onSelectionChanged(it) }, ready = { resumeDeferredInput() },
         failed = { onSelectionError() }, newIdentity = { newStrokeIdentity() })
     private val pasteHold = PenPasteHold(this,selection::canOfferPasteAt,
@@ -376,6 +419,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         )
         addView(selection.overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(pdfText.overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(writingOverlay, LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
         committedView.onLayerMemoryChanged={ onRenderMemoryChanged(it) }
         inProgressView.addFinishedStrokesListener(this)
         inProgressView.eagerInit()
@@ -443,6 +487,22 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         if (wasWaiting) resumeDeferredInput()
     }
 
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        // Ink 1.0 destroys/recreates hardware buffers on every SurfaceView resize.
+        // IME animation and the draft bar can resize the viewport on consecutive
+        // frames while those buffers are still drawing. Allocate the window's
+        // maximum bounds once, including space released by a shrinking toolbar;
+        // the parent clips this live surface to the real canvas.
+        // Input, page fitting and all ordinary children still use the actual size.
+        liveInkWidth = maxOf(liveInkWidth, liveInkAllocation.width(), measuredWidth)
+        liveInkHeight = maxOf(liveInkHeight, liveInkAllocation.height(), measuredHeight)
+        inProgressView.measure(
+            MeasureSpec.makeMeasureSpec(liveInkWidth, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(liveInkHeight, MeasureSpec.EXACTLY),
+        )
+    }
+
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         resetInputForWindowTransition()
@@ -455,6 +515,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
 
     private fun resetInputForWindowTransition(preserveUndoSequence: Boolean = false) {
+        writingPenTap.cancel();writingFingerTap.cancel()
         penContacts.reset();pendingPenCompletion.clear();pendingPenPublication.clear();shortcutRouter.releaseHolds();penButtons.reset();publishShortcut()
         if (!preserveUndoSequence) undoDetector.reset()
         menuTapDetector.reset()
@@ -476,7 +537,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private fun reportInputActivity() {
         val active=activeMode!=null || selection.penActive || pdfText.penActive || pasteHold.isActive ||
             fingerFilter.hasEligibleContacts || deferredInput.isNotEmpty() || selection.isCommitting ||
-            eraserGesture?.finished==true || awaitingEraserPage!=null
+            eraserGesture?.finished==true || awaitingEraserPage!=null || textDraft!=null
         if(active!=inputReportedActive) { inputReportedActive=active;onInputActivityChanged(active) }
     }
     override fun dispatchTouchEvent(event: MotionEvent):Boolean {
@@ -521,7 +582,11 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             parent?.requestDisallowInterceptTouchEvent(false)
         }
         val actionToolType = event.getToolType(event.actionIndex)
-        fingerFilter.onTouchEvent(event, penActive = activeMode != null || selection.penActive || pasteHold.isActive || pdfText.penActive)
+        fingerFilter.onTouchEvent(event, penActive = activeMode != null || selection.penActive || pasteHold.isActive || pdfText.penActive || writingPenTap.isActive || writingOverlay.penActive)
+        if(textDraft!=null) {
+            if((0 until event.pointerCount).any { event.getToolType(it)==MotionEvent.TOOL_TYPE_STYLUS || event.getToolType(it)==MotionEvent.TOOL_TYPE_ERASER })writingOverlay.handle(event)
+            return true
+        }
         if(effectiveTool==InkTool.TEXT) {
             val containsPen=(0 until event.pointerCount).any { index ->
                 event.getToolType(index)==MotionEvent.TOOL_TYPE_STYLUS || event.getToolType(index)==MotionEvent.TOOL_TYPE_ERASER
@@ -535,8 +600,9 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             }
             return true
         }
-        if(!continuingInput && pasteHold.onEvent(event,effectiveTool==InkTool.PEN || effectiveTool==InkTool.LASSO)) return true
-        if (activeMode == null && (!continuingInput || effectiveTool==InkTool.LASSO) &&
+        if(!continuingInput && pasteHold.onEvent(event,effectiveTool==InkTool.PEN || effectiveTool==InkTool.LASSO || effectiveTool==InkTool.WRITING)) return true
+        val writeOnText=effectiveTool==InkTool.WRITING && textAt(event.getX(event.actionIndex),event.getY(event.actionIndex))!=null && selection.overlay.actionAt(event.getX(event.actionIndex),event.getY(event.actionIndex))==null
+        if (activeMode == null && !writeOnText && (!continuingInput || effectiveTool==InkTool.LASSO) &&
             !(processingInput?.shortcut==true && (effectiveTool==InkTool.STROKE_ERASER || effectiveTool==InkTool.REGULAR_ERASER)) &&
             selection.handlePen(event, effectiveTool == InkTool.LASSO, allowEraser=processingInput?.nativeEraser==false,
                 forceLasso=(continuingInput || processingInput?.shortcut==true) && effectiveTool==InkTool.LASSO)) {
@@ -545,6 +611,12 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
                 onMenuDismissRequested(); undoDetector.reset(); cancelFingerNavigation(event)
             }
             return true
+        }
+        if(effectiveTool==InkTool.WRITING) {
+            if((event.actionMasked==MotionEvent.ACTION_DOWN || event.actionMasked==MotionEvent.ACTION_POINTER_DOWN) && actionToolType==MotionEvent.TOOL_TYPE_STYLUS) {
+                onMenuDismissRequested();undoDetector.reset();cancelFingerNavigation(event)
+            }
+            writingPenTap.handle(event);return true
         }
         if (activeMode == null &&
             (event.actionMasked == MotionEvent.ACTION_DOWN ||
@@ -583,7 +655,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 
     override fun dispatchHoverEvent(event: MotionEvent): Boolean {
         signalTime=event.eventTime
-        if(hasWindowFocus())requestFocus()
+        if(hasWindowFocus() && textDraft==null)requestFocus()
         penButtons.motion(event)
         val pointerIndex = event.actionIndex
         val toolType = if (pointerIndex in 0 until event.pointerCount) {
@@ -875,6 +947,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         committedView.setTransform(currentPage, documentToView)
         selection.setTransform(documentToView)
         pdfText.setTransform(documentToView)
+        writingOverlay.setTransform(documentToView)
         refreshHoverPreview()
     }
 
@@ -901,13 +974,17 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             gestureViewport = floatArrayOf(viewportScale, viewportPanX, viewportPanY)
         }
+        if(textDraft!=null && event.pointerCount<=1) { writingOverlay.handle(event);return }
+        if(effectiveTool==InkTool.WRITING && event.pointerCount>1)writingFingerTap.cancel()
         if (effectiveTool==InkTool.TEXT && pdfText.handle(event,false)) {
             menuTapDetector.reset();return
         }
-        if (selection.handleFinger(event)) {
+        val writingOnText=effectiveTool==InkTool.WRITING && textAt(event.x,event.y)!=null && selection.overlay.actionAt(event.x,event.y)==null
+        if (!writingOnText && selection.handleFinger(event)) {
             menuTapDetector.reset(); undoDetector.reset(); cancelFingerNavigation(event)
             return
         }
+        if(effectiveTool==InkTool.WRITING)writingFingerTap.handle(event)
         if (allowUndo) menuTapDetector.onTouchEvent(event) else menuTapDetector.reset()
         if (!allowUndo) undoDetector.reset()
         if (allowUndo && undoDetector.onTouchEvent(event)) {
@@ -956,7 +1033,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     )
 
     private fun refreshHoverPreview() {
-        if (!isStylusHoverActive || (effectiveTool == InkTool.LASSO || effectiveTool==InkTool.TEXT) || !mapToDocument(hoverX, hoverY)) {
+        if (!isStylusHoverActive || (effectiveTool == InkTool.LASSO || effectiveTool==InkTool.TEXT || effectiveTool==InkTool.WRITING) || !mapToDocument(hoverX, hoverY)) {
             hoverPreviewView.hide()
             return
         }
@@ -1152,6 +1229,11 @@ private class CommittedInkView(context: Context) : View(context) {
     private val cache = mutableMapOf<String, CachedStroke>()
     private var renderedStrokes: List<CachedStroke> = emptyList()
     private var chunks: List<RenderChunk> = emptyList()
+    private sealed interface RenderItem
+    private data class CachedText(val source:DocumentElement.TextElement,val prepared:com.andyvale.notetaking.engine.text.PreparedText):RenderItem
+    private val textCache=mutableMapOf<String,CachedText>()
+    private var orderedItems:List<RenderItem> = emptyList()
+    var editingTextId:String?=null
     val chunkCount: Int get() = chunks.size
     val selectionStrokes: List<SelectionStroke> get() = selectionSnapshot
     private var selectionSnapshot: List<SelectionStroke> = emptyList()
@@ -1161,12 +1243,13 @@ private class CommittedInkView(context: Context) : View(context) {
     private var selectionMeshes: Map<String,Stroke> = emptyMap()
     val selectionPreviewMeshes get()=selectionMeshes
     fun prepareSelectionEdit(edit: SelectionEdit) {
-        edit.replacements.forEach { (id, stroke) -> if(stroke != null) {
+        edit.replacements.forEach { (id, stroke) -> if(stroke is DocumentElement.InkStroke) {
             edit.meshes[id]?.let { preparedFragments[stroke.samples] = it to (cache[id]?.group ?: nextGroup++) }
         } }
+        edit.texts.forEach { (id,value) -> textCache[id]=CachedText(value.first,value.second) }
         edit.insertions.values.forEach { inserted ->
             var group=nextGroup++
-            inserted.forEachIndexed { index,stroke ->
+            inserted.filterIsInstance<DocumentElement.InkStroke>().forEachIndexed { index,stroke ->
                 if(index>0 && index%32==0) group=nextGroup++
                 edit.meshes[stroke.id]?.let { preparedFragments[stroke.samples]=it to group }
             }
@@ -1210,6 +1293,7 @@ private class CommittedInkView(context: Context) : View(context) {
         val chunks: List<RenderChunk>,
         val nextGroup: Int,
         val transform: Matrix,
+        val texts: Map<String,CachedText>,
     )
     private val retainedPages = LinkedHashMap<String, RetainedPage>()
     private var cacheWindow=emptySet<String>()
@@ -1236,12 +1320,14 @@ private class CommittedInkView(context: Context) : View(context) {
             return
         }
         retainedPages.remove(current.id)?.chunks?.forEach { it.node.discardDisplayList() }
-        retainedPages[current.id] = RetainedPage(cache.toMap(), chunks, nextGroup, Matrix(documentToView))
+        retainedPages[current.id] = RetainedPage(cache.toMap(), chunks, nextGroup, Matrix(documentToView),textCache.toMap())
     }
 
     var preparedPage:PreparedInkPage?=null
     fun needsPreparation(page:NotePage):Boolean {
         val available = retainedStrokes(page)
+        val availableText=if(this.page?.id==page.id)textCache else retainedPages[page.id]?.texts.orEmpty()
+        if(page.layers.any { layer -> layer.elements.any { it is DocumentElement.TextElement && availableText[it.id]?.source!==it } })return true
         var strokes=0;var samples=0L
         page.layers.forEach { layer -> layer.elements.forEach { element ->
             if(element is DocumentElement.InkStroke && available[element.id]?.domain !== element) {
@@ -1257,7 +1343,7 @@ private class CommittedInkView(context: Context) : View(context) {
         .filterIsInstance<DocumentElement.InkStroke>().mapNotNull { domain ->
             available[domain.id]?.takeIf { it.domain===domain }?.let { domain.id to (domain to it.sdk) }
         }.toMap(), available.mapNotNull { (id,stroke) -> stroke.outline?.let { id to it } }.toMap(),
-            available.mapValues { it.value.estimatedBytes })
+            available.mapValues { it.value.estimatedBytes },texts=(if(this.page?.id==page.id)textCache else retainedPages[page.id]?.texts.orEmpty()).mapValues { it.value.source to it.value.prepared })
     }
 
     fun setPage(page: NotePage) {
@@ -1267,6 +1353,7 @@ private class CommittedInkView(context: Context) : View(context) {
             pdfBackground = null
             cache.clear()
             cache.putAll(restored?.cache.orEmpty())
+            textCache.clear();textCache.putAll(restored?.texts.orEmpty())
             chunks = restored?.chunks.orEmpty()
             nextGroup = restored?.nextGroup ?: 0
             documentToView.set(restored?.transform ?: Matrix())
@@ -1293,12 +1380,25 @@ private class CommittedInkView(context: Context) : View(context) {
             updatedStrokes += rendered
         }
         renderedStrokes = updatedStrokes
-        selectionSnapshot = updatedStrokes.map { SelectionStroke(it.domain,it.sdk) }
+        val allElements=page.layers.flatMap { it.elements }
+        allElements.filterIsInstance<DocumentElement.TextElement>().forEach { source ->
+            if(textCache[source.id]?.source!==source) {
+                val value=preparedPage?.texts?.get(source.id)?.takeIf { it.first===source }
+                    ?: error("Text layout must be prepared before publication.")
+                textCache[source.id]=CachedText(source,value.second)
+            }
+        }
+        textCache.keys.retainAll(allElements.mapTo(hashSetOf()) { it.id })
+        selectionSnapshot = allElements.mapNotNull { source -> when(source) {
+            is DocumentElement.InkStroke -> cache[source.id]?.let { SelectionStroke(source,it.sdk) }
+            is DocumentElement.TextElement -> textCache[source.id]?.let { SelectionStroke(source,text=it.prepared) }
+        } }
+        val positions=allElements.mapIndexed { index,e -> e.id to index }.toMap()
         val updatedChunks = ArrayList<RenderChunk>()
         var first = 0
         while (first < renderedStrokes.size) {
             var end = first + 1
-            while (end < renderedStrokes.size && end-first < 32 && renderedStrokes[end].group == renderedStrokes[first].group) end++
+            while (end < renderedStrokes.size && end-first < 32 && renderedStrokes[end].group == renderedStrokes[first].group && positions.getValue(renderedStrokes[end].domain.id)==positions.getValue(renderedStrokes[end-1].domain.id)+1) end++
             val strokes = renderedStrokes.subList(first, end).toList()
             val previous = oldChunks[strokes.first()]
             updatedChunks += previous?.takeIf { old -> old.strokes.size == strokes.size && strokes.indices.all { old.strokes[it] === strokes[it] } }
@@ -1309,6 +1409,8 @@ private class CommittedInkView(context: Context) : View(context) {
         retainedChunks.addAll(updatedChunks)
         chunks.filterNot { it in retainedChunks }.forEach { it.node.discardDisplayList() }
         chunks = updatedChunks
+        val firstChunks=chunks.associateBy { it.strokes.first().domain.id }
+        orderedItems=allElements.mapNotNull { element -> if(element is DocumentElement.TextElement)textCache[element.id] else firstChunks[element.id] }
         val liveIds = domainStrokes.mapTo(HashSet()) { it.id }
         cache.keys.retainAll(liveIds)
         pendingStrokes = emptyList()
@@ -1372,7 +1474,9 @@ private class CommittedInkView(context: Context) : View(context) {
                     // combined area to two viewports; widely scattered chunks stay display-list only.
                     val viewportArea = width.toLong()*height
                     var remainingLayerPixels = viewportArea*2
-                    chunks.forEach { chunk ->
+                    orderedItems.forEach { item ->
+                        if(item is CachedText) { drawText(this,item);return@forEach }
+                        val chunk=item as RenderChunk
                         val bounds = RectF(chunk.documentBounds)
                         if(chunk.strokes.any { it.domain.id in selectionIds }) {
                             bounds.union(RectF(chunk.documentBounds).apply { selectionMatrix.mapRect(this) })
@@ -1415,7 +1519,10 @@ private class CommittedInkView(context: Context) : View(context) {
                         drawRenderNode(chunk.node)
                     }
                     if (pendingStrokes.isNotEmpty()) drawStrokes(this, emptyList())
-                } else drawStrokes(this, renderedStrokes)
+                } else {
+                    orderedItems.forEach { item -> when(item) { is CachedText -> drawText(this,item);is RenderChunk -> drawStrokes(this,item.strokes) } }
+                    if(pendingStrokes.isNotEmpty())drawStrokes(this,emptyList())
+                }
             }
         } finally { android.os.Trace.endSection() }
         val layerBytes=chunks.sumOf { if(it.layer)(it.node.right-it.node.left).toLong()*(it.node.bottom-it.node.top)*4 else 0L }
@@ -1449,7 +1556,15 @@ private class CommittedInkView(context: Context) : View(context) {
             if (strokes === renderedStrokes || strokes.isEmpty()) pendingStrokes.forEach(scope::drawStroke)
         }
     }
-    private class RenderChunk(val strokes: List<CachedStroke>) {
+    private fun drawText(canvas:Canvas,item:CachedText) {
+        if(item.source.id==editingTextId)return
+        canvas.withSave {
+            concat(documentToView)
+            if(item.source.id in selectionIds)concat(selectionMatrix)
+            translate(item.source.xPoints,item.source.yPoints);item.prepared.draw(this)
+        }
+    }
+    private class RenderChunk(val strokes: List<CachedStroke>):RenderItem {
         val node = android.graphics.RenderNode("ink-chunk")
         var dirty = true
         var layer = false

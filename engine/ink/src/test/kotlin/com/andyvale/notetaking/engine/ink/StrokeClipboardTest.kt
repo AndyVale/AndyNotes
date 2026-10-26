@@ -14,7 +14,7 @@ class StrokeClipboardTest {
         samples.clear();sources.clear()
         val snapshot=requireNotNull(clipboard.snapshot)
         assertEquals(1,snapshot.strokes.size)
-        assertEquals(StrokeSample(3f,4f,10,0.6f,0.2f,0.3f,true),snapshot.strokes.single().samples.single())
+        assertEquals(StrokeSample(3f,4f,10,0.6f,0.2f,0.3f,true),(snapshot.strokes.single() as DocumentElement.InkStroke).samples.single())
         try { (snapshot.strokes as MutableList).clear();fail("Snapshot must be immutable") } catch (_:UnsupportedOperationException) {}
         clipboard.clear();assertNull(clipboard.snapshot)
     }

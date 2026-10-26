@@ -16,7 +16,7 @@ internal class AnchoredResize(val frame:RectF, val handle:SelectionAction, priva
     private val start=LassoPoint(if(vertical) frame.centerX() else if(left) frame.left else frame.right,
         if(horizontal) frame.centerY() else if(top) frame.top else frame.bottom)
 
-    fun at(point:LassoPoint):StrokeTransform {
+    fun at(point:LassoPoint,allowFlip:Boolean=true):StrokeTransform {
         val vx=start.x-anchor.x;val vy=start.y-anchor.y
         val x=vx+point.x-down.x;val y=vy+point.y-down.y
         return when {
@@ -25,7 +25,8 @@ internal class AnchoredResize(val frame:RectF, val handle:SelectionAction, priva
             else -> {
                 // Project onto the original diagonal to retain aspect ratio. Crossing the
                 // fixed corner reverses both axes continuously instead of clamping there.
-                val factor=safe((x*vx+y*vy)/(vx*vx+vy*vy))
+                val projected=(x*vx+y*vy)/(vx*vx+vy*vy)
+                val factor=if(allowFlip)safe(projected) else projected.coerceIn(0.001f,100f)
                 StrokeTransform(anchor.x,anchor.y,scale=abs(factor),mirrorX=factor<0f,mirrorY=factor<0f)
             }
         }

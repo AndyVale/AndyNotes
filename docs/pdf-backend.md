@@ -206,3 +206,7 @@ interiors, and empty genuine counters. This changes future export appearance;
 PDFs already exported with gaps must be re-exported from their editable notes.
 Imported PDF backgrounds remain immutable. No PDF dependency or private document
 format changes, and no original PDF is rewritten.
+
+## Typed-text composition — 26 October 2026
+
+When a note contains typed text, Android prepares one ordered vector/text overlay using the same bundled fonts/layout as the canvas; isolated QPDF copies the original pages and places that overlay. Viewing/printing exposes ordinary selectable PDF text. With annotations retains the app-content group in a printable Stamp appearance; its text selection depends on the viewer and is not returned by PDFium page-text extraction. Source PDFs stay immutable and fractional page dimensions remain. The ink-only path remains supported. See [synthetic text checks](../testing/text/README.md).

@@ -109,7 +109,8 @@ internal class FileDocumentStore(
                 val cached=legacyRead?.takeIf { it.file==target && it.bytes==target.length() && it.modified==target.lastModified() && it.document.get()===document }
                 val existing=if(cached==null)readEnvelope(target) else StoredDocumentEnvelope(cached.schema,document)
 
-                val same=if(existing.schemaVersion==CURRENT_SCHEMA_VERSION) existing==envelope else existing.document==document
+                val same=if(existing.schemaVersion==CURRENT_SCHEMA_VERSION) existing==envelope
+                    else if(existing.schemaVersion>=5) readSnapshot(target)==document else existing.document==document
                 check(same) { "A different note revision already uses this identity." }
                 directorySync(directory)
                 if(existing.schemaVersion==CURRENT_SCHEMA_VERSION)return@withContext
@@ -241,7 +242,7 @@ internal class FileDocumentStore(
         try {
             val version=storageVersion(file)
             if(version !in SUPPORTED_SCHEMA_VERSIONS)throw UnsupportedStorageVersionException("This note was written by an unsupported storage version.")
-            if(version==CURRENT_SCHEMA_VERSION && file.length()>MAX_MANIFEST_BYTES)throw StorageCorruptionException("Saved note metadata is too large.")
+            if(version>=5 && file.length()>MAX_MANIFEST_BYTES)throw StorageCorruptionException("Saved note metadata is too large.")
             return json.decodeFromString(StoredDocumentEnvelope.serializer(),file.readText())
         } catch(e:UnsupportedStorageVersionException) { throw e }
         catch(e:StorageCorruptionException) { throw e }
@@ -252,7 +253,7 @@ internal class FileDocumentStore(
         val envelope=readEnvelope(file)
         try {
             val document=envelope.document
-            if(envelope.schemaVersion<CURRENT_SCHEMA_VERSION) {
+            if(envelope.schemaVersion<5) {
                 document.requireValid()
                 legacyRead=LegacyRead(file,file.length(),file.lastModified(),envelope.schemaVersion,WeakReference(document))
                 return document
@@ -283,7 +284,7 @@ internal class FileDocumentStore(
         val retained=HashSet<String>()
         // Preserve dependencies of all retained valid revisions; uncertainty forbids reclamation.
         try { revisionFiles(directory).forEach { file ->
-            if(storageVersion(file)==CURRENT_SCHEMA_VERSION)readEnvelope(file).pageBlobs.values.filterNotNull().forEach { retained+=it.sha256+".page" }
+            if(storageVersion(file)>=5)readEnvelope(file).pageBlobs.values.filterNotNull().forEach { retained+=it.sha256+".page" }
         } } catch(_:Exception) { return }
         File(directory.parentFile,"pages").listFiles().orEmpty().filter { it.name.endsWith(".page") && it.name !in retained }
             .forEach { check(it.delete()) { "Unable to prune unused page recovery data." } }
@@ -345,7 +346,7 @@ internal class FileDocumentStore(
     )
 
     private companion object {
-        const val CURRENT_SCHEMA_VERSION = 5
+        const val CURRENT_SCHEMA_VERSION = 6
         val SUPPORTED_SCHEMA_VERSIONS = 1..CURRENT_SCHEMA_VERSION
         const val MAX_MANIFEST_BYTES = 16 * 1024 * 1024
         const val MAX_LEGACY_BYTES = 128L * 1024 * 1024
