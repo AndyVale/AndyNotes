@@ -51,6 +51,7 @@ class XoppCodecTest {
         declarations.forEach { reject(it+document(),XoppRejected.Reason.UNSUPPORTED) }
         reject("<?fetch href='https://attacker.invalid'?>"+document(),XoppRejected.Reason.UNSUPPORTED)
         reject(document("<text xmlns=\"urn:other\"/>"),XoppRejected.Reason.UNSUPPORTED)
+        reject(document().replace("<xournal ","<xournal xmlns:unused=\"urn:unknown\" "),XoppRejected.Reason.UNSUPPORTED)
     }
     @Test fun unsafeDependencyReferencesCannotBecomeFilesystemAuthority() {
         listOf("../secret.pdf","/private/secret.pdf","file:secret.pdf","https://host/a.pdf","a\\b.pdf").forEach { name ->

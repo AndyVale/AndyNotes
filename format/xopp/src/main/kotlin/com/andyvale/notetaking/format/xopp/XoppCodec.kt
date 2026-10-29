@@ -78,6 +78,7 @@ class XoppCodec(private val limits: XoppLimits = XoppLimits(), private val nanoT
         private var assetBytes = 0L
         private var rootFinished = false
         override fun startDTD(name: String?, publicId: String?, systemId: String?) = reject(Reason.UNSUPPORTED)
+        override fun startPrefixMapping(prefix: String?, uri: String?) = reject(Reason.UNSUPPORTED)
         override fun resolveEntity(publicId: String?, systemId: String?): InputSource = reject(Reason.REFERENCE)
         override fun skippedEntity(name: String?) = reject(Reason.UNSUPPORTED)
         override fun processingInstruction(target: String?, data: String?) = reject(Reason.UNSUPPORTED)
