@@ -1,0 +1,44 @@
+{
+  "date": "2026-10-29",
+  "milestone": 1,
+  "productionCodeChanged": false,
+  "storageVersionsVerified": {
+    "snapshot": 8,
+    "pageRecord": 4,
+    "draftRecord": 3
+  },
+  "desktop": {
+    "version": "1.3.8",
+    "commit": "938bdb8d",
+    "backend": "PANGOCAIRO_BACKEND=fc",
+    "fonts": "bundled DejaVu 2.37, twelve files",
+    "freshProcessRenders": 9,
+    "untouchedPixelComparison": "passed",
+    "negativeResults": [
+      "Same-session PDF export omitted two Mono rows; fresh reopen rendered all twelve",
+      "Same-session formula PDF export crashed in vendor Poppler/Cairo; durable file and fresh exports succeeded"
+    ]
+  },
+  "checks": {
+    "trustedCorpus": "passed",
+    "renderedEvidence": "passed",
+    "modelStorageTextUnitTests": "passed",
+    "debugAssembly": "passed",
+    "lint": "passed",
+    "localLinks": "passed",
+    "diffCheck": "passed",
+    "TCLMarkdownLayout": "6 passed",
+    "emulatorAPI33MarkdownLayout": "6 passed",
+    "TCLOfflineMath": "3 passed",
+    "emulatorAPI33OfflineMath": "3 passed"
+  },
+  "notVerified": [
+    "Android Studio sync/launch",
+    "Human physical pen",
+    "Android XOPP import/render/edit (not implemented)",
+    "Native GUI attachment authoring",
+    "Native-generated PNG formula fixture"
+  ],
+  "productionTabletUpdate": false,
+  "privateArtifactsCommitted": false
+}

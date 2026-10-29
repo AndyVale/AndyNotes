@@ -1,0 +1,7 @@
+DejaVu Sans
+DejaVu Sans Mono
+DejaVu Serif
+Monospace
+Sans
+Serif
+System-ui

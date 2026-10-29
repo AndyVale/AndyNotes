@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "status": "M1 mapping demonstration only; not a production schema",
+  "fingerprint": "c490805d3843546b0be544dd62e43925ce29707086ad9f450948b19eb2620452",
+  "appSource": {
+    "frame": "Wrapped frame: first line\nsecond line with larger",
+    "selectedCharacterSizes": [
+      {
+        "text": "larger",
+        "points": 19.5
+      }
+    ],
+    "markdown": "# Markdown heading\n*emphasis and plain text*",
+    "background": "#fff2cc"
+  },
+  "rule": "Restore only on exact, unique projected content match; otherwise keep desktop content and archive source without applying it."
+}
