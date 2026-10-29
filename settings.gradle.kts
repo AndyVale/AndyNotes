@@ -37,6 +37,7 @@ include(
     ":core:document",
     ":data:library",
     ":data:transfer",
+    ":format:xopp",
     ":engine:ink",
     ":engine:pdf",
     ":engine:text",
