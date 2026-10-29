@@ -49,5 +49,7 @@
   "fixtures/projection-candidate.xopp": "7cfd8fa910287e77202dd2b334964ee2514530de0e5d35ebdd914edfbd7938ea",
   "fixtures/projection-desktop-saved.xopp": "7c1817e34a5f8f831ae626143ebe1b898ea7090759133aac28753bb2d97761f1",
   "fixtures/unsupported-desktop-saved.xopp": "9688c3f4733875eb06d671943ffc7ea2eb584aaf5e33fff5220c01a9526c8708",
-  "fixtures/unsupported-probe.xopp": "db58ef3df6f7cb18769eb29cb1cf11780237a9ce5f03fd2222a8e3f6d62aaea0"
+  "fixtures/unsupported-probe.xopp": "db58ef3df6f7cb18769eb29cb1cf11780237a9ce5f03fd2222a8e3f6d62aaea0",
+  "fixtures/hostile-formula-action.xopp": "09dcde4959070085ad521c37905a9b30f58b7e086c34046d2fdb2aac8c5fd121",
+  "fixtures/untrusted-formula-source.xopp": "66cf62460cf8f75e702aa08ce6c2899a3aea623cadd32a9a1eab47f01202c9b9"
 }

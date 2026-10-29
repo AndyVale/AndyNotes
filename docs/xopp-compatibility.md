@@ -1,5 +1,9 @@
 # Xournal++ exchange: Milestone 1 review
 
+This page preserves the Milestone 1 research record. The subsequently approved
+import implementation and its narrower Android limits are documented in
+[Milestone 2 import](xopp-import.md).
+
 Status: compatibility research and synthetic desktop proof only, 2026-10-29.
 No production codec, import UI, export UI, or storage migration is implemented by
 this milestone. Milestone 2 requires approval. Existing app text, Markdown,

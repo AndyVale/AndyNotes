@@ -1,0 +1,8 @@
+xopp-Message: 20:43:52.105: Setting LANG and LC_MESSAGES to en_US.UTF-8
+
+(com.github.xournalpp.xournalpp:31950): xopp-WARNING **: 20:43:52.148: LoadHandler::parseXml: Wrong count of points (2)
+
+
+(com.github.xournalpp.xournalpp:31950): xopp-WARNING **: 20:43:52.148: LoadHandler::parseXml: XML Parser error: Wrong count of points (2)
+
+xopp-Message: 20:43:52.148: XML Parser error: Wrong count of points (2)

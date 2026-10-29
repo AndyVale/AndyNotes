@@ -5,6 +5,18 @@ This directory contains synthetic evidence and test-only authoring/check tools.
 It does **not** implement a production importer/exporter or security boundary.
 `verify_proof.py` intentionally reads only this small trusted corpus.
 
+The production Kotlin importer added in Milestone 2 lives in `format/xopp` and
+`data/transfer`; see [its review and limits](../../docs/xopp-import.md).
+`verify_import_evidence.py` checks the recorded synthetic Android export artifacts
+with Pillow/pypdf, including nested vector forms, desktop formula pixels and the
+explicitly retained phone continuous-page verification gap. It does not turn a
+recorded result into a newly executed device test.
+`hostile-formula-action.xopp` is a synthetic mutation of the native formula cache
+adding a PDF JavaScript action; it must be refused. `untrusted-formula-source.xopp`
+replaces only its source with an inert `\\input{file:///synthetic-private-sentinel}`
+probe, retaining the valid cache. Import must preserve the string without running
+it. Neither probe is claimed to be desktop-authored content.
+
 ## Provenance
 
 * `native-authored.xopp`: actual Xournal++ 1.3.8 Lua API authored six pages,

@@ -1,0 +1,231 @@
+{
+  "date": "2026-10-29",
+  "status": "Implementation review; broader phone continuous-page verification remains unresolved",
+  "baseline": {
+    "desktop": "Xournal++ 1.3.8, commit 938bdb8d",
+    "fonts": "Bundled twelve DejaVu 2.37 files, fontconfig-only PangoCairo fc",
+    "desktop_dmg_sha256": "7d992ef097afd6db304cb9df70615e67f1a1de412e06f7dc8f907fcde3b7d6d7"
+  },
+  "local_checks": {
+    "jdk": "Android Studio.app/Contents/jbr/Contents/Home",
+    "command": "./gradlew :format:xopp:test :core:document:test :data:library:testDebugUnitTest :engine:ink:testDebugUnitTest :engine:text:testDebugUnitTest :feature:editor:testDebugUnitTest :feature:library:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest lintDebug -PxoppProof=true",
+    "result": "BUILD SUCCESSFUL",
+    "unit_reports": {
+      "format/xopp": {
+        "tests": 11,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "core/document": {
+        "tests": 72,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "data/library": {
+        "tests": 75,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "engine/ink": {
+        "tests": 69,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "engine/text": {
+        "tests": 6,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "feature/editor": {
+        "tests": 66,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "feature/library": {
+        "tests": 22,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    },
+    "app_lint": "0 errors, 5 warnings: dependency update notices (4), proof-label unused app_name (1)",
+    "latest_followup": "./gradlew :format:xopp:test :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug -PxoppProof=true \u2014 BUILD SUCCESSFUL",
+    "documentation": "verify_proof.py, verify_rendered.py and git diff --check passed; link check recorded at review"
+  },
+  "devices": {
+    "TCL 9469X Android 16": {
+      "XoppWorkflowTest": {
+        "tests": 5,
+        "failures": 0
+      },
+      "XoppReopenTest": {
+        "tests": 1,
+        "failures": 0
+      },
+      "XoppUiTest": {
+        "tests": 1,
+        "failures": 0
+      },
+      "NativeElementsDeviceTest": {
+        "tests": 2,
+        "failures": 0
+      },
+      "MarkdownEditingDeviceTest": {
+        "tests": 3,
+        "failures": 0
+      },
+      "TextToolConsistencyDeviceTest": {
+        "tests": 4,
+        "failures": 0
+      },
+      "TextFieldReviewDeviceTest": {
+        "tests": 7,
+        "failures": 0
+      },
+      "MarkdownLayoutProofTest": {
+        "tests": 6,
+        "failures": 0
+      },
+      "OfflineMathProofTest": {
+        "tests": 3,
+        "failures": 0
+      },
+      "ContinuousPagesDeviceTest": {
+        "tests": 9,
+        "failures": 0
+      }
+    },
+    "API 33 PDF_Proof_API_33 phone emulator": {
+      "XoppWorkflowTest": {
+        "tests": 5,
+        "failures": 0
+      },
+      "XoppReopenTest": {
+        "tests": 1,
+        "failures": 0
+      },
+      "XoppUiTest": {
+        "tests": 1,
+        "failures": 0
+      },
+      "NativeElementsDeviceTest": {
+        "tests": 2,
+        "failures": 0
+      },
+      "MarkdownEditingDeviceTest": {
+        "tests": 3,
+        "failures": 0
+      },
+      "TextToolConsistencyDeviceTest": {
+        "tests": 4,
+        "failures": 0
+      },
+      "TextFieldReviewDeviceTest": {
+        "tests": 7,
+        "failures": 0
+      },
+      "MarkdownLayoutProofTest": {
+        "tests": 6,
+        "failures": 0
+      },
+      "OfflineMathProofTest": {
+        "tests": 3,
+        "failures": 0
+      },
+      "ContinuousPagesDeviceTest": {
+        "tests": 9,
+        "failures": 4,
+        "failed_methods": [
+          "singleFingerCannotScrollAndExplicitNavigationDoesNotChangeZoom",
+          "lassoDragTransfersTheGroupToANeighbourAndGapDropCancels",
+          "holdingALassoGroupAtTheEdgeReachesADistantPageAndCommitsOnce",
+          "scrollingRetainsTextDraftAndFailedApplyBlocksOtherPageEdits"
+        ],
+        "diagnostic": "An emulator rotation-setting rerun also failed longStackRetainsABoundedWindowAndReleasesOnDetach (5 failures total). Rotation restored. Cause not independently established against the pre-M2 source baseline; do not count as accepted phone continuous-page coverage."
+      }
+    }
+  },
+  "instrumentation_commands": [
+    "./gradlew --no-configuration-cache :engine:ink:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andyvale.notetaking.engine.ink.<class> (each class separately)",
+    "./gradlew --no-configuration-cache :engine:text:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andyvale.notetaking.engine.text.<class> (each class separately)",
+    "./gradlew --no-configuration-cache :feature:editor:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andyvale.notetaking.feature.editor.ContinuousPagesDeviceTest",
+    "adb -s <device> shell am instrument -w -e class com.andyvale.notetaking.XoppWorkflowTest com.andyvale.notetaking.xoppproof.test/com.andyvale.notetaking.HiltTestRunner",
+    "adb -s <device> shell am force-stop com.andyvale.notetaking.xoppproof",
+    "adb -s <device> shell am instrument -w -e class com.andyvale.notetaking.XoppReopenTest,com.andyvale.notetaking.XoppUiTest com.andyvale.notetaking.xoppproof.test/com.andyvale.notetaking.HiltTestRunner"
+  ],
+  "test_runner_corrections": [
+    "AGP project class argument with commas selected only the first class, even without configuration caching; individual reruns verified retained XML reports. Do not count earlier combined Gradle filters as complete coverage.",
+    "Initial XoppUiTest tapped the title (Rename); corrected to the accessible Open note action and passed both devices."
+  ],
+  "proof_apks": {
+    "application_id": "com.andyvale.notetaking.xoppproof",
+    "apk_sha256": "07ce9e2f733c228cd9e9bbafade649953da018e5f064be50f98cf7ea1f9cfb16",
+    "test_apk_sha256": "c490ee55ee36593c6763ec9b0b424f433354364e7ace09bf57f39d34b5faaa73",
+    "production_package_updated": false,
+    "production_private_files_accessed": false
+  },
+  "independent_rendering": {
+    "commands": [
+      "pdftoppm -scale-to 1000 -png <synthetic-tablet-export.pdf> <output-prefix>",
+      "pypdf PdfReader: inspect page and nested Form XObjects",
+      "PANGOCAIRO_BACKEND=fc FONTCONFIG_FILE=<controlled-fonts.conf> <verified-xournalpp> --create-pdf=<output> <one-point-probe.xopp>"
+    ],
+    "reviewed": [
+      "native-1.png",
+      "native-2.png",
+      "formula-1.png"
+    ],
+    "formula_image_dimensions": [
+      708,
+      1000
+    ],
+    "formula_difference_bbox_vs_desktop": [
+      707,
+      95,
+      708,
+      922
+    ],
+    "interpretation": "Formula region pixel-identical; paper line differs only at rightmost raster edge. Visual/native source-property checks are corpus-limited, not universal appearance fidelity.",
+    "formula_pdf_top_level_xobject_types": [
+      "/Form"
+    ],
+    "one_point_probe": "Actual desktop returned exit 254: Wrong count of points (2). Codec regression now refuses this representation."
+  },
+  "migration": {
+    "before": [
+      8,
+      4,
+      3
+    ],
+    "after": [
+      9,
+      5,
+      4
+    ],
+    "scope": "Synthetic copies only; legacy page/manifest recovery and unchanged-record reuse; retained original assets; failed-sync recovery."
+  },
+  "not_established": [
+    "Android Studio interactive sync/launch",
+    "human physical pen/button/palm comfort",
+    "exhaustive hostile document-provider blocking and failure behavior",
+    "native desktop PNG formula cache authoring",
+    "native desktop attachment author/edit/save round trip",
+    "complete application metadata or editable XOPP export round trips (later milestones)"
+  ],
+  "existing_phone_landscape_canvas_limitation": "Unchanged and separate from unresolved continuous-page fixture coverage.",
+  "artifacts_sha256": {
+    "milestone-2/formula-1.png": "55a2a09cb1efda713d1cd374c624a39b7526db2e1edd0db7a30acefdffce50e6",
+    "milestone-2/formula-viewing.pdf": "7b3ab65da7e6460b24b3e06629342199d2bfe685e793ec54b3e7d27d2cd8db5a",
+    "milestone-2/native-1.png": "2c81c66822747f91496afce07a60ce64d0ded41a1798a85b36c81cb5440e215b",
+    "milestone-2/native-2.png": "840afad20c21ae4dc6e843b229505ba96495a5a51b30b77b79d40e65e78482b8",
+    "milestone-2/native-viewing.pdf": "6d8dcbc8668efb8e2d8b914becddd0e17b77f5f4faafa110ecbca1f7a694e7df",
+    "milestone-2/rejected-one-point-desktop.log": "bb4b22194249ff2dc61dafa72c63bf5f3fa3ca9e956a39fcdfb77d1a782a85ae",
+    "milestone-2/rejected-one-point-probe.xopp": "24afd2070d5201449ed499c5d8462ad014fb7869991262c0afd1cf9242b00fef"
+  }
+}
