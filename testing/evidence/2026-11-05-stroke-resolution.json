@@ -1,0 +1,71 @@
+{
+  "date": "2026-11-05",
+  "scope": "New application pen strokes only. No changes to imported notes, import code or old stored brush tolerances.",
+  "epsilon_points": {
+    "previous": 0.1,
+    "new": 0.01,
+    "test_reference": 0.001
+  },
+  "geometry": {
+    "samples": 161,
+    "old_outline_vertices": 31,
+    "new_outline_vertices": 94,
+    "old_rms_points": 0.06461389694397113,
+    "new_rms_points": 0.006742798415382255,
+    "meaning": "Distance to same SDK model at finer tolerance, not to intended human trajectory."
+  },
+  "local_unit_results": {
+    "tests": 69,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "build": "Isolated xoppProof debug assembly and app lint passed; zero errors, eight warnings.",
+  "jdk": "Android Studio bundled jbr",
+  "commands": [
+    "JAVA_HOME=<Android Studio jbr> ./gradlew --no-configuration-cache :engine:ink:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andyvale.notetaking.engine.ink.StrokeResolutionDeviceTest",
+    "./gradlew --no-configuration-cache :engine:ink:testDebugUnitTest :engine:ink:assembleDebugAndroidTest :app:assembleDebug :app:lintDebug -PxoppProof=true",
+    "adb -s <device> shell am instrument -w -e class com.andyvale.notetaking.engine.ink.StrokeResolutionDeviceTest,com.andyvale.notetaking.engine.ink.InkEditorViewDeviceTest,com.andyvale.notetaking.engine.ink.PreparedOutlineDrawingDeviceTest com.andyvale.notetaking.engine.ink.test/androidx.test.runner.AndroidJUnitRunner"
+  ],
+  "device_results": {
+    "TCL_9469X_Android_16": {
+      "tests": 23,
+      "failures": 0
+    },
+    "API_33_phone_emulator": {
+      "tests": 23,
+      "failures": 5,
+      "failing_methods": [
+        "twoFingerPinchAndPanMoveViewport",
+        "canceledGesturePointer_restoresViewportWithoutDocumentUndo",
+        "pinchFocusRemainsStableAtTclPortraitAndLandscapeSizes",
+        "palmHeldAfterPenLift_allowsRepeatedUndoPinchAndPan",
+        "hardwareDrawingShowsPartialCutsWholeEraseAndRestoredInk"
+      ],
+      "baseline_input_tests": 20,
+      "baseline_input_failures": 5,
+      "baseline_failing_methods": [
+        "twoFingerPinchAndPanMoveViewport",
+        "canceledGesturePointer_restoresViewportWithoutDocumentUndo",
+        "pinchFocusRemainsStableAtTclPortraitAndLandscapeSizes",
+        "palmHeldAfterPenLift_allowsRepeatedUndoPinchAndPan",
+        "hardwareDrawingShowsPartialCutsWholeEraseAndRestoredInk"
+      ],
+      "baseline_method": "Gradle init script substitutes the exact pre-change InkEditorView source from /tmp in compileDebugKotlin. All other working-tree inputs unchanged. No workspace source substitution.",
+      "baseline_adapter_sha256": "d097b9e86dfce751305b9d842a146432803248270836d80e17ce5869ded1a919"
+    }
+  },
+  "engine_test_apk_sha256": "2ae33448de6c4cf04b7e89144dddcb67171770a4c283e0e8c22fcd9e9865c8c9",
+  "comparison_png_sha256": "7efcfb33bb5f35cf4bb3016653bba38688953de197dbe87e7b8f7b35be70a7e0",
+  "image_scale_pixels_per_point": 60,
+  "production_app_updated": false,
+  "private_library_opened": false,
+  "import_path_changed": false,
+  "unverified": [
+    "Human physical-pen comfort",
+    "Android Studio interactive sync/launch",
+    "Frame-time/heap/latency benchmarks",
+    "Neural Android integration or model evaluation"
+  ],
+  "research": "Primary upstream repositories and licenses checked 2026-11-05; see docs/stroke-quality.md. No weights downloaded or notes uploaded."
+}

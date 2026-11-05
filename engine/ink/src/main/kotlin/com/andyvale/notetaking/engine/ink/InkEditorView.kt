@@ -1066,7 +1066,9 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
 
     private companion object {
-        const val PEN_EPSILON_POINTS = 0.1f
+        // Physical geometry tolerance, retained in each newly captured brush. Existing
+        // strokes reconstruct with their own saved epsilon, including legacy 0.1 pt.
+        const val PEN_EPSILON_POINTS = 0.01f
         const val PAGE_MARGIN_DP = 12f
         const val MIN_VIEWPORT_SCALE = 1f
         const val MAX_VIEWPORT_SCALE = 5f
