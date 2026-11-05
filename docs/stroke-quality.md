@@ -70,6 +70,14 @@ Commands and hashes are in the
 The production tablet application and its files were not updated. A production
 update still requires the previously agreed fresh private-file backup approval.
 
+For manual review, a fresh **NoteTaking stroke quality proof** application was
+installed on TCL as `com.andyvale.notetaking.strokeproof`, after verifying that
+package was absent. Its empty library and New Note action were checked through
+the Android layout tool. Neither the main application nor the earlier XOPP proof
+application was updated. Create a new note in this fresh application to try the
+pen. Its temporary Gradle configuration overrides only the application ID and
+label; no extra product build configuration or storage migration was added.
+
 ## Open-source options researched
 
 These are upstream descriptions and engineering assessments, not measured

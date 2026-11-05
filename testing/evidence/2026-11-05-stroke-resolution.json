@@ -67,5 +67,23 @@
     "Frame-time/heap/latency benchmarks",
     "Neural Android integration or model evaluation"
   ],
-  "research": "Primary upstream repositories and licenses checked 2026-11-05; see docs/stroke-quality.md. No weights downloaded or notes uploaded."
+  "research": "Primary upstream repositories and licenses checked 2026-11-05; see docs/stroke-quality.md. No weights downloaded or notes uploaded.",
+  "manual_review_build": {
+    "label": "NoteTaking stroke quality proof",
+    "application_id": "com.andyvale.notetaking.strokeproof",
+    "apk_sha256": "6fcb3f814d1ee9de9c6b7bb17c041700f1940fa9d9ddca450a2e1293f3c94bc3",
+    "installed_on": "TCL 9469X",
+    "fresh_package_absence_verified": true,
+    "launch_verified": "Android CLI layout: NoteTaking stroke quality proof; This folder is empty; New Note action",
+    "existing_applications_updated": false,
+    "configuration": "Temporary external Gradle init script: androidComponents.finalizeDsl overrides applicationId, clears debug suffix, sets applicationLabel; no repository build configuration changes."
+  },
+  "final_focused_emulator_check": {
+    "tests": 3,
+    "failures": 0,
+    "classes": [
+      "StrokeResolutionDeviceTest",
+      "PreparedOutlineDrawingDeviceTest"
+    ]
+  }
 }
