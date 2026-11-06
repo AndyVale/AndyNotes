@@ -51,6 +51,25 @@
     "original_package_candidate": "617feb65eb9f30d5ad163f3c511b971edb14c6d126015a9113db02bbb2f67825",
     "isolated_review": "f53e9f653e3e0a4efdbc01392c00f7c0b1bea5c3746b46226c5d37005e2bb816"
   },
+  "original_app_deployment": {
+    "date": "2026-11-06",
+    "user_approved_fresh_backup_and_update": true,
+    "package": "com.andyvale.notetaking",
+    "backup": {
+      "location": "Owner-only private backup directory outside Git, including the prior APK and full private data",
+      "bytes": 80655872,
+      "original_private_files": 163,
+      "independent_recapture_matches": true
+    },
+    "same_signer_verified": true,
+    "installation": "adb install -r succeeded; no uninstall or data clearing",
+    "installed_apk_recapture_matches_approved_candidate": true,
+    "after_install": { "unchanged_original_files": 163, "changed": 0, "missing": 0, "added": 0, "library_identities_equal": true },
+    "after_launch": { "unchanged_original_files": 163, "changed": 0, "missing": 0, "added": 0, "library_identities_equal": true },
+    "note_identities_preserved": 12,
+    "original_app_active_and_library_visible": true,
+    "existing_notes_opened_or_edited_during_deployment": false
+  },
   "storage": {
     "per_note_size_record": 1,
     "global_color_record_unchanged": 2,

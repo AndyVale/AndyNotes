@@ -28,8 +28,12 @@ at 10/10/10.
 
 For Android Studio, open the repository root, sync and run the `app` configuration
 using its supported bundled JDK. Interactive Android Studio sync/launch was not
-performed for this change. The original app update is pending the user's fresh
-private-file backup/update approval.
+performed for this change. Following the user's approval, the original TCL app
+was updated in place on 6 November 2026 after a fresh independently verified
+private-file backup. Its installed APK matched the approved candidate. All 163
+original private files matched byte-for-byte after installation and launch, and
+all 12 note identities remained unchanged. The original app was left at its
+library; existing notes were not opened or edited during deployment.
 
 ## Executed verification
 
