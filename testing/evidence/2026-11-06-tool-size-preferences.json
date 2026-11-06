@@ -1,0 +1,45 @@
+{
+  "date": "2026-11-06",
+  "scope": "App-wide pen, stroke-eraser and regular-eraser sizes; default 10 independently",
+  "unit_tests": {
+    "data_library_FileEditorPreferencesRepositoryTest": 10,
+    "feature_editor": 67,
+    "engine_ink": 69,
+    "core_contracts": 3,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "commands": [
+    "JAVA_HOME=<Android Studio jbr> ./gradlew --no-configuration-cache :data:library:testDebugUnitTest --tests '*FileEditorPreferencesRepositoryTest' :feature:editor:testDebugUnitTest --tests '*EditorViewModelTest' :app:assembleDebug :app:lintDebug",
+    "JAVA_HOME=<Android Studio jbr> ./gradlew --no-configuration-cache -I <temporary review-package override> :app:assembleDebug :feature:editor:testDebugUnitTest :engine:ink:testDebugUnitTest :core:contracts:test",
+    "git diff --check"
+  ],
+  "lint": { "errors": 0, "existing_dependency_update_warnings": 7 },
+  "device_check": {
+    "device": "TCL 9469X Android 16",
+    "package": "com.andyvale.notetaking.sizeproof.review",
+    "label": "NoteTaking size review",
+    "fresh_package_absence_verified": true,
+    "guard": "Fresh layout and foreground review-package check before each input",
+    "defaults_through_menus": { "pen": 10, "stroke_eraser": 10, "regular_eraser": 10 },
+    "chosen_values": { "pen": 38, "stroke_eraser": 62, "regular_eraser": 80 },
+    "new_note_pen_value": 38,
+    "after_process_force_stop_relaunch_and_note_reopen": { "pen": 38, "stroke_eraser": 62, "regular_eraser": 80 },
+    "original_application_updated": false,
+    "original_private_files_accessed": false
+  },
+  "apk_sha256": {
+    "original_package_candidate": "08637127ac3c3af3762a52f6f870b3bad1625736f737b82208390182524bab98",
+    "isolated_review": "0c317ab320b8aaba2f4180fba138944cd61ee68e61f624dd38c2b83a18f4ef4f"
+  },
+  "storage": {
+    "editor_preference_record": 3,
+    "legacy_preference_readers": [1, 2],
+    "unchanged_snapshot_page_draft_versions": [9, 5, 4],
+    "note_migration": false,
+    "downgrade": "Older preference readers reject version 3; reverting code does not downgrade the preference record"
+  },
+  "unverified": ["Interactive Android Studio sync/launch", "Emulator", "Human physical-pen behavior", "Existing phone landscape-canvas limitation"],
+  "next_milestone_started": false
+}
