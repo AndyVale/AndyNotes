@@ -1,0 +1,40 @@
+{
+  "date": "2026-11-06",
+  "package": "com.andyvale.notetaking",
+  "device": "TCL 9469X Android 16",
+  "authorization": "User approved updating the original app, following the fresh private backup proposal.",
+  "build": "JAVA_HOME=<Android Studio jbr> ./gradlew --no-configuration-cache :app:assembleDebug passed",
+  "installed_apk_sha256": "5d115e33f69f5781d650ddc0bb4f090799b6dc36aa54ee41883441d99aadd5f5",
+  "same_signer_verified": true,
+  "installed_apk_recapture_matches": true,
+  "installation": "adb install -r succeeded; no uninstall or data clearing",
+  "backup": {
+    "location": "Owner-only private backup directory outside Git; includes previous APK and full private-data archives",
+    "bytes": 72889856,
+    "original_regular_files": 146,
+    "independent_recapture_matches": true
+  },
+  "before_first_launch": {
+    "unchanged_original_files": 146,
+    "missing_original_files": 0,
+    "library_identities_equal": true
+  },
+  "after_first_launch": {
+    "unchanged_original_files": 145,
+    "missing_original_files": 0,
+    "only_changed_original_file": "files/profileInstalled",
+    "change_classification": "AndroidX ProfileVerifier installation cache; verified against installed dependency sources",
+    "unexpected_persistent_changes": 0,
+    "library_identities_equal": true
+  },
+  "synthetic_smoke_check": {
+    "passed": ["Create and rename a new synthetic note", "Draw and durably save a stroke", "Select the stroke with Lasso"],
+    "complete": false,
+    "interruption_incident": "On continuation, automation reused stale canvas coordinates without verifying the current note. A different note was open in Pen mode; the short stylus swipe may have added ink. Device input stopped; user informed and asked to undo once only if no later edit had occurred.",
+    "cleanup": "No further device input or note deletion attempted; synthetic note retained",
+    "post_user_activity_preservation_comparison": "Not claimed"
+  },
+  "storage_migration": false,
+  "regression_evidence": "2026-11-06-imported-lasso-loading.json",
+  "next_milestone_started": false
+}

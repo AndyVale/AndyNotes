@@ -62,7 +62,21 @@ repeat in Single page and Scroll pages modes. Required PDF dependencies still
 need explicit selection through the existing import flow.
 
 Existing applications and their private notes are not updated by this review
-build. A normal tablet update still requires the agreed fresh-backup approval.
+build. After user approval, the original TCL application was updated in place on
+2026-11-06. A fresh private backup was independently recaptured and verified
+before installation. All 146 original files matched immediately after installation;
+after launch, only Android's `files/profileInstalled` installation cache changed.
+Original library identities and note, asset, preference and draft checks matched.
+See [deployment evidence](../testing/evidence/2026-11-06-original-app-update.json).
+
+The synthetic smoke check reached a saved new stroke and lasso selection. After
+an interruption, automation incorrectly reused the previous canvas coordinates
+without checking the current note. The tablet was displaying another note in Pen
+mode, so a short diagonal test gesture may have added ink there. Device input was
+stopped and the user was informed; no automatic Undo or cleanup was attempted.
+The original-app smoke check is therefore incomplete. Earlier isolated regression
+results and the user's review-build acceptance remain separate evidence.
+
 The fix overlaps the currently unstaged import integration, so its source changes
 remain unstaged and a fix-only review patch is prepared against the captured
 pre-fix working tree. Intended Conventional Commit:
