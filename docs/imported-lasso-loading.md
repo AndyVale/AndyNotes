@@ -74,8 +74,13 @@ an interruption, automation incorrectly reused the previous canvas coordinates
 without checking the current note. The tablet was displaying another note in Pen
 mode, so a short diagonal test gesture may have added ink there. Device input was
 stopped and the user was informed; no automatic Undo or cleanup was attempted.
-The original-app smoke check is therefore incomplete. Earlier isolated regression
-results and the user's review-build acceptance remain separate evidence.
+That interrupted smoke check was incomplete. The user subsequently opened a
+document explicitly available for testing. With a fresh title check before each
+action, three lasso moves, Undo/Redo and library return/reopening passed, advancing
+saved revision 429 to 434. The reopened appearance was visually inspected. None
+of the captured post-move layouts showed page preparation; these samples do not
+prove the absence of every transient frame. Earlier isolated regression results
+and the user's review-build acceptance remain separate evidence.
 
 The fix overlaps the currently unstaged import integration, so its source changes
 remain unstaged and a fix-only review patch is prepared against the captured

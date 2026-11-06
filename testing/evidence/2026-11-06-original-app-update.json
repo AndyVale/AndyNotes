@@ -35,6 +35,16 @@
     "post_user_activity_preservation_comparison": "Not claimed"
   },
   "storage_migration": false,
+  "authorized_followup_smoke": {
+    "authorization": "User opened a document that automation could freely edit, then confirmed it was ready",
+    "guard": "Fresh layout and exact authorized document title check before every input action",
+    "initial_saved_revision": 429,
+    "final_saved_revision": 434,
+    "passed": ["Select an existing stroke", "Three stylus lasso moves", "Undo", "Redo", "Return to library and reopen exact test note", "Visually inspect reopened saved appearance"],
+    "preparing_page_in_captured_post_move_layouts": false,
+    "limits": "Discrete settled UI samples, not continuous frame monitoring. No new instrumented suite or human physical-pen check in this deployment followup.",
+    "final_state": "Authorized test document left open; no other note opened during followup"
+  },
   "regression_evidence": "2026-11-06-imported-lasso-loading.json",
   "next_milestone_started": false
 }
