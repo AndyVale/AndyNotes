@@ -1,0 +1,66 @@
+{
+  "date": "2026-11-06",
+  "scope": "Each note retains its own pen, stroke-eraser and regular-eraser sizes; every new note starts at 10/10/10",
+  "supersedes": "2026-11-06-tool-size-preferences.json: user rejected global sizes",
+  "unit_tests": {
+    "data_library_FileEditorPreferencesRepositoryTest": 6,
+    "data_library_FileToolSizePreferencesTest": 6,
+    "feature_editor": 67,
+    "engine_ink": 69,
+    "core_contracts": 3,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "coverage": [
+    "Different notes keep independent size triples through repository restart",
+    "Every new note defaults to 10/10/10 regardless of other notes",
+    "Reopened editor restores its own sizes without changing document revision",
+    "Color preferences and per-note size writes cannot overwrite each other",
+    "Write failure retains choices and retry persists the intended note",
+    "Corrupt, oversized, unsupported and invalid-size records remain intact and do not affect other notes",
+    "Imported document identities cannot escape the preference directory",
+    "Pending initial load cannot overwrite saved sizes"
+  ],
+  "commands": [
+    "JAVA_HOME=<Android Studio jbr> ./gradlew --no-configuration-cache :data:library:testDebugUnitTest --tests '*FileEditorPreferencesRepositoryTest' --tests '*FileToolSizePreferencesTest' :feature:editor:testDebugUnitTest :engine:ink:testDebugUnitTest :core:contracts:test :app:assembleDebug :app:lintDebug",
+    "JAVA_HOME=<Android Studio jbr> ./gradlew --no-configuration-cache -I <temporary isolated-package override> :app:assembleDebug",
+    "git diff --check"
+  ],
+  "lint": { "errors": 0, "existing_dependency_update_warnings": 7 },
+  "device_check": {
+    "device": "TCL 9469X Android 16",
+    "package": "com.andyvale.notetaking.sizeproof.notes",
+    "label": "NoteTaking per-note sizes",
+    "fresh_package_absence_verified": true,
+    "guard": "Fresh semantic controls and foreground review-package verification before each input",
+    "note_a_chosen_values": [38, 62, 80],
+    "note_b_initial_values": [10, 10, 10],
+    "note_b_chosen_values": [21, 35, 56],
+    "note_c_initial_values": [10, 10, 10],
+    "post_restart_verification": {
+      "passed": true,
+      "all_three_notes_reopened_through_menus": [[10, 10, 10], [21, 35, 56], [38, 62, 80]],
+      "method": "Force-stop and relaunch only the isolated review package, then inspect Pen/Stroke/Regular sizes for each note"
+    },
+    "harness_synchronization": "Initial attempts stopped during menu navigation and library loading; resumed from observed state, without recreating notes. Final verification waits for target controls.",
+    "original_application_updated": false,
+    "original_private_files_accessed": false
+  },
+  "apk_sha256": {
+    "original_package_candidate": "617feb65eb9f30d5ad163f3c511b971edb14c6d126015a9113db02bbb2f67825",
+    "isolated_review": "f53e9f653e3e0a4efdbc01392c00f7c0b1bea5c3746b46226c5d37005e2bb816"
+  },
+  "storage": {
+    "per_note_size_record": 1,
+    "global_color_record_unchanged": 2,
+    "unchanged_snapshot_page_draft_versions": [9, 5, 4],
+    "note_migration": false,
+    "paths": "editor-tool-sizes-v1/<SHA-256 of stable document identity>.json",
+    "record_byte_limit": 1024,
+    "downgrade": "Older builds ignore the size directory; colors and documents remain compatible",
+    "import_export": "Tool sizes remain local editor preferences, outside note interchange"
+  },
+  "unverified": ["Interactive Android Studio sync/launch", "Emulator", "Human physical-pen behavior", "Existing phone landscape-canvas limitation"],
+  "next_milestone_started": false
+}

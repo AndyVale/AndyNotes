@@ -1,5 +1,6 @@
 {
   "date": "2026-11-06",
+  "status": "Rejected: incorrect app-wide behavior; superseded by 2026-11-06-per-note-tool-sizes.json",
   "scope": "App-wide pen, stroke-eraser and regular-eraser sizes; default 10 independently",
   "unit_tests": {
     "data_library_FileEditorPreferencesRepositoryTest": 10,
