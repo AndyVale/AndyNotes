@@ -1,0 +1,104 @@
+{
+  "date": "2026-11-06",
+  "scope": "Prepared rendering handoff for same-page imported lasso edits; no import/storage/geometry mapping changes.",
+  "root_cause": "SelectionEdit carried app Ink meshes and text layouts but no native outlines or graphic handles, causing whole-page preparation when new source identities were published.",
+  "baseline": {
+    "method": "Compile the exact pre-fix InkEditorView, LassoWorker and NativeStrokeGeometry from temporary copies using an external Gradle source-list override; do not replace workspace sources.",
+    "results_each_device": {
+      "tests": 3,
+      "failures": 2,
+      "details": "Single and scroll repeated-move cases each observed 3 whole-page preparation requests for 3 moves. Rejection case passed."
+    },
+    "devices": [
+      "TCL 9469X Android 16",
+      "API 33 PDF_Proof_API_33 emulator"
+    ],
+    "source_sha256": {
+      "InkEditorView.kt": "8e2f68df4ef4b956f2b61ddc0c61a0b6c4a9adba01602731cfb0fb752f65de7a",
+      "LassoWorker.kt": "f83426ad732419315b52345a4c5b95eeab61f855d02350ee6aea1c93679d8491",
+      "NativeStrokeGeometry.kt": "afe2bc02683e4f70a01b0115b549f58704bec909b892961f371af76bfe344912"
+    }
+  },
+  "final_devices": {
+    "TCL 9469X Android 16": {
+      "engine_tests": 13,
+      "editor_tests": 6,
+      "failures": 0
+    },
+    "API 33 PDF_Proof_API_33 emulator": {
+      "engine_tests": 13,
+      "editor_tests": 6,
+      "failures": 0
+    }
+  },
+  "engine_classes": [
+    "NativeSelectionHandoffDeviceTest",
+    "NativeElementsDeviceTest",
+    "TypedTextDeviceTest",
+    "StrokeResolutionDeviceTest"
+  ],
+  "editor_class": "ImportedLassoPreparationDeviceTest",
+  "coverage": [
+    "Repeated native pen/highlighter/image/text moves in Single page and Scroll pages modes",
+    "Multiple visible pages and ready resource retention",
+    "Eligible-finger movement",
+    "Unchanged-source republication before accepted edit publication",
+    "Rejected edits cannot replace displayed sources or retain unpublished handles",
+    "No whole-page preparation or hidden canvas on move release",
+    "PDF background rendered once and reused through moves",
+    "Exact native widths/opacity, image bytes/geometry and text formatting except requested coordinates",
+    "Native transform geometry matches canonical rebuild; original outline remains immutable",
+    "Native recolor/insertion exact-source handoff",
+    "Existing native overlap, text composition/clipboard and new-pen resolution checks",
+    "Simulated native allocation failure reports failure and permits the next edit without exhausting device memory"
+  ],
+  "local_unit_results": {
+    "core/document": {
+      "tests": 72,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "engine/ink": {
+      "tests": 69,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/editor": {
+      "tests": 66,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "build_and_lint": "Debug proof assembly and app lint passed; lint 0 errors, 7 dependency-update warnings.",
+  "commands": [
+    "JAVA_HOME=<Android Studio jbr> ./gradlew --no-configuration-cache :feature:editor:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andyvale.notetaking.feature.editor.ImportedLassoPreparationDeviceTest",
+    "./gradlew :engine:ink:assembleDebugAndroidTest :feature:editor:assembleDebugAndroidTest :engine:ink:testDebugUnitTest :feature:editor:testDebugUnitTest :core:document:test :app:lintDebug",
+    "adb -s <device> shell am instrument -w -e class <four engine classes> com.andyvale.notetaking.engine.ink.test/androidx.test.runner.AndroidJUnitRunner",
+    "adb -s <device> shell am instrument -w -e class com.andyvale.notetaking.feature.editor.ImportedLassoPreparationDeviceTest com.andyvale.notetaking.feature.editor.test/androidx.test.runner.AndroidJUnitRunner"
+  ],
+  "geometry_guard": "A matrix-only outline optimization failed canonical bounds comparison and was discarded. Final geometric edits use NativeStrokeGeometry.prepare on the worker; no stroke smoothing or geometry policy change.",
+  "test_apk_sha256": {
+    "com.andyvale.notetaking.engine.ink.test.apk": "6b1e743fe5d84286daf9ee3e6b8e14017af613569df1d68b3cbb04701ce9f44a",
+    "com.andyvale.notetaking.feature.editor.test.apk": "296c3f4d00f8a0076d7c7b654fbe0be9b8cb0697436e77adbf2aa4eb39b92ccb"
+  },
+  "manual_review_build": {
+    "application_id": "com.andyvale.notetaking.lassoproof.review",
+    "label": "NoteTaking lasso fix review",
+    "apk_sha256": "7e203b6dc459e425810dec92b816ce49dbb56cd8d86c52ed0e5ab51816f52aae",
+    "fresh_package_absence_verified": true,
+    "configuration": "Temporary external Gradle androidComponents.finalizeDsl override of applicationId/label only; no repository build-file changes.",
+    "launch_verified": "Android CLI layout: NoteTaking lasso fix review; This folder is empty"
+  },
+  "production_private_files_accessed": false,
+  "storage_migration": false,
+  "unverified": [
+    "Human physical-pen interaction",
+    "Android Studio interactive sync/launch",
+    "Previously documented phone landscape canvas limitation remains separate",
+    "No claim that initial navigation to uncached pages never prepares content"
+  ],
+  "existing_note_applications_updated": false
+}

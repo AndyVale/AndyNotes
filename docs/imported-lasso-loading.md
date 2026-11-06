@@ -1,0 +1,69 @@
+# Imported lasso loading fix
+
+Review: 6 November 2026. This fixes the intermittent preparation message when a
+lasso move is released on an imported page. It does not change import mapping,
+stroke smoothing, source assets, document formats or the approved new-pen quality.
+
+## Cause and change
+
+App-created ink already carried worker-prepared meshes through selection commit.
+Native XOPP strokes and graphics did not carry equivalent handles. Their new
+source identities consequently looked unprepared at publication, so the editor
+started whole-page preparation and could hide the canvas or show page loading.
+
+Selection edits now carry prepared native outlines and graphic handles alongside
+meshes and text layouts. Geometry work remains on the selection worker. Geometric
+changes use the existing canonical native renderer, so a committed transform
+matches later preparation/reopening. Recolor alone may share an immutable outline;
+an image/formula move reuses its existing validated appearance with new placement.
+
+Unpublished handles are kept in one pending edit, separate from displayed caches.
+They must match both page identity and the exact element object being published.
+An unchanged source can be republished while the accepted command reaches the UI
+without losing its handoff. Publication consumes the handles; rejected/superseded
+edits, page navigation and detachment release them. No independent page cache is
+introduced. Paper and unchanged PDF backgrounds retain their prepared resources.
+
+The original XOPP file and embedded source data remain untouched. Element IDs,
+physical widths, native opacity, text formatting and asset bytes are preserved;
+only the move requested by the user changes document coordinates. There is no
+storage migration in this fix.
+
+## Verification
+
+The initial regression suite reproduced the problem with the exact pre-fix
+adapter on TCL and API 33: three moves triggered three preparation requests in
+each of Single page and Scroll pages modes. Both cases failed their zero-reload
+assertion; rejection protection passed. The baseline was compiled from temporary
+source copies, without replacing or reverting the working tree.
+
+The final fixtures cover repeated pen and eligible-finger moves, multiple visible
+pages, mixed native pen/highlighter/image/text selections, PDF-background reuse,
+old-source republication and rejection cleanup. They assert no whole-page
+preparation or canvas hiding after a same-page move, and exact source properties
+apart from the requested coordinates. Worker tests compare transformed geometry
+with canonical preparation and check recolor/insertion source identity. Existing
+native geometry, text editing and stroke-resolution suites are also exercised.
+A simulated native allocation failure verifies that failure is reported and the
+next edit still succeeds without exhausting device memory.
+
+See [executed commands and results](../testing/evidence/2026-11-06-imported-lasso-loading.json).
+These tests do not establish human physical-pen comfort, Android Studio sync, or
+clear the separately documented phone landscape-canvas limitation. Initial loads
+and navigation to genuinely unprepared pages can still require preparation;
+cross-page transfer behavior and document commands are unchanged.
+
+## Try the review build
+
+Use **NoteTaking lasso fix review**, a fresh application package
+`com.andyvale.notetaking.lassoproof.review` with its own private library. Import a copy
+through **Import file**, select strokes with Lasso, move/release repeatedly, and
+repeat in Single page and Scroll pages modes. Required PDF dependencies still
+need explicit selection through the existing import flow.
+
+Existing applications and their private notes are not updated by this review
+build. A normal tablet update still requires the agreed fresh-backup approval.
+The fix overlaps the currently unstaged import integration, so its source changes
+remain unstaged and a fix-only review patch is prepared against the captured
+pre-fix working tree. Intended Conventional Commit:
+`fix(editor): retain prepared imported lasso edits through publication`.
