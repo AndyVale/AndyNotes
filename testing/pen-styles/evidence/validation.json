@@ -4,7 +4,7 @@
   "baseline": "Xournal++ 1.3.8 / 938bdb8d",
   "local_suites": {
     "core:document": {
-      "tests": 81,
+      "tests": 82,
       "failures": 0
     },
     "format:xopp": {
@@ -28,7 +28,8 @@
     "./gradlew :core:document:test :format:xopp:test :data:library:testDebugUnitTest :feature:editor:testDebugUnitTest :engine:ink:testDebugUnitTest :app:assembleDebug :app:lintDebug",
     "./gradlew :engine:ink:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andyvale.notetaking.engine.ink.PatternedPenDeviceTest",
     "./gradlew -PxoppProof=true :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andyvale.notetaking.PenStylePdfWorkflowTest -Pandroid.testInstrumentationRunnerArguments.keepPenStyleProof=true",
-    "./gradlew :core:document:test :app:assembleDebug :app:lintDebug :engine:ink:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andyvale.notetaking.engine.ink.PatternedPenDeviceTest"
+    "./gradlew :core:document:test :app:assembleDebug :app:lintDebug :engine:ink:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andyvale.notetaking.engine.ink.PatternedPenDeviceTest",
+    "./gradlew :core:document:test :format:xopp:test :data:transfer:testDebugUnitTest :feature:editor:testDebugUnitTest :app:assembleDebug :app:lintDebug"
   ],
   "devices": {
     "TCL Android 16": {
@@ -49,7 +50,8 @@
     "adjacent_edit": "first pressure stroke recolored; synthetic stationary tap added; projected marks unchanged",
     "phase_fragment": "Explicit native marks model 2 pt trimmed start, not an actual desktop eraser recording",
     "direct_mark_edit": "Passed: first projected mark independently recolored, saved, then reopened/rendered by a fresh official process; other objects unchanged.",
-    "native_eraser_ui": "Not verified: coordinate automation reports noWindowsAvailable; API/menu actions and native mark editing succeeded."
+    "native_eraser_ui": "Not verified: coordinate automation reports noWindowsAvailable; API/menu actions and native mark editing succeeded.",
+    "custom_interval_precision": "Native writer formats custom intervals to two decimals. Non-representable scaled patterns use individual marks; importer accepts native rounding without changing stored lengths."
   },
   "limits": [
     "Human physical-pen/palm comfort and latency are unverified.",

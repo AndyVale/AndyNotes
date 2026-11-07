@@ -61,7 +61,9 @@ The pinned upstream [style definitions](https://github.com/xournalpp/xournalpp/b
 and [writer](https://github.com/xournalpp/xournalpp/blob/v1.3.8/src/core/control/xojfile/SaveHandler.cpp)
 support named patterns and physical per-segment widths, but no persisted phase
 field. The user approved exporting a fragment with nonzero phase as **individual
-editable vector marks**. Zero-phase strokes can retain a native patterned stroke.
+editable vector marks**. The same projection is required when scaled custom
+intervals would change under the desktop writer's two-decimal formatting.
+Zero-phase strokes with exactly representable intervals can retain a native pattern.
 The future exporter must retain grouping, source samples and application semantics
 in companion metadata, using the already agreed projection fingerprint policy.
 This milestone supplies and tests the geometry projection, not a production writer
@@ -69,7 +71,7 @@ or metadata round trip. Desktop marks are separate objects without application
 grouping semantics when companion metadata is unavailable.
 
 The importer now admits round-cap pen `dash`, `dot`, and two-value custom patterns
-with those same proportions (for uniformly scaled strokes). It preserves their
+with those same proportions, allowing the native writer's documented rounding (for uniformly scaled strokes). It preserves their
 physical lengths and per-segment widths. Dash-dot, other custom proportions,
 patterned highlighters and unsupported caps/fills remain explicit refusals.
 

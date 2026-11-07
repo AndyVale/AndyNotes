@@ -24,7 +24,9 @@ coordinate backend reports `noWindowsAvailable`, although menu/API actions work.
 
 The upstream format writes style/widths but no phase offset. In production export,
 nonzero-phase fragments must use the approved individual-mark projection plus
-separate application metadata. An untouched zero-phase pattern can remain native.
+separate application metadata. Custom intervals that cannot survive the native
+writer's two-decimal formatting also use individual marks, avoiding cumulative
+spacing drift after resizing. Exactly representable zero-phase patterns remain native.
 This proof does not establish a production export/restore pipeline.
 
 ## Android evidence
