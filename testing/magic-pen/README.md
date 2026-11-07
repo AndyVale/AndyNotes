@@ -43,3 +43,9 @@ recovery, preference independence, bounded worker queues, busy-input publication
 source edits/deletion, Undo/Redo races and session closure. Device checks use the
 TCL tablet; no emulator acceptance is substituted. Results and review limitations
 are recorded in [validation.json](evidence/validation.json).
+
+
+The physical-pen review exposed a signed-angle crash missed by the original zero-angle
+fixtures. The [correction report](evidence/orientation-crash-fix.json) records its
+pre-fix reproduction, negative-angle input/reopen regressions, and verified restoration
+of the proof application's existing notes/settings. Use that report for crash acceptance.

@@ -112,3 +112,25 @@ the captured pre-Magic working tree with that evidence commit applied, titled
 `feat(ink): recognize completed Magic pen strokes as editable geometry`. It is
 not a patch against clean HEAD, and existing user changes are not staged to create
 an artificial standalone source commit.
+
+## Signed stylus-angle crash — review correction
+
+The first physical-pen trial exposed a missed input case: TCL MotionEvents can
+report negative stylus orientation. The custom capture path passed that value to
+Ink unchanged, but Ink requires orientation in its nonnegative full-turn range.
+Rendering the completed source or reopening the saved source could therefore
+throw a native validation exception. Earlier synthetic events used zero orientation
+and did not exercise this failure.
+
+New custom captures now use the same Android-to-Ink direction conversion as the
+pinned Ink 1.0 input adapter. Rebuilding saved strokes wraps legacy signed angles
+at the renderer boundary and bounds rendering pressure/tilt to the SDK ranges.
+Recorded samples remain unchanged; no note rewrite or storage migration is needed.
+The existing round pressure tip does not depend on orientation. Missing sensor
+fields retain the SDK's absent-value representation.
+
+Regressions deliver a negative angle through the real Pen UI, open/reopen a saved
+signed-angle source, and invoke the native renderer with signed/boundary angles and
+raw sensor limits. The legacy reopen regression reproduces the original exception
+against the pre-fix adapter. The proof application's existing private data is backed
+up outside Git before device test runs and restored for the corrected-build trial.

@@ -1,7 +1,7 @@
 {
   "date": "2026-11-07",
   "milestone": 2,
-  "status": "Review candidate; stop before production XOPP export",
+  "status": "Initial synthetic milestone 2 evidence; crash acceptance is superseded by orientation-crash-fix.json",
   "unit_suites": [
     {
       "module": "core/document",
@@ -123,5 +123,6 @@
     "magic-native.png": "e7b0d31104d71c48c8905cda499830b74e4be122b2e22a27a8fef63c7b9d4878",
     "magic-projections.xopp": "37114539607e5dcf5523931eab737fbd95abdc0068eaca6bc89e68909614c567",
     "magic-viewing.png": "639dca6fcd8915cb2e9fa0a2e9ba68445805456ceb18ce01f56650ac96dfeb80"
-  }
+  },
+  "latest_review_correction": "orientation-crash-fix.json"
 }

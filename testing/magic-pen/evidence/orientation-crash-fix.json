@@ -1,0 +1,50 @@
+{
+  "date": "2026-11-07",
+  "scope": "Milestone 2 review correction: crash on first physical-pen stroke and reopening saved ink",
+  "cause": "Signed Android stylus orientation reached the native Ink renderer outside its required nonnegative full-turn range. The physical TCL reported -pi/2; prior synthetic events used zero.",
+  "fix": [
+    "Convert new custom captures using the pinned Ink 1.0 Android stylus direction mapping.",
+    "Wrap legacy saved angles and clamp rendering pressure/tilt at the SDK adapter, preserving stored samples.",
+    "Keep existing storage versions; no destructive data migration."
+  ],
+  "tablet_runs": [
+    {
+      "suite": "before-ui",
+      "tests": 1,
+      "failures": 1,
+      "errors": 0
+    },
+    {
+      "suite": "fixed-native",
+      "tests": 1,
+      "failures": 0,
+      "errors": 0
+    },
+    {
+      "suite": "final-ui",
+      "tests": 2,
+      "failures": 0,
+      "errors": 0
+    },
+    {
+      "suite": "pattern-regression",
+      "tests": 6,
+      "failures": 0,
+      "errors": 0
+    }
+  ],
+  "local_tests": 338,
+  "local_failures": 0,
+  "lintDebug": "passed",
+  "proof_assembleDebug": "passed",
+  "restoration": {
+    "persistent_files": 15,
+    "all_contents_match_before_testing": true,
+    "proof_apk_sha256": "52bd3bfc851780955d1067bee0aec2c2dd2255619c8ad3f17a441e8f5deb42d5",
+    "restored_notes_opened": 3,
+    "note_and_preference_files_unchanged_after_visits": 14,
+    "only_updated_file_is_androidx_installation_profile_cache": true
+  },
+  "reproduced_exception": "INVALID_ARGUMENT: StrokeInput::orientation must be -1 or in [0, 2*pi). Got: -0.5*pi",
+  "notes": "Pre-fix UI regression fails with the recorded native exception. Corrected UI checks cover negative-angle capture and legacy note reopen. Existing patterned pen tests pass. Proof notes/settings were backed up outside Git, restored, reopened and compared by content checksum. No private data or exports are included here."
+}
