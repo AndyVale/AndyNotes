@@ -1,0 +1,83 @@
+{
+  "status": "Milestone 1 implemented review candidate; physical-pen and desktop eraser drag limits remain",
+  "recorded_date": "2026-11-07",
+  "baseline": "Xournal++ 1.3.8 / 938bdb8d",
+  "local_suites": {
+    "core:document": {
+      "tests": 81,
+      "failures": 0
+    },
+    "format:xopp": {
+      "tests": 13,
+      "failures": 0
+    },
+    "data:library": {
+      "tests": 84,
+      "failures": 0
+    },
+    "feature:editor": {
+      "tests": 70,
+      "failures": 0
+    },
+    "engine:ink": {
+      "tests": 69,
+      "failures": 0
+    }
+  },
+  "commands": [
+    "./gradlew :core:document:test :format:xopp:test :data:library:testDebugUnitTest :feature:editor:testDebugUnitTest :engine:ink:testDebugUnitTest :app:assembleDebug :app:lintDebug",
+    "./gradlew :engine:ink:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andyvale.notetaking.engine.ink.PatternedPenDeviceTest",
+    "./gradlew -PxoppProof=true :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andyvale.notetaking.PenStylePdfWorkflowTest -Pandroid.testInstrumentationRunnerArguments.keepPenStyleProof=true",
+    "./gradlew :core:document:test :app:assembleDebug :app:lintDebug :engine:ink:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andyvale.notetaking.engine.ink.PatternedPenDeviceTest"
+  ],
+  "devices": {
+    "TCL Android 16": {
+      "patterned_input_lasso_cancellation": "3 tests passed before disconnect",
+      "durable_both_pdf_modes": "1 workflow passed; both PDFs independently inspected"
+    },
+    "API 33 emulator": "All 5 patterned input, cancellation, lasso-gap, eraser-phase and tap tests passed."
+  },
+  "independent_pdf": {
+    "renderer": "Poppler pdftoppm",
+    "modes_pixel_identical": true,
+    "image_xobjects": 0,
+    "vector_content": true
+  },
+  "desktop": {
+    "authorship": "Native Lua API; empty scaffold",
+    "save_reopen": "GUI reopen and fresh-process PDF render succeeded",
+    "adjacent_edit": "first pressure stroke recolored; synthetic stationary tap added; projected marks unchanged",
+    "phase_fragment": "Explicit native marks model 2 pt trimmed start, not an actual desktop eraser recording",
+    "direct_mark_edit": "Passed: first projected mark independently recolored, saved, then reopened/rendered by a fresh official process; other objects unchanged.",
+    "native_eraser_ui": "Not verified: coordinate automation reports noWindowsAvailable; API/menu actions and native mark editing succeeded."
+  },
+  "limits": [
+    "Human physical-pen/palm comfort and latency are unverified.",
+    "No production XOPP writer, export picker or companion-metadata round trip exists yet.",
+    "Patterned input retains physical pressure widths, but does not use continuous Ink spring filtering or 20 ms pressure damping.",
+    "Desktop eraser drag remains unverified due to coordinate-automation failure; phase limitation is verified from the pinned writer/model."
+  ],
+  "sha256": {
+    "fixtures/native-authored.xopp": "89a77832f32456496567ac976a3fe05ee276b93f6beb61c4a5e208b9918027d2",
+    "fixtures/native-edited.xopp": "f6b989168091847a80af74bb2bc387904017a40489990e0c6186d339e3e78479",
+    "fixtures/native-mark-edited.xopp": "7934ab71a1d62d2960ae0b837b65a91472dac79116dba8f0f9148be04e61909b",
+    "evidence/VIEWING_PRINTING.pdf": "256d339225a6c68a545b0b31381f69265f9625f9df54d81a552c358c475d90b4",
+    "evidence/VIEWING_PRINTING.png": "50f09405e6ee0ac1ee1961ca1045473c93de09c7a8efa7209e2cef55a47b9c0b",
+    "evidence/WITH_ANNOTATIONS.pdf": "dac0293a5f3c97f24163f744b0dd88bd3fea1c13aa76856cea1c02de3db26b45",
+    "evidence/WITH_ANNOTATIONS.png": "50f09405e6ee0ac1ee1961ca1045473c93de09c7a8efa7209e2cef55a47b9c0b",
+    "evidence/native-authored.pdf": "6a3c43598a06d4faa20e670050b552615181de2a0cfcf9f267a1e1d171aaa514",
+    "evidence/native-authored.png": "596cf326648c64e93d1a51cea8ff17a3eb3423bcd2927221d5a04c86ad6c74a1",
+    "evidence/native-edited.pdf": "bfed027dff0d9cc376c6ccd2d0dd6fb7f1736a3f56c76951633dff7a6b70933b",
+    "evidence/native-edited.png": "0ac71f0b2bb51bacde4588dbff4824b8fd1ff6364cb9e2f48ec56ef2b79df682",
+    "evidence/native-mark-edited.pdf": "a96c373a9a0e5a69fb688d6396759b3bfecbcca4aeacf1b24845299ef69cd26a",
+    "evidence/native-mark-edited.png": "50296db205a27867e9ed290d47ecdee06881a8f080a32286d1a315a7ac60af81",
+    "evidence/pen-menu.png": "957943f2ce4d5c79431acd3627a7a410c5c6200d3a3d27e91b6bfd34e2ac2d8a"
+  },
+  "ide": {
+    "version": "Android Studio 2026.2.1 Rabbit 1",
+    "project": "NoteTaking repository root",
+    "gradle_sync": "Passed; IDE log records completion in 9 s 787 ms on 2026-11-07",
+    "selector_analysis": "No diagnostics after local formatting cleanup",
+    "launch": "Separate proof application launched on API 33 emulator through adb; Pen menu visually reviewed. IDE Run action not used."
+  }
+}
