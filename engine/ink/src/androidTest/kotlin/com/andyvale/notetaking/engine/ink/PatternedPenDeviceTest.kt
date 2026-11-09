@@ -35,6 +35,27 @@ class PatternedPenDeviceTest {
             } finally { worker.close() }
         } finally { bitmap.recycle() }
     }
+    @Test fun dottedArrowDoesNotPaintAnEdgeTwiceAndCutsRetainProvenance() {
+        val anchors=listOf(NativePoint(10f,60f),NativePoint(110f,60f),NativePoint(80f,30f),NativePoint(80f,90f))
+        val geometry=ShapeGeometry(ShapeKind.ARROW,anchors)
+        val source=DocumentElement.InkStroke("arrow",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff000000,.5f,.01f),
+            geometry.outline().mapIndexed { i,p -> StrokeSample(p.x,p.y,i*10L,.5f) },0)
+        val arrow=source.recognized(geometry,StrokePattern(LineStyle.DOTTED))
+        val prepared=NativeStrokeGeometry.prepare(arrow)
+        val image=Bitmap.createBitmap(1200,1000,Bitmap.Config.ARGB_8888)
+        try {
+            image.eraseColor(Color.WHITE);val canvas=Canvas(image);canvas.scale(10f,10f);prepared.draw(canvas)
+            assertEquals("Retracing would fill this first-wing gap",Color.WHITE,image.getPixel(980,480))
+        } finally { image.recycle() }
+        val pieces=arrow.eraseNativePart(60f,60f,60f,60f,3f)
+        assertTrue(pieces.size>=3)
+        pieces.forEach { piece ->
+            assertEquals(source,piece.recognition!!.original)
+            assertEquals(ShapeKind.FRAGMENT,piece.recognition!!.geometry.kind)
+            assertTrue(piece.pathBreaks.isEmpty())
+            NativeStrokeGeometry.prepare(piece)
+        }
+    }
     @Test fun nativeEraserWorkerHonorsGapsAndPreservesPhaseOnCuts() {
         val source=DocumentElement.NativeStroke("pen",listOf(NativePoint(0f,10f),NativePoint(30f,10f)),0.5f,emptyList(),0xff000000,false,StrokePattern(LineStyle.DASHED))
         val page=DocumentFactory.blankA4("doc","page","layer",0).pages.single().copy(layers=listOf(NoteLayer("layer",listOf(source))))
@@ -68,15 +89,18 @@ class PatternedPenDeviceTest {
                 val view=activity.inkView
                 view.setPage(DocumentFactory.blankA4("doc","page","layer",0).pages.single())
                 view.lineStyle=LineStyle.DASHED
+                view.penMode=PenMode.MAGIC
                 var capture:CapturedStroke?=null
                 view.onStrokeCompleted={capture=it;false}
                 val now=SystemClock.uptimeMillis();val x=view.width/3f;val y=view.height/2f
                 send(view,MotionEvent.ACTION_DOWN,now,now,x,y,0.1f)
                 view.lineStyle=LineStyle.DOTTED
+                view.penMode=PenMode.REGULAR
                 send(view,MotionEvent.ACTION_MOVE,now,now+20,x+100,y,1f,withHistoricalSample=true)
                 send(view,MotionEvent.ACTION_UP,now,now+40,x+200,y,0.3f)
                 val result=checkNotNull(capture)
                 assertEquals(LineStyle.DASHED,result.pattern.style)
+                assertEquals(PenMode.MAGIC,result.penMode)
                 assertEquals("page",result.pageId)
                 assertEquals(listOf(0.1f,1f,0.8f,0.3f),result.samples.map { it.pressure })
                 assertEquals(listOf(0L,20L,25L,40L),result.samples.map { it.elapsedTimeMillis })

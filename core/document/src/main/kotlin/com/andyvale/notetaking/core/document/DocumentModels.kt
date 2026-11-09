@@ -85,8 +85,12 @@ sealed interface DocumentElement {
         val colorArgb: Long,
         val highlighter: Boolean,
         val pattern: StrokePattern = StrokePattern(),
-        /** Observed input for app-created patterned ink; absent for imported physical geometry. */
+        /** Observed input for captured ink/shape geometry; absent for imported physical geometry. */
         val sourceInk: InkStroke? = null,
+        /** Explicit fitted geometry and immutable capture provenance; absent for imported vectors. */
+        val recognition: RecognizedInk? = null,
+        /** A break before these point indices starts a new path without painting the connecting segment. */
+        val pathBreaks: List<Int> = emptyList(),
     ) : DocumentElement {
         @kotlinx.serialization.Transient
         @Volatile internal var geometryValidated: Boolean = false
@@ -142,7 +146,10 @@ sealed interface DocumentElement {
         val brush: InkBrush,
         val samples: List<StrokeSample>,
         val captureOrder: Long,
-    ) : DocumentElement
+    ) : DocumentElement {
+        @kotlinx.serialization.Transient
+        @Volatile internal var samplesValidated: Boolean = false
+    }
 }
 
 @Serializable
@@ -259,12 +266,15 @@ fun DocumentElement.InkStroke.requireValid(): DocumentElement.InkStroke = apply 
     require(captureOrder >= 0) { "Capture order must not be negative." }
     require(brush.sizePoints.isFinite() && brush.sizePoints > 0f)
     require(brush.epsilonPoints.isFinite() && brush.epsilonPoints >= 0f)
+    if(!samplesValidated) {
     if(samples is PackedStrokeSamples) samples.requireValid() else samples.forEach { sample ->
         require(sample.xPoints.isFinite() && sample.yPoints.isFinite())
         require(sample.elapsedTimeMillis >= 0)
         require(sample.pressure == null || (sample.pressure.isFinite() && sample.pressure >= 0f))
         require(sample.tiltRadians == null || sample.tiltRadians.isFinite())
         require(sample.orientationRadians == null || sample.orientationRadians.isFinite())
+    }
+    samplesValidated=true
     }
 }
 

@@ -16,7 +16,39 @@ class DocumentHistory {
     private val redo = ArrayDeque<HistoryEntry>()
     private var nextToken = 0L
     fun peek(direction: HistoryDirection): HistoryEntry? = stack(direction).lastOrNull()
+    /** A late fit belongs immediately after its source creation in logical undo order. */
+    fun canRecordRecognition(command:DocumentCommand.RecognizeStroke):Boolean {
+        val index=creationIndex(command.expected)
+        return index>=0 && !(index==0 && undo.size>=100)
+    }
+    private fun creationIndex(source:DocumentElement)=undo.indexOfLast { entry ->
+        entry.before.pages.none { page -> page.layers.any { layer -> layer.elements.any { it.id==source.id } } } &&
+            entry.after.pages.any { page -> page.layers.any { layer -> layer.elements.any { it===source } } }
+    }
+    private fun replace(document:NoteDocument,source:DocumentElement,result:DocumentElement):NoteDocument = document.copy(pages=document.pages.map { page ->
+        if(page.layers.none { layer -> layer.elements.any { it===source } })page else page.copy(layers=page.layers.map { layer ->
+            layer.copy(elements=layer.elements.map { if(it===source)result else it })
+        })
+    })
     fun record(command: DocumentCommand, before: NoteDocument, after: NoteDocument) {
+        if(command is DocumentCommand.RecognizeStroke) {
+            check(canRecordRecognition(command))
+            redo.clear()
+            val index=creationIndex(command.expected)
+            val entries=undo.toMutableList()
+            val original=entries[index].after
+            val fitted=replace(original,command.expected,command.replacement)
+            for(i in index+1 until entries.size) {
+                val entry=entries[i]
+                entries[i]=entry.copy(before=replace(entry.before,command.expected,command.replacement),
+                    after=replace(entry.after,command.expected,command.replacement))
+            }
+            entries.add(index+1,HistoryEntry(HistorySummary(++nextToken,command.historyScope()),original,fitted))
+            if(index+1<entries.lastIndex)entries[entries.lastIndex]=entries.last().let { it.copy(summary=it.summary.copy(token=++nextToken)) }
+            if(entries.size>100)entries.removeAt(0)
+            undo.clear();entries.forEach(undo::addLast)
+            return
+        }
         redo.clear()
         if (undo.size == 100) undo.removeFirst()
         undo.addLast(HistoryEntry(HistorySummary(++nextToken, command.historyScope()), before, after))
@@ -31,6 +63,7 @@ class DocumentHistory {
 }
 
 private fun DocumentCommand.historyScope(): HistoryScope = when (this) {
+    is DocumentCommand.RecognizeStroke -> HistoryScope(setOf(pageId))
     is DocumentCommand.ConvertFormula -> HistoryScope(setOf(pageId))
     is DocumentCommand.EraseElementParts -> HistoryScope(setOf(pageId))
     is DocumentCommand.MoveElementsToPage -> HistoryScope(setOf(sourcePage.id, destinationPage.id))

@@ -29,6 +29,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private val visibleFailures=hashSetOf<String>()
     private var viewportSelected:String?=null
     private var reportedPages=emptySet<String>()
+    var onInputActivityChanged:(Boolean)->Unit={}
     var onViewportPageChanged:(String)->Unit={}
     var onEditingPageChanged:(String)->Unit={}
     var beforeEditingPage:((()->Unit)->Unit)={it()}
@@ -74,7 +75,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             }
         }
         ink.onEditingPageChanged={ id -> onEditingPageChanged(id) }
-        ink.onInputActivityChanged = { cache.setBusy(it) }
+        ink.onInputActivityChanged = { cache.setBusy(it);onInputActivityChanged(it) }
         ink.onRenderMemoryChanged = { cache.setViewportBytes(it) }
     }
     private fun createCache():EditorPagePreloader = EditorPagePreloader(scope,

@@ -55,7 +55,7 @@ internal class FileEditorPreferencesRepository(
                         favorites = PenColorPreferences.INITIAL_FAVORITES,
                         recent = colors.recent.filterNot { it in PenColorPreferences.INITIAL_FAVORITES },
                     ) else colors
-                    mutable.value = PenColorState(initialized, lineStyle = record?.lineStyle ?: com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS)
+                    mutable.value = PenColorState(initialized, penMode = record?.penMode ?: com.andyvale.notetaking.core.document.PenMode.REGULAR, lineStyle = record?.lineStyle ?: com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS)
                 } catch (_: IOException) {
                     mutable.value = PenColorState(saveFailed = true)
                 } catch (_: SerializationException) {
@@ -70,6 +70,10 @@ internal class FileEditorPreferencesRepository(
         }
     }
 
+    override fun selectPenMode(mode: com.andyvale.notetaking.core.document.PenMode) {
+        if(mutable.value.isLoading)return
+        mutable.update { it.copy(penMode=mode) };persist()
+    }
     override fun selectLineStyle(style: com.andyvale.notetaking.core.document.LineStyle) {
         if(mutable.value.isLoading)return
         mutable.update { it.copy(lineStyle=style) };persist()
@@ -89,7 +93,7 @@ internal class FileEditorPreferencesRepository(
             writes.withLock {
                 val colors = mutable.value.colors
                 try {
-                    val bytes = Json.encodeToString(Record(version = 3, lineStyle = mutable.value.lineStyle, selected = colors.selectedArgb,
+                    val bytes = Json.encodeToString(Record(version = 4, penMode=mutable.value.penMode, lineStyle = mutable.value.lineStyle, selected = colors.selectedArgb,
                         favorites = colors.favorites, recent = colors.recent)).encodeToByteArray()
                     if (bytes.size > MAX_BYTES) throw IOException("Preferences too large")
                     val output = file.startWrite()
@@ -110,9 +114,10 @@ internal class FileEditorPreferencesRepository(
 
     @Serializable private data class Record(val version: Int = 1, val selected: Int,
         val favorites: List<Int>, val recent: List<Int>,
+        val penMode: com.andyvale.notetaking.core.document.PenMode = com.andyvale.notetaking.core.document.PenMode.REGULAR,
         val lineStyle: com.andyvale.notetaking.core.document.LineStyle = com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS) {
         fun colors(): PenColorPreferences {
-            require(version in 1..3 && recent.size <= 8)
+            require(version in 1..4 && recent.size <= 8)
             val all = favorites + recent + selected
             require(all.all { it ushr 24 == 255 })
             require(favorites.distinct() == favorites && recent.distinct() == recent)

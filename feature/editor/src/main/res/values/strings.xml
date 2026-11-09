@@ -143,4 +143,7 @@
     <string name="editor_line_continuous">Continuous line</string>
     <string name="editor_line_dashed">Dashed line</string>
     <string name="editor_line_dotted">Dotted line</string>
+    <string name="editor_pen_mode">Pen mode</string>
+    <string name="editor_pen_regular">Regular</string>
+    <string name="editor_pen_magic">Magic</string>
 </resources>

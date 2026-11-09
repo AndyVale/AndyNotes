@@ -676,6 +676,8 @@ private class DefaultDocumentSession(
     override fun submit(command: DocumentCommand): CommandSubmission = synchronized(lock) {
         if (deleted) return CommandSubmission.Rejected("The note was deleted.")
         val current = mutableState.value
+        if(command is DocumentCommand.RecognizeStroke && !history.canRecordRecognition(command))
+            return CommandSubmission.Rejected("The source stroke is no longer available in Undo history.")
         val recoveryOnly=current.saveStatus==SaveStatus.FAILED || current.document.revision-current.durableRevision>=MAX_PENDING_REVISIONS
         when (val result = current.document.applyCommand(command, currentTime.nowEpochMillis())) {
             is CommandResult.Rejected -> CommandSubmission.Rejected(result.reason)
@@ -796,7 +798,9 @@ private class DefaultDocumentSession(
         fun cost(document:NoteDocument):Long = document.pages.sumOf { page ->
             256L+page.layers.sumOf { layer -> 64L+layer.elements.sumOf { element ->
                 when(element) { is com.andyvale.notetaking.core.document.DocumentElement.InkStroke -> 64L+element.samples.size.toLong()*32
-                    is com.andyvale.notetaking.core.document.DocumentElement.NativeStroke -> 128L+element.points.size.toLong()*12
+                    is com.andyvale.notetaking.core.document.DocumentElement.NativeStroke -> 128L+element.points.size.toLong()*12+
+                        (element.sourceInk?.samples?.size?.toLong() ?: 0L)*32+
+                        (element.recognition?.original?.samples?.size?.toLong() ?: 0L)*32
                     is com.andyvale.notetaking.core.document.DocumentElement.NativeGraphic -> 128L+element.encodedAsset.length.toLong()*2
                     is com.andyvale.notetaking.core.document.DocumentElement.TextElement -> 128L+element.text.length.toLong()*4 }
             } }

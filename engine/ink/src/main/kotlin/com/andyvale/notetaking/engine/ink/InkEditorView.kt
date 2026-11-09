@@ -371,6 +371,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         { writingPenTap.cancel();writingFingerTap.cancel();onMenuDismissRequested() },
         { x,y -> if(mapToDocument(x,y))onPdfFeedback(context.getString(R.string.ink_pdf_tap_text)) })
 
+    var penMode=com.andyvale.notetaking.core.document.PenMode.REGULAR
     var lineStyle=com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS
     private val patternedPen=PatternedPenView(context)
     private val inProgressView = InProgressStrokesView(context)
@@ -528,7 +529,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             if(selected==InkTool.REGULAR_ERASER)regularEraserSize.radiusPoints else eraserSize.radiusPoints,
             if(eraserTool==InkTool.REGULAR_ERASER)regularEraserSize.radiusPoints else eraserSize.radiusPoints,
             override!=null,override==null && !shortcutRouter.configuredHeldSignal && !shortcutRouter.eraserSignalConfigured,
-            com.andyvale.notetaking.core.document.StrokePattern(lineStyle))
+            com.andyvale.notetaking.core.document.StrokePattern(lineStyle),penMode)
     }
     private fun publishShortcut() {
         if((shortcutRouter.effective?.tool ?: tool)!=InkTool.WRITING)textToolGesture.cancel()
@@ -667,6 +668,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 
     /** Snapshot on the UI thread; immutable SDK geometry can be reused by background preparation. */
     fun preparationSnapshot(page:NotePage):PreparedInkPage=committedView.preparationSnapshot(page)
+    fun stageRecognizedGeometry(values:List<NativeStrokeGeometry>)=committedView.stageRecognizedGeometry(values)
     fun needsPagePreparation(page:NotePage):Boolean=committedView.needsPreparation(page)
     fun setPageCacheWindow(pageIds:Set<String>)=committedView.setCacheWindow(pageIds)
     fun invalidatePageCache(pageIds:Set<String>)=committedView.invalidateRetained(pageIds)
@@ -1157,11 +1159,11 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             true
         } else {
             activeMode = ActiveMode.PEN
-            if(config.pattern.style!=com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS) {
+            if((config.pattern.style!=com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS || config.penMode==com.andyvale.notetaking.core.document.PenMode.MAGIC)) {
                 val brush=config.brush ?: penBrush
                 patternedPen.start(event,pointerIndex,com.andyvale.notetaking.core.document.InkBrush(
                     com.andyvale.notetaking.core.document.InkBrushFamily.PRESSURE_PEN,brush.colorIntArgb.toLong() and 0xffffffffL,brush.size,brush.epsilon),
-                    config.pattern,requireNotNull(page).id,viewToDocument)
+                    config.pattern,requireNotNull(page).id,viewToDocument,config.penMode)
                 return true
             }
             activeStrokeId = inProgressView.startStroke(
@@ -1737,8 +1739,11 @@ private class CommittedInkView(context: Context) : View(context) {
     private var selectionMeshes: Map<String,Stroke> = emptyMap()
     val selectionPreviewMeshes get()=selectionMeshes
     private var pendingSelectionEdit:SelectionEdit?=null
+    private var recognizedGeometry=emptyList<NativeStrokeGeometry>()
+    fun stageRecognizedGeometry(values:List<NativeStrokeGeometry>) { recognizedGeometry=values.takeLast(8) }
     fun discardSelectionEdit(edit:SelectionEdit) { if(pendingSelectionEdit===edit)pendingSelectionEdit=null }
     private fun selectionNative(page:NotePage,source:DocumentElement.NativeStroke)=pendingSelectionEdit?.takeIf { it.pageId==page.id }?.nativeStrokes?.get(source.id)?.takeIf { it.source===source }
+        ?: recognizedGeometry.firstOrNull { it.source===source }
     private fun selectionGraphic(page:NotePage,source:DocumentElement.NativeGraphic)=pendingSelectionEdit?.takeIf { it.pageId==page.id }?.graphics?.get(source.id)?.takeIf { it.source===source }
     private fun selectionText(page:NotePage,source:DocumentElement.TextElement)=pendingSelectionEdit?.takeIf { it.pageId==page.id }?.texts?.get(source.id)?.takeIf { it.first===source }
     fun prepareSelectionEdit(edit: SelectionEdit) {

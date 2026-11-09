@@ -15,6 +15,7 @@ fun DocumentElement.InkStroke.patterned(pattern:StrokePattern):DocumentElement.N
 
 /** XOPP has no phase field and rounds custom intervals to two decimals on desktop save. */
 fun DocumentElement.NativeStroke.xoppStrokeProjection():List<DocumentElement.NativeStroke> {
+    if(pathBreaks.isNotEmpty())return vectorPaths().flatMap { it.xoppStrokeProjection() }
     fun exactNativeInterval(value:Float)=kotlin.math.round(value*100f)/100f==value
     return if(pattern.style==LineStyle.CONTINUOUS || (pattern.phasePoints==0f &&
         exactNativeInterval(pattern.markPoints) && exactNativeInterval(pattern.gapPoints)))listOf(this)

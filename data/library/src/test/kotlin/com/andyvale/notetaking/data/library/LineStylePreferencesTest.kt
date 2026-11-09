@@ -15,6 +15,17 @@ import org.robolectric.annotation.Config
 @Config(sdk=[35])
 class LineStylePreferencesTest {
     @get:Rule val temporary=TemporaryFolder()
+    @Test fun legacyModeDefaultsToRegularAndMagicIsIndependentOfStyle()=runTest {
+        val file=File(temporary.root,"magic.json").apply { writeText("""{"version":3,"selected":-16777216,"favorites":[],"recent":[],"lineStyle":"DOTTED"}""") }
+        val first=FileEditorPreferencesRepository(file,this);advanceUntilIdle()
+        assertEquals(com.andyvale.notetaking.core.document.PenMode.REGULAR,first.penColors.value.penMode)
+        first.selectPenMode(com.andyvale.notetaking.core.document.PenMode.MAGIC);advanceUntilIdle()
+        val reopened=FileEditorPreferencesRepository(file,this);advanceUntilIdle()
+        assertEquals(com.andyvale.notetaking.core.document.PenMode.MAGIC,reopened.penColors.value.penMode)
+        assertEquals(LineStyle.DOTTED,reopened.penColors.value.lineStyle)
+        reopened.selectLineStyle(LineStyle.DASHED);advanceUntilIdle()
+        assertEquals(com.andyvale.notetaking.core.document.PenMode.MAGIC,reopened.penColors.value.penMode)
+    }
     @Test fun legacyColorsDefaultToContinuousAndNewStyleSurvivesReopen()=runTest {
         val file=File(temporary.root,"colors.json").apply { writeText("""{"version":2,"selected":-16777216,"favorites":[],"recent":[]}""") }
         val first=FileEditorPreferencesRepository(file,this);advanceUntilIdle()

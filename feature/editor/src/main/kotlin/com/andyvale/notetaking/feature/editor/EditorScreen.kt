@@ -122,6 +122,8 @@ fun EditorRoute(
         onSelectTool = viewModel::selectTool,
         onSelectPenSize = viewModel::selectPenSize,
         onSelectLineStyle = viewModel::selectLineStyle,
+        onSelectPenMode = viewModel::selectPenMode,
+        onInputActivityChanged = viewModel::setInputActive,
         onSelectEraserSize = viewModel::selectEraserSize,
         onStrokeCompleted = viewModel::addStroke,
         onLassoSettings = viewModel::setLassoSettings,
@@ -182,6 +184,8 @@ fun EditorScreen(
     onStrokePartsErased: (Map<String, List<DocumentElement.InkStroke>>) -> Boolean = { false },
     onRenameDocument: (String) -> Unit = {},
     onSelectPenColor: (Int) -> Unit = {},
+    onInputActivityChanged: (Boolean) -> Unit = {},
+    onSelectPenMode: (com.andyvale.notetaking.core.document.PenMode) -> Unit = {},
     onSelectLineStyle: (com.andyvale.notetaking.core.document.LineStyle) -> Unit = {},
     onToggleFavoriteColor: (Int) -> Unit = {},
     onRetryColorPreferences: () -> Unit = {},
@@ -277,6 +281,7 @@ fun EditorScreen(
                 onSelectTool = { tool -> if(tool==InkTool.WRITING && state.textDraft!=null)Unit else leaveText { onSelectTool(tool) } },
                 onSelectPenSize = { size -> leaveText { onSelectPenSize(size) } },
                 onSelectLineStyle = onSelectLineStyle,
+                onSelectPenMode = onSelectPenMode,
                 onSelectEraserSize = { size -> leaveText { onSelectEraserSize(size) } },
                 onSelectPenColor = { color -> if(state.textDraft!=null || state.selectedTool==InkTool.WRITING)onSelectPenColor(color) else leaveText { onSelectPenColor(color) } },
                 onToggleFavoriteColor = onToggleFavoriteColor,
@@ -383,6 +388,7 @@ fun EditorScreen(
                             view.onElementSelectionEdit=onElementSelectionEdit
                             view.inputResetToken=state.inputResetToken
                             view.undoSequenceToken=state.undoSequenceToken
+                            surface.onInputActivityChanged=onInputActivityChanged
                             surface.feedback=onPdfFeedback
                             surface.onDisplayedPagesChanged=onDisplayedPagesChanged
                             surface.onViewportPageChanged=onViewportPageChanged
@@ -402,6 +408,8 @@ fun EditorScreen(
                             view.tool = state.selectedTool
                             view.manualToolToken=state.manualToolToken
                             view.restorePenLatch(state.penButtonLatch)
+                            view.stageRecognizedGeometry(state.recognizedGeometry)
+                            view.penMode = state.penColors.penMode
                             view.lineStyle = state.penColors.lineStyle
                             view.penSize = state.penSize
                             view.penColorArgb = state.penColors.colors.selectedArgb

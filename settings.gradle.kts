@@ -39,6 +39,7 @@ include(
     ":data:transfer",
     ":format:xopp",
     ":engine:ink",
+    ":engine:recognition",
     ":engine:pdf",
     ":engine:text",
     ":feature:editor",

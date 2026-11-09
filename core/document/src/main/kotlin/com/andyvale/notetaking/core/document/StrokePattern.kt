@@ -35,12 +35,13 @@ data class StrokePattern(
 
 /** Editable round-cap marks for rendering and phase-preserving XOPP projection. No sensor history is invented. */
 fun DocumentElement.NativeStroke.visibleMarks(): List<DocumentElement.NativeStroke> {
+    if(pathBreaks.isNotEmpty())return vectorPaths().flatMap { it.visibleMarks() }
     if(pattern.style == LineStyle.CONTINUOUS) return listOf(this)
-    if(points.all { it==points.first() })return if(pattern.phasePoints<pattern.markPoints)listOf(copy(pattern=StrokePattern(),sourceInk=null)) else emptyList()
+    if(points.all { it==points.first() })return if(pattern.phasePoints<pattern.markPoints)listOf(copy(pattern=StrokePattern(),sourceInk=null,recognition=null)) else emptyList()
     val result=ArrayList<DocumentElement.NativeStroke>()
     var positions=ArrayList<NativePoint>();var widths=ArrayList<Float>()
     fun flush() {
-        if(positions.size>=2) result += copy(points=positions.toList(),segmentWidths=if(segmentWidths.isEmpty())emptyList() else widths.toList(),pattern=StrokePattern(),sourceInk=null)
+        if(positions.size>=2) result += copy(points=positions.toList(),segmentWidths=if(segmentWidths.isEmpty())emptyList() else widths.toList(),pattern=StrokePattern(),sourceInk=null,recognition=null)
         positions=ArrayList();widths=ArrayList()
     }
     var steps=0

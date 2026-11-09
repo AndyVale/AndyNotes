@@ -3,6 +3,9 @@ package com.andyvale.notetaking.core.document
 sealed interface DocumentCommand {
     val commandId: String
 
+    data class RecognizeStroke(override val commandId:String,val pageId:String,
+        val expected:DocumentElement,val replacement:DocumentElement.NativeStroke):DocumentCommand
+
     /** Explicit semantic conversion, retaining the original visual position and one Undo step. */
     data class ConvertFormula(override val commandId:String,val pageId:String,
         val expected:DocumentElement.NativeGraphic,val replacement:DocumentElement.TextElement?):DocumentCommand
@@ -110,6 +113,8 @@ fun NoteDocument.applyCommand(
     if (command.commandId.isBlank()) {
         return CommandResult.Rejected("Command identity must not be blank.")
     }
+
+    if (command is DocumentCommand.RecognizeStroke) return recognizeStroke(command,updatedAtEpochMillis)
 
     if (command is DocumentCommand.MoveElementsToPage) return moveElementsToPage(command, updatedAtEpochMillis)
     if(command is DocumentCommand.ConvertFormula)return convertFormula(command,updatedAtEpochMillis)

@@ -1,0 +1,109 @@
+package com.andyvale.notetaking
+
+import android.content.ContentValues
+import android.os.SystemClock
+import android.provider.MediaStore
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import com.andyvale.notetaking.core.contracts.*
+import com.andyvale.notetaking.core.document.*
+import com.andyvale.notetaking.engine.ink.InkEditorView
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import kotlin.math.*
+
+@HiltAndroidTest
+class MagicPenUiTest {
+    @get:Rule(order=0) val hilt=HiltAndroidRule(this)
+    @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
+    @javax.inject.Inject lateinit var repository:DocumentRepository
+    private val instrumentation=InstrumentationRegistry.getInstrumentation()
+    @Before fun inject() { check(instrumentation.targetContext.packageName.endsWith(".xoppproof"));hilt.inject() }
+    @Test fun menuAndStylusCaptureRecognizeContinuousAndDottedShapes():Unit=runBlocking {
+        val title="Synthetic Magic UI proof ${System.nanoTime()}"
+        val id=(repository.createBlankDocument(title) as CreateDocumentOutcome.Created).documentId
+        val session=(repository.openDocument(id) as OpenDocumentOutcome.Opened).session
+        compose.waitUntil(15000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Open note $title").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("pen_tool").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("pen_tool").performTouchInput { longClick() }
+        compose.onNodeWithText("Magic").performClick().assertIsSelected()
+        compose.onNodeWithContentDescription("Continuous line").performClick().assertIsSelected()
+        compose.onNodeWithTag("pen_tool").performClick()
+        compose.runOnIdle {
+            val ink=checkNotNull(findInk(compose.activity.window.decorView))
+            draw(ink,List(31) { i -> ink.width*.4f+i*ink.width*.2f/30 to ink.height*.4f })
+        }
+        compose.waitUntil(15000) { (session.state.value.document.pages.single().layers.single().elements.singleOrNull() as? DocumentElement.NativeStroke)?.recognition?.geometry?.kind==ShapeKind.LINE }
+        compose.onNodeWithTag("pen_tool").performTouchInput { longClick() }
+        compose.onNodeWithText("Magic").assertIsSelected()
+        compose.onNodeWithContentDescription("Dotted line").performClick().assertIsSelected()
+        compose.onNodeWithTag("pen_tool").performClick()
+        compose.runOnIdle {
+            val ink=checkNotNull(findInk(compose.activity.window.decorView))
+            draw(ink,List(97) { i -> val a=2*PI*i/96;(ink.width*.5+80*cos(a)).toFloat() to (ink.height*.6+80*sin(a)).toFloat() })
+        }
+        compose.waitUntil(15000) { session.state.value.document.pages.single().layers.single().elements.let {
+            it.size==2 && (it.last() as? DocumentElement.NativeStroke)?.recognition?.geometry?.kind==ShapeKind.CIRCLE
+        } }
+        val durable=checkNotNull(repository.durableSnapshot(id))
+        val shapes=durable.pages.single().layers.single().elements.map { it as DocumentElement.NativeStroke }
+        assertEquals(listOf(LineStyle.CONTINUOUS,LineStyle.DOTTED),shapes.map { it.pattern.style })
+        assertEquals(listOf(31,97),shapes.map { it.recognition!!.original.samples.size })
+        compose.onNodeWithTag("pen_tool").performTouchInput { longClick() }
+        compose.onNodeWithText("Magic").assertIsSelected()
+        compose.onNodeWithContentDescription("Dotted line").assertIsSelected()
+        compose.waitForIdle()
+        val screenshot=checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        try {
+            val resolver=instrumentation.targetContext.contentResolver
+            val values=ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME,"magic-menu.png");put(MediaStore.MediaColumns.MIME_TYPE,"image/png");put(MediaStore.MediaColumns.RELATIVE_PATH,"Download/NoteTaking Magic proof") }
+            val uri=checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values))
+            resolver.openOutputStream(uri)!!.use { assertTrue(screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)) }
+        } finally { screenshot.recycle() }
+    }
+    @Test fun legacySignedOrientationInkOpensAndReopensWithoutRewritingSamples():Unit=runBlocking {
+        val title="Synthetic legacy orientation regression ${System.nanoTime()}"
+        val id=(repository.createBlankDocument(title) as CreateDocumentOutcome.Created).documentId
+        val session=(repository.openDocument(id) as OpenDocumentOutcome.Opened).session
+        val page=session.state.value.document.pages.single()
+        val original=DocumentElement.InkStroke("signed-angle",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff000000,1f,.01f),
+            List(30) { i -> StrokeSample(100f+i*4,150f+i%2,i*10L,.6f,.3f,-(PI/2).toFloat()) },0)
+        assertTrue(session.submit(DocumentCommand.AddStroke("legacy-negative",page.id,page.layers.single().id,original)) is CommandSubmission.Accepted)
+        assertEquals(original,repository.durableSnapshot(id)!!.pages.single().layers.single().elements.single())
+        repeat(2) { visit ->
+            compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Open note $title").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Open note $title").performClick()
+            compose.waitUntil(15000) { compose.onAllNodesWithTag("pen_tool").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitForIdle()
+            compose.runOnIdle { assertNotNull(findInk(compose.activity.window.decorView)) }
+            assertEquals(original,session.state.value.document.pages.single().layers.single().elements.single())
+            if(visit==0)compose.onNodeWithText("Back").performClick()
+        }
+    }
+    private fun findInk(view:View):InkEditorView? {
+        if(view is InkEditorView)return view
+        if(view is ViewGroup)for(i in 0 until view.childCount)findInk(view.getChildAt(i))?.let { return it }
+        return null
+    }
+    private fun draw(view:InkEditorView,points:List<Pair<Float,Float>>) {
+        val down=SystemClock.uptimeMillis()
+        points.forEachIndexed { i,(x,y) ->
+            val properties=MotionEvent.PointerProperties().apply { id=0;toolType=MotionEvent.TOOL_TYPE_STYLUS }
+            val coords=MotionEvent.PointerCoords().apply { this.x=x;this.y=y;pressure=.2f+.6f*i/points.lastIndex;orientation=-(PI/2).toFloat();setAxisValue(MotionEvent.AXIS_TILT,.3f);size=.01f }
+            val action=when(i) { 0->MotionEvent.ACTION_DOWN;points.lastIndex->MotionEvent.ACTION_UP;else->MotionEvent.ACTION_MOVE }
+            val event=MotionEvent.obtain(down,down+i*10L,action,1,arrayOf(properties),arrayOf(coords),0,0,1f,1f,0,0,InputDevice.SOURCE_STYLUS,0)
+            try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+    }
+}

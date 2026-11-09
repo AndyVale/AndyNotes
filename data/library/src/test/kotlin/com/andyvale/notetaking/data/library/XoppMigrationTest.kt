@@ -39,7 +39,7 @@ class XoppMigrationTest {
         val loaded=checkNotNull(store.load("doc"));assertEquals(document,loaded)
         store.write(loaded)
         assertEquals(json,File(revisions,"00000000000000000000.legacy.json").readText())
-        assertTrue(manifest.readText().contains("\"schemaVersion\":10"))
+        assertTrue(manifest.readText().contains("\"schemaVersion\":11"))
         assertArrayEquals(bytes,owned.readBytes())
         assertEquals(document,FileDocumentStore(root,dispatcher,{}).load("doc"))
     }

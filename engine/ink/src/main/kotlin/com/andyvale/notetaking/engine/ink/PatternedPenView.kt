@@ -14,7 +14,7 @@ import kotlin.math.hypot
 /** Incremental wet geometry: only new samples are processed; completed outlines are worker-owned. */
 internal class PatternedPenView(context:Context):View(context) {
     private data class Segment(val path:Path,val width:Float)
-    private class Capture(val brush:InkBrush,val pattern:StrokePattern,val pageId:String,val inputTransform:Matrix,val started:Long) {
+    private class Capture(val brush:InkBrush,val pattern:StrokePattern,val pageId:String,val inputTransform:Matrix,val started:Long,val penMode:PenMode) {
         val samples=ArrayList<StrokeSample>()
         val segments=ArrayList<Segment>()
         var distance=0.0
@@ -27,8 +27,8 @@ internal class PatternedPenView(context:Context):View(context) {
     val isCapturing get()=active!=null
     init { importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO }
     fun setTransform(value:Matrix) { transform.set(value);invalidate() }
-    fun start(event:MotionEvent,index:Int,brush:InkBrush,pattern:StrokePattern,pageId:String,input:Matrix) {
-        active=Capture(brush,pattern,pageId,Matrix(input),event.eventTime)
+    fun start(event:MotionEvent,index:Int,brush:InkBrush,pattern:StrokePattern,pageId:String,input:Matrix,penMode:PenMode=PenMode.REGULAR) {
+        active=Capture(brush,pattern,pageId,Matrix(input),event.eventTime,penMode)
         append(event,index)
     }
     fun append(event:MotionEvent,index:Int) {
@@ -43,7 +43,7 @@ internal class PatternedPenView(context:Context):View(context) {
             val sample=StrokeSample(position[0],position[1],time-capture.started,
                 if(historical)event.getHistoricalPressure(index,h) else event.getPressure(index),
                 if(historical)event.getHistoricalAxisValue(MotionEvent.AXIS_TILT,index,h) else event.getAxisValue(MotionEvent.AXIS_TILT,index),
-                if(historical)event.getHistoricalOrientation(index,h) else event.getOrientation(index))
+                androidToInkOrientation(if(historical)event.getHistoricalOrientation(index,h) else event.getOrientation(index)))
             val previous=capture.samples.lastOrNull()
             if(previous==sample)continue
             capture.samples.add(sample)
@@ -62,13 +62,13 @@ internal class PatternedPenView(context:Context):View(context) {
         append(event,index)
         val capture=active ?: return null
         active=null;pending.add(capture)
-        return CapturedStroke(capture.brush,capture.samples,capture.pageId,capture.pattern)
+        return CapturedStroke(capture.brush,capture.samples,capture.pageId,capture.pattern,capture.penMode)
     }
     fun reject(samples:List<StrokeSample>) { pending.removeAll { it.samples===samples };invalidate() }
     fun cancel() { active=null;invalidate() }
     fun published(page:NotePage) {
         pending.removeAll { it.pageId!=page.id || page.layers.any { layer -> layer.elements.any { element ->
-            element is DocumentElement.NativeStroke && element.sourceInk?.samples===it.samples
+            (element is DocumentElement.NativeStroke && element.sourceInk?.samples===it.samples) || (element is DocumentElement.InkStroke && element.samples===it.samples)
         } } }
         invalidate()
     }

@@ -7,6 +7,7 @@ import android.graphics.RectF
 import android.graphics.BlendMode
 import com.andyvale.notetaking.core.document.DocumentElement
 import com.andyvale.notetaking.core.document.requireValid
+import com.andyvale.notetaking.core.document.vectorPaths
 import com.andyvale.notetaking.core.document.visibleMarks
 import com.andyvale.notetaking.core.document.LineStyle
 
@@ -27,7 +28,7 @@ class NativeStrokeGeometry private constructor(
     /** Color-only edits may share the immutable outline, never different geometry. */
     internal fun withColorSource(value:DocumentElement.NativeStroke):NativeStrokeGeometry {
         check(android.os.Looper.myLooper()!=android.os.Looper.getMainLooper())
-        require(value.points===source.points && value.segmentWidths===source.segmentWidths && value.baseWidth==source.baseWidth && value.pattern==source.pattern)
+        require(value.points===source.points && value.segmentWidths===source.segmentWidths && value.baseWidth==source.baseWidth && value.pattern==source.pattern && value.pathBreaks==source.pathBreaks)
         value.requireValid()
         return NativeStrokeGeometry(value,path,RectF(bounds),estimatedBytes)
     }
@@ -35,8 +36,8 @@ class NativeStrokeGeometry private constructor(
         fun prepare(source: DocumentElement.NativeStroke): NativeStrokeGeometry {
             check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper())
             source.requireValid()
-            if(source.pattern.style!=LineStyle.CONTINUOUS) {
-                val parts=source.visibleMarks().map(::prepare)
+            if(source.pattern.style!=LineStyle.CONTINUOUS || source.pathBreaks.isNotEmpty()) {
+                val parts=(if(source.pattern.style!=LineStyle.CONTINUOUS)source.visibleMarks() else source.vectorPaths()).map(::prepare)
                 val outline=Path()
                 parts.forEach { outline.addPath(it.path) }
                 val bounds=RectF();outline.computeBounds(bounds,true)

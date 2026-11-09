@@ -1,6 +1,11 @@
 package com.andyvale.notetaking.data.library
 
 import com.andyvale.notetaking.core.contracts.HistorySubmission
+import com.andyvale.notetaking.core.document.recognized
+import com.andyvale.notetaking.core.document.ShapeGeometry
+import com.andyvale.notetaking.core.document.ShapeKind
+import com.andyvale.notetaking.core.document.NativePoint
+import com.andyvale.notetaking.core.document.StrokePattern
 import com.andyvale.notetaking.core.document.HistoryDirection
 import com.andyvale.notetaking.core.contracts.CommandSubmission
 import com.andyvale.notetaking.core.contracts.CreateDocumentOutcome
@@ -43,6 +48,23 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultDocumentRepositoryTest {
+    @Test fun recognitionPreservesFreehandWhenTheSaveWorkerHasFailed()=runTest {
+        val initial=blankDocument();val store=FakeDocumentStore(initial,failWrites=true)
+        val scope=testApplicationScope();val repo=repository(store,scope);advanceUntilIdle()
+        val session=(repo.openDocument(initial.id) as OpenDocumentOutcome.Opened).session
+        val add=addStrokeCommand();val source=add.stroke
+        assertTrue(session.submit(add) is CommandSubmission.Accepted);advanceUntilIdle()
+        assertEquals(SaveStatus.FAILED,session.state.value.saveStatus)
+        val shape=source.recognized(ShapeGeometry(ShapeKind.LINE,listOf(NativePoint(1f,2f),NativePoint(30f,2f))),StrokePattern())
+        val command=DocumentCommand.RecognizeStroke("recognize","page",source,shape)
+        assertTrue(session.submit(command) is CommandSubmission.Rejected)
+        assertEquals(source,session.state.value.document.pages.single().layers.single().elements.single())
+        store.failWrites=false;session.retrySave();advanceUntilIdle()
+        assertTrue(session.submit(command) is CommandSubmission.Accepted);advanceUntilIdle()
+        assertEquals(shape,store.document!!.pages.single().layers.single().elements.single())
+        scope.cancel()
+    }
+
     @Test fun distantTransferUndoAndRedoConfirmHiddenPagesWithoutRequiringSimultaneousVisibility()=runTest {
         val blank=blankDocument();val stroke=addStrokeCommand().stroke
         val first=blank.pages.single().copy(layers=listOf(com.andyvale.notetaking.core.document.NoteLayer("layer",listOf(stroke))))

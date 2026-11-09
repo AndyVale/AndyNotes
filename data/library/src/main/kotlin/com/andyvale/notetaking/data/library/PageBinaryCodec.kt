@@ -14,7 +14,7 @@ internal data class PageBlob(val sha256:String,val bytes:Long)
 /** Versioned application-owned page records; sample fields retain their original bits. */
 internal object PageBinaryCodec {
     private const val MAGIC=0x4E544950 // NTIP
-    private const val VERSION=6
+    private const val VERSION=7
     const val MAX_PAGE_BYTES=256L*1024*1024
 
     fun write(file:File,layers:List<NoteLayer>):PageBlob {
@@ -54,6 +54,12 @@ internal object PageBinaryCodec {
                         element.sourceInk?.let {
                             val source=kotlinx.serialization.json.Json.encodeToString(it).encodeToByteArray()
                             output.writeInt(source.size);output.write(source)
+                        }
+                        output.writeInt(element.pathBreaks.size);element.pathBreaks.forEach(output::writeInt)
+                        output.writeBoolean(element.recognition!=null)
+                        element.recognition?.let {
+                            val record=kotlinx.serialization.json.Json.encodeToString(it).encodeToByteArray()
+                            output.writeInt(record.size);output.write(record)
                         }
                     }
                     is DocumentElement.InkStroke -> {
@@ -153,7 +159,16 @@ internal object PageBinaryCodec {
                         val encoded=ByteArray(bytes);buffer.get(encoded)
                         kotlinx.serialization.json.Json.decodeFromString<DocumentElement.InkStroke>(encoded.decodeToString())
                     } else null
-                    strokes+=DocumentElement.NativeStroke(strokeId,positions,base,widths,color,highlighter,pattern,source).requireValid()
+                    val pathBreaks=if(version>=7) {
+                        val count=buffer.int;check(count in 0..points/2 && count<=buffer.remaining()/4)
+                        List(count) { buffer.int }
+                    } else emptyList()
+                    val recognition=if(version>=7 && buffer.get().toInt()!=0) {
+                        val bytes=buffer.int;check(bytes in 1..MAX_PAGE_BYTES && bytes<=buffer.remaining())
+                        val encoded=ByteArray(bytes);buffer.get(encoded)
+                        kotlinx.serialization.json.Json.decodeFromString<RecognizedInk>(encoded.decodeToString())
+                    } else null
+                    strokes+=DocumentElement.NativeStroke(strokeId,positions,base,widths,color,highlighter,pattern,source,recognition,pathBreaks).requireValid()
                     return@repeat
                 }
                 if(tag==1 && version>=2) {

@@ -66,4 +66,5 @@ data class CapturedStroke(
     /** Live captures retain their source page; synthetic callers may omit it. Not persisted. */
     val pageId: String? = null,
     val pattern: com.andyvale.notetaking.core.document.StrokePattern = com.andyvale.notetaking.core.document.StrokePattern(),
+    val penMode: com.andyvale.notetaking.core.document.PenMode = com.andyvale.notetaking.core.document.PenMode.REGULAR,
 )

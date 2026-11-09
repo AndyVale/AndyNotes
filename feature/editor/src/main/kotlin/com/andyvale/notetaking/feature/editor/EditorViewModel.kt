@@ -95,6 +95,7 @@ data class EditorUiState(
     val inputResetToken: Long = 0,
     val pendingPageDeletion: PageDeletionConfirmation? = null,
     val message: String? = null,
+    val recognizedGeometry: List<com.andyvale.notetaking.engine.ink.NativeStrokeGeometry> = emptyList(),
     val penColors: PenColorState = PenColorState(),
     val toolSizes: com.andyvale.notetaking.core.contracts.ToolSizeState = com.andyvale.notetaking.core.contracts.ToolSizeState(),
     val pendingPaperChange: PaperChangeConfirmation? = null,
@@ -125,11 +126,20 @@ class EditorViewModel @AssistedInject constructor(
     private val textDrafts: com.andyvale.notetaking.core.contracts.TextDraftRepository? = null,
     private val textPreferences:com.andyvale.notetaking.core.contracts.TextPreferencesRepository? = null,
     private val visualizationPreferences: com.andyvale.notetaking.core.contracts.PageVisualizationPreferences? = null,
+    private val shapeRecognizer: com.andyvale.notetaking.core.contracts.ShapeRecognizer? = null,
     private val textMeasurer: com.andyvale.notetaking.core.contracts.TextMeasurer? = null,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = mutableUiState.asStateFlow()
     private var session: DocumentSession? = null
+    private val recognition = shapeRecognizer?.let { recognizer ->
+        MagicRecognitionWorker(viewModelScope,recognizer) { pageId,expected,replacement,geometry ->
+            val owner=session ?: return@MagicRecognitionWorker
+            // Carry worker-prepared outlines with the replacement, avoiding a page-loading flash.
+            mutableUiState.update { it.copy(recognizedGeometry=(it.recognizedGeometry+geometry).takeLast(8)) }
+            owner.submit(DocumentCommand.RecognizeStroke(identityGenerator.nextIdentity(),pageId,expected,replacement))
+        }
+    }
     private var pendingAcceptedTextRevision:Long?=null
     private var pendingTextStartJob:kotlinx.coroutines.Job?=null
     private var visiblePageIds: Set<String> = emptySet()
@@ -185,6 +195,7 @@ class EditorViewModel @AssistedInject constructor(
                     session = outcome.session
                     readTextDraft(outcome.session.state.value.document)
                     outcome.session.state.collectLatest { state ->
+                        recognition?.retain(state.document)
                         mutableUiState.update { current ->
                             current.copy(
                                 isLoading = false,
@@ -450,7 +461,7 @@ class EditorViewModel @AssistedInject constructor(
         }
     }
 
-    override fun onCleared() { penDevices?.stop() }
+    override fun onCleared() { recognition?.close();penDevices?.stop() }
     fun observePenButtons(report:com.andyvale.notetaking.core.contracts.PenButtonReport) { penDevices?.observe(report) }
     fun penLatchChanged(latch:com.andyvale.notetaking.core.contracts.PenButtonLatch?) {
         mutableUiState.update { if(it.penButtonLatch==latch)it else it.copy(penButtonLatch=latch) }
@@ -543,6 +554,8 @@ class EditorViewModel @AssistedInject constructor(
         if (mutableUiState.value.toolSizes.saveFailed) preferences.retryToolSizes(documentId)
     }
 
+    fun setInputActive(active:Boolean) { recognition?.setInputActive(active) }
+    fun selectPenMode(mode:com.andyvale.notetaking.core.document.PenMode) = preferences.selectPenMode(mode)
     fun selectLineStyle(style:com.andyvale.notetaking.core.document.LineStyle) = preferences.selectLineStyle(style)
 
     fun selectPenSize(size: PenSize) {
@@ -606,19 +619,15 @@ class EditorViewModel @AssistedInject constructor(
             samples = capturedStroke.samples,
             captureOrder = nextCaptureOrder,
         )
-        if(capturedStroke.pattern.style!=com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS) {
-            return submit(currentSession,DocumentCommand.EditElements(identityGenerator.nextIdentity(),page.id,
-                emptyMap(),emptyMap(),mapOf(layer.id to listOf(stroke.patterned(capturedStroke.pattern)))))
-        }
-        return submit(
-            currentSession,
-            DocumentCommand.AddStroke(
-                commandId = identityGenerator.nextIdentity(),
-                pageId = page.id,
-                layerId = layer.id,
-                stroke = stroke,
-            ),
-        )
+        val element:DocumentElement = if(capturedStroke.pattern.style!=com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS)
+            stroke.patterned(capturedStroke.pattern) else stroke
+        val command = if(element is DocumentElement.InkStroke)
+            DocumentCommand.AddStroke(identityGenerator.nextIdentity(),page.id,layer.id,element)
+        else DocumentCommand.EditElements(identityGenerator.nextIdentity(),page.id,emptyMap(),emptyMap(),mapOf(layer.id to listOf(element)))
+        val accepted=submit(currentSession,command)
+        if(accepted && capturedStroke.penMode==com.andyvale.notetaking.core.document.PenMode.MAGIC)
+            recognition?.enqueue(page.id,element,stroke,capturedStroke.pattern)
+        return accepted
     }
 
     fun eraseStrokes(strokeIds: Set<String>): Boolean = eraseStrokesOnPage(mutableUiState.value.editingPageId ?: mutableUiState.value.currentPageId,strokeIds)
@@ -781,6 +790,7 @@ class EditorViewModel @AssistedInject constructor(
             selectionColorRequest = null, pendingHistory = null, undoSequenceToken = it.undoSequenceToken + 1) }
     }
     private fun requestHistory(direction: HistoryDirection, confirmedToken: Long? = null, fromGesture: Boolean = false): Boolean {
+        recognition?.invalidate()
         val currentSession = session ?: return reject("The note is not ready yet.")
         val visiblePages = visiblePageIds
         if (fromGesture && !currentSession.state.value.canUndo) return false
@@ -820,6 +830,7 @@ class EditorViewModel @AssistedInject constructor(
     private fun submit(session: DocumentSession, command: DocumentCommand): Boolean =
         when (val outcome = session.submit(command)) {
             is CommandSubmission.Accepted -> {
+                recognition?.retain(session.state.value.document)
                 mutableUiState.update { it.copy(message = null, pendingHistory = null) }
                 true
             }

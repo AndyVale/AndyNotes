@@ -7,11 +7,13 @@ fun DocumentElement.NativeStroke.eraseNativePart(x:Float,y:Float,endX:Float,endY
     var distance=0.0;var fragmentStart=0.0
     var points=ArrayList<NativePoint>();var widths=ArrayList<Float>()
     fun flush() {
-        if(points.size>=2)result+=copy(points=points.toList(),segmentWidths=if(segmentWidths.isEmpty())emptyList() else widths.toList(),pattern=pattern.advanced(fragmentStart))
+        if(points.size>=2)result+=copy(points=points.toList(),segmentWidths=if(segmentWidths.isEmpty())emptyList() else widths.toList(),pattern=pattern.advanced(fragmentStart),
+            recognition=recognition?.copy(geometry=ShapeGeometry(ShapeKind.FRAGMENT,points.toList())),pathBreaks=emptyList())
         points=ArrayList();widths=ArrayList()
     }
     var changed=false
     for(i in 0 until pointsCount()) {
+        if(i+1 in pathBreaks) { flush();continue }
         val a=this.points[i];val b=this.points[i+1];val width=segmentWidths.getOrNull(i) ?: baseWidth
         val length=kotlin.math.hypot((b.x-a.x).toDouble(),(b.y-a.y).toDouble())
         val cuts=capsuleIntervals(a.x.toDouble(),a.y.toDouble(),b.x.toDouble(),b.y.toDouble(),x.toDouble(),y.toDouble(),endX.toDouble(),endY.toDouble(),radius+width/2.0)
