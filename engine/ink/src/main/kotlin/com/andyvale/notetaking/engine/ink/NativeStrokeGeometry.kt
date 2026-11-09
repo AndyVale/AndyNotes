@@ -1,0 +1,73 @@
+package com.andyvale.notetaking.engine.ink
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.BlendMode
+import com.andyvale.notetaking.core.document.DocumentElement
+import com.andyvale.notetaking.core.document.requireValid
+
+/** Worker-built physical-width geometry. No SDK input samples or invented pressure/timing. */
+class NativeStrokeGeometry private constructor(
+    internal val source: DocumentElement.NativeStroke,
+    internal val path: Path,
+    internal val bounds: RectF,
+    val estimatedBytes: Long,
+) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = source.colorArgb.toInt()
+        blendMode = if (source.highlighter) BlendMode.MULTIPLY else BlendMode.SRC_OVER
+    }
+    fun draw(canvas: Canvas) {
+        canvas.drawPath(path, paint)
+    }
+    /** Color-only edits may share the immutable outline, never different geometry. */
+    internal fun withColorSource(value:DocumentElement.NativeStroke):NativeStrokeGeometry {
+        check(android.os.Looper.myLooper()!=android.os.Looper.getMainLooper())
+        require(value.points===source.points && value.segmentWidths===source.segmentWidths && value.baseWidth==source.baseWidth)
+        value.requireValid()
+        return NativeStrokeGeometry(value,path,RectF(bounds),estimatedBytes)
+    }
+    companion object {
+        fun prepare(source: DocumentElement.NativeStroke): NativeStrokeGeometry {
+            check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper())
+            source.requireValid()
+            val outline=Path()
+            val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { style=Paint.Style.STROKE;strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND }
+            if(source.segmentWidths.isEmpty()) {
+                val center=Path().apply {
+                    moveTo(source.points.first().x,source.points.first().y)
+                    source.points.drop(1).forEach { lineTo(it.x,it.y) }
+                }
+                paint.strokeWidth=source.baseWidth;paint.getFillPath(center,outline)
+                val bounds=RectF();outline.computeBounds(bounds,true)
+                return NativeStrokeGeometry(source,outline,bounds,2048L+source.points.size*512L)
+            }
+            var pieces=ArrayList<Path>()
+            for (i in 0 until source.points.lastIndex) {
+                if (i % 256 == 0 && Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException()
+                val a=source.points[i];val b=source.points[i+1]
+                paint.strokeWidth=source.segmentWidths.getOrNull(i) ?: source.baseWidth
+                val segment=Path().apply { moveTo(a.x,a.y);lineTo(b.x,b.y) }
+                val filled=Path();paint.getFillPath(segment,filled)
+                pieces.add(filled)
+            }
+            // Balanced unions avoid repeatedly unioning every new segment with the full long path.
+            while(pieces.size>1) {
+                val next=ArrayList<Path>((pieces.size+1)/2)
+                var i=0
+                while(i<pieces.size) {
+                    if(Thread.currentThread().isInterrupted)throw java.util.concurrent.CancellationException()
+                    val path=pieces[i]
+                    if(i+1<pieces.size)check(path.op(pieces[i+1],Path.Op.UNION)) { "Native stroke geometry could not be prepared." }
+                    next.add(path);i+=2
+                }
+                pieces=next
+            }
+            outline.set(pieces.single())
+            val bounds=RectF();outline.computeBounds(bounds,true)
+            return NativeStrokeGeometry(source,outline,bounds,2048L+source.points.size*512L)
+        }
+    }
+}

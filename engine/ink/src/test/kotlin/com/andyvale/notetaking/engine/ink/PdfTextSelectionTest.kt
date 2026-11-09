@@ -18,8 +18,7 @@ import org.robolectric.annotation.Config
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class PdfTextSelectionTest {
     private val activity=org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
-    private val messages=mutableListOf<String>()
-    private val selection=PdfTextSelection(activity,messages::add).also {
+    private val selection=PdfTextSelection(activity).also {
         activity.setContentView(it.overlay)
         it.overlay.layout(0,0,600,600)
         it.setPage(600f,600f);it.enabled=true;it.setTransform(Matrix())
@@ -95,10 +94,10 @@ class PdfTextSelectionTest {
         send(MotionEvent.ACTION_DOWN,177f);send(MotionEvent.ACTION_UP,177f)
         assertEquals("\uD83D\uDE00",copy())
     }
-    @Test fun emptyPageReportsNoSelectableText() {
+    @Test fun emptyPageHasNoDerivedTextTargetOrControls() {
         selection.setText(PdfTextPage(emptyList()))
         send(MotionEvent.ACTION_DOWN);send(MotionEvent.ACTION_UP)
-        assertTrue(messages.last().startsWith("No selectable text"))
+        assertNull(selection.wordAt(105f,210f));assertFalse(selection.ownsControls(105f,210f))
     }
     private inline fun MotionEvent.useEvent(block:(MotionEvent)->Unit) { try { block(this) } finally { recycle() } }
 }

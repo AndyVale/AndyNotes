@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ink_convert_formula">Convert to app math</string>
     <string name="ink_surface_description">Note page. Use a stylus to write and two fingers to zoom or move. Double-tap with two fingers to undo.</string>
     <string name="ink_surface_blank_description">Blank note page. Use a stylus to write and two fingers to zoom or move. Double-tap with two fingers to undo.</string>
     <string name="ink_surface_ruled_description">Ruled note page. Use a stylus to write and two fingers to zoom or move. Double-tap with two fingers to undo.</string>
@@ -20,8 +21,28 @@
     <string name="ink_copy_pdf_text">Copy</string>
     <string name="ink_pdf_text_label">PDF text</string>
     <string name="ink_pdf_no_text">No selectable text on this page. Scanned pages need OCR, which is not available yet.</string>
-    <string name="ink_pdf_tap_text">Tap a word or drag across PDF text to select it.</string>
+    <string name="ink_pdf_tap_text">Long-press a word, then drag across text to select it.</string>
     <string name="ink_pdf_text_loading">PDF text is still loading. Try again in a moment.</string>
     <string name="ink_selection_edit_text">Edit text</string>
     <string name="ink_writing_field">Write text</string>
+    <string name="ink_text_font_increase">Increase text size by five percent</string>
+    <string name="ink_text_font_decrease">Decrease text size by five percent</string>
+    <string name="ink_text_background">Text box background</string>
+    <string name="ink_text_resize_tl">Resize text top left</string>
+    <string name="ink_text_resize_t">Resize text top</string>
+    <string name="ink_text_resize_tr">Resize text top right</string>
+    <string name="ink_text_resize_r">Resize text right</string>
+    <string name="ink_text_resize_br">Resize text bottom right</string>
+    <string name="ink_text_resize_b">Resize text bottom</string>
+    <string name="ink_text_resize_bl">Resize text bottom left</string>
+    <string name="ink_text_resize_l">Resize text left</string>
+    <string name="ink_text_move_frame">Move text field frame</string>
+    <string name="ink_text_lasso_retry">Finish editing text, then try the lasso selection again.</string>
+    <string name="ink_text_preview">Show formatted Markdown preview</string>
+    <string name="ink_text_source">Edit Markdown source</string>
+    <string name="ink_text_preview_error">Preview could not be prepared. Edit unsupported or oversized formulas, or switch to Plain text. Your source is retained.</string>
+    <string name="ink_text_size_hold">Hold to change text size repeatedly</string>
+    <string name="ink_page_loading">Preparing page…</string>
+    <string name="ink_page_load_failed">Page could not be prepared. Tap with the pen to retry.</string>
+    <string name="ink_page_handoff_retry">Finish editing text, then repeat the gesture on the other page.</string>
 </resources>

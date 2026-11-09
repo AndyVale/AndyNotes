@@ -23,9 +23,13 @@ class PreparedInkPage internal constructor(
     internal val strokeBytes:Map<String,Long> = emptyMap(),
     val preparationCpuMillis:Double = 0.0,
     internal val texts:Map<String,Pair<DocumentElement.TextElement,com.andyvale.notetaking.engine.text.PreparedText>> = emptyMap(),
+    internal val nativeStrokes:Map<String,NativeStrokeGeometry> = emptyMap(),
+    internal val graphics:Map<String,PreparedNativeGraphic> = emptyMap(),
+    internal val nativePaper:NativePaperGeometry?=null,
+    val nativePreparationMillis:Double=0.0,
 ) {
     /** Conservative public-geometry estimate including native/path/display-list overhead; not a heap measurement. */
-    val estimatedBytes:Long = 4096 + texts.values.sumOf { it.second.estimatedBytes } + strokes.entries.sumOf { (id,value) ->
+    val estimatedBytes:Long = 4096 + (nativePaper?.estimatedBytes ?: 0) + graphics.values.sumOf { it.estimatedBytes } + nativeStrokes.values.sumOf { it.estimatedBytes } + texts.values.sumOf { it.second.estimatedBytes } + strokes.entries.sumOf { (id,value) ->
         strokeBytes[id] ?: (2048L + value.first.samples.size * 256L)
     }
     companion object { fun empty():PreparedInkPage = PreparedInkPage(emptyMap()) }
@@ -34,7 +38,26 @@ class PreparedInkPage internal constructor(
 // Two CPU lanes shared by all surfaces, also bounding future multi-page preparation.
 private val pagePreparationDispatcher=Dispatchers.Default.limitedParallelism(2)
 
-suspend fun prepareInkPage(page:NotePage,reuse:PreparedInkPage?=null,speculative:Boolean=false,textTypesetter:com.andyvale.notetaking.engine.text.TextTypesetter?=null):PreparedInkPage = coroutineScope {
+suspend fun prepareInkPage(page:NotePage,reuse:PreparedInkPage?=null,speculative:Boolean=false,textTypesetter:com.andyvale.notetaking.engine.text.TextTypesetter?=null,nativeGraphics:NativeGraphicRenderer?=null):PreparedInkPage = coroutineScope {
+    val nativeStarted=android.os.SystemClock.elapsedRealtime()
+    val hasNative=page.background is com.andyvale.notetaking.core.document.PageBackground.XoppPaper || page.layers.any { layer -> layer.elements.any { it is DocumentElement.NativeStroke || it is DocumentElement.NativeGraphic } }
+    val paperJob=async(pagePreparationDispatcher) {
+        (page.background as? com.andyvale.notetaking.core.document.PageBackground.XoppPaper)?.let { paper ->
+            reuse?.nativePaper?.takeIf { it.matches(page) } ?: NativePaperGeometry.prepare(page.widthPoints,page.heightPoints,paper)
+        }
+    }
+    val graphicsJob=async(pagePreparationDispatcher) {
+        page.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.NativeGraphic>().associate { source ->
+            currentCoroutineContext().ensureActive()
+            source.id to requireNotNull(nativeGraphics) { "Imported graphics require their bounded adapter." }.prepare(source,reuse?.graphics?.get(source.id),maxOf(page.widthPoints,page.heightPoints))
+        }
+    }
+    val nativeJob=async(pagePreparationDispatcher) {
+        page.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.NativeStroke>().associate { source ->
+            currentCoroutineContext().ensureActive()
+            source.id to (reuse?.nativeStrokes?.get(source.id)?.takeIf { it.source === source } ?: NativeStrokeGeometry.prepare(source))
+        }
+    }
     val strokes=page.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.InkStroke>()
     // Partition contiguous ordered runs, then join in document order, never completion order.
     val partitions=if(speculative) listOf(strokes) else strokes.chunked(maxOf(32,(strokes.size+1)/2))
@@ -43,7 +66,7 @@ suspend fun prepareInkPage(page:NotePage,reuse:PreparedInkPage?=null,speculative
         val layouts=page.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.TextElement>().associate { source ->
             currentCoroutineContext().ensureActive()
             source.id to (reuse?.texts?.get(source.id)?.takeIf { it.first===source }
-                ?: (source to requireNotNull(textTypesetter) { "Text page preparation requires its adapter." }.prepare(source.text,source.style)))
+                ?: (source to requireNotNull(textTypesetter) { "Text page preparation requires its adapter." }.prepare(source)))
         }
         layouts to (android.os.SystemClock.currentThreadTimeMillis()-cpuStart).toDouble()
     }
@@ -82,8 +105,10 @@ suspend fun prepareInkPage(page:NotePage,reuse:PreparedInkPage?=null,speculative
         } finally { android.os.Trace.endSection() }
     } }.awaitAll()
     val text=textJob.await()
+    val native=nativeJob.await();val graphics=graphicsJob.await();val paper=paperJob.await()
     PreparedInkPage(ready.flatMap { it.strokes }.toMap(),ready.flatMap { it.paths.entries.map { entry -> entry.key to entry.value } }.toMap(),
-        ready.flatMap { it.bytes.entries.map { entry -> entry.key to entry.value } }.toMap(),ready.sumOf { it.cpuMillis }+text.second,text.first)
+        ready.flatMap { it.bytes.entries.map { entry -> entry.key to entry.value } }.toMap(),ready.sumOf { it.cpuMillis }+text.second,text.first,native,graphics,paper,
+        if(hasNative)(android.os.SystemClock.elapsedRealtime()-nativeStarted).toDouble() else 0.0)
 }
 
 private data class PreparationPartition(

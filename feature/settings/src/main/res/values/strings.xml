@@ -42,4 +42,8 @@
     <string name="settings_cancel">Cancel</string>
     <string name="settings_save_failed">Pen settings could not be saved. Retry before closing the app.</string>
     <string name="settings_retry">Retry</string>
+    <string name="settings_page_visualization">Page visualization</string>
+    <string name="settings_single_page">Single page</string>
+    <string name="settings_scroll_pages">Scroll pages</string>
+    <string name="settings_visualization_save_failed">The page visualization preference could not be saved. Retry to remember it after restarting.</string>
 </resources>

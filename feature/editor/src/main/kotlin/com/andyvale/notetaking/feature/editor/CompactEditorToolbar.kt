@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -28,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import com.andyvale.notetaking.engine.ink.ToolMenuContactObserver
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +56,8 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -78,25 +83,41 @@ internal fun CompactEditorToolbar(
     onRedo: () -> Unit = {},
 
     onWritingStyle:(com.andyvale.notetaking.core.document.TextStyle)->Unit = {},
-    compactForText:Boolean = false,
+    onWritingAnchorPlaced:(LayoutCoordinates)->Unit = {},
+    onCommitText:()->Unit = {}, onCancelText:()->Unit = {}, onRetryTextDraft:()->Unit = {},
 ) {
     val effectiveTool=state.buttonTool ?: state.selectedTool
     val effectiveEraser=state.buttonTool?.takeIf { it==InkTool.STROKE_ERASER || it==InkTool.REGULAR_ERASER } ?: state.eraserTool
     val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
     val pinnedSlots = if (windowWidth >= 600.dp) 4 else 3
+    val configuration=LocalConfiguration.current
+    val singleToolRow=configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
+        configuration.screenHeightDp<500
     val selectedPage = state.document?.pages?.firstOrNull { it.id == state.currentPageId }
     val selectedColors = remember(selectedPage?.layers, state.selectedStrokeIds) {
         if (state.selectedStrokeIds.isEmpty()) emptySet() else selectedPage?.layers
-            ?.flatMap { it.elements }?.filter { it is DocumentElement.InkStroke || it is DocumentElement.TextElement }
+            ?.flatMap { it.elements }?.filter { it !is DocumentElement.NativeGraphic }
             ?.filter { it.id in state.selectedStrokeIds }?.map { it.colorArgb.toInt() }?.toSet().orEmpty()
     }
     Column(Modifier.fillMaxWidth().testTag("editor_toolbar")) {
-        if(!compactForText)Row(Modifier.fillMaxWidth().dismissOnFilteredContact { onOpenTool(null) }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(56.dp*LocalDensity.current.fontScale.coerceAtLeast(1f))
+            .dismissOnFilteredContact { onOpenTool(null) }
+            .then(if(state.textDraft!=null)Modifier.testTag("text_draft_bar") else Modifier), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text(stringResource(R.string.editor_back_action)) }
-            TextButton(onClick = onRename, modifier = Modifier.weight(1f).testTag("editor_title")) {
+            TextButton(onClick = onRename, modifier = Modifier.weight(1f).testTag("editor_title"),
+                contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=12.dp)) {
+                Column(Modifier.fillMaxWidth()) {
                 Text(state.document?.title ?: stringResource(R.string.editor_default_title), modifier = Modifier.fillMaxWidth(),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                Text(if(state.textDraft!=null)textDraftStatus(state) else when(state.saveStatus) {
+                    SaveStatus.SAVED -> stringResource(R.string.editor_saved_status,state.durableRevision)
+                    SaveStatus.SAVING -> stringResource(R.string.editor_saving_status)
+                    SaveStatus.FAILED -> stringResource(R.string.editor_failed_status)
+                },maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,
+                    modifier=Modifier.testTag(if(state.textDraft!=null)"text_draft_status" else "save_status"))
+                }
             }
+            if(state.draftWrite.failed)TextButton(onClick=onRetryTextDraft) { Text(stringResource(R.string.editor_retry_save_action)) }
             var overflow by rememberSaveable { mutableStateOf(false) }
             Box {
                 IconButton(onClick={ overflow=true },modifier=Modifier.testTag("editor_overflow")) {
@@ -119,31 +140,26 @@ internal fun CompactEditorToolbar(
                         modifier=Modifier.testTag("export_pdf_annotations"))
                 }
             }
-            if(!compactForText)Text(if(state.textDraft!=null) stringResource(R.string.editor_text_draft_status) else when (state.saveStatus) {
-                SaveStatus.SAVED -> stringResource(R.string.editor_saved_status, state.durableRevision)
-                SaveStatus.SAVING -> stringResource(R.string.editor_saving_status)
-                SaveStatus.FAILED -> stringResource(R.string.editor_failed_status)
-            }, style = MaterialTheme.typography.labelSmall,
-                color = if (state.saveStatus == SaveStatus.FAILED) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(end = 16.dp).testTag("save_status"))
+
         }
-        if(!compactForText)FlowRow(Modifier.fillMaxWidth().padding(horizontal = 24.dp).dismissOnFilteredContact { onOpenTool(null) },
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically) {
+        EditorToolRow(singleToolRow,Modifier.fillMaxWidth().padding(horizontal = 24.dp)
+            .dismissOnFilteredContact { onOpenTool(null) }) {
             ToolMenuButton("pen_tool", stringResource(R.string.editor_pen_tool), R.drawable.ic_pen,
                 selected = effectiveTool == InkTool.PEN, expanded = openTool == "pen",
                 onClick = { onSelectTool(InkTool.PEN); onOpenTool(null) },
-                onLongClick = { onSelectTool(InkTool.PEN); onOpenTool("pen") }) {
+                onLongClick = { if(state.textDraft==null && effectiveTool!=InkTool.WRITING)onSelectTool(InkTool.PEN); onOpenTool("pen") }) {
                 ToolSizeSlider(state.penSize.value, stringResource(R.string.editor_pen_size_value, state.penSize.value),
                     "pen_size_slider") { onSelectPenSize(PenSize(it)) }
                 PenColorMenu(state.penColors, onSelectPenColor, onToggleFavoriteColor, onRetryColors,
-                    selectionActive=state.selectedStrokeIds.isNotEmpty(),selectionColor=selectedColors.singleOrNull())
+                    sizeSaveFailed=state.toolSizes.saveFailed,
+                    selectionActive=state.selectedStrokeIds.isNotEmpty() || state.textDraft!=null || effectiveTool==InkTool.WRITING,
+                    selectionColor=if(state.textDraft!=null || effectiveTool==InkTool.WRITING)(state.textDraft?.style ?: state.writingStyle).colorArgb.toInt() else selectedColors.singleOrNull())
             }
             if (state.penColors.colors.favorites.isNotEmpty()) {
                 PinnedColorStrip(state.penColors, pinnedSlots,
-                    selectedColor = if (state.selectedStrokeIds.isNotEmpty()) selectedColors.singleOrNull() else state.penColors.colors.selectedArgb,
-                    selectionActive = state.selectedStrokeIds.isNotEmpty(),
+                    selectedColor = if(state.textDraft!=null || effectiveTool==InkTool.WRITING)(state.textDraft?.style ?: state.writingStyle).colorArgb.toInt()
+                        else if (state.selectedStrokeIds.isNotEmpty()) selectedColors.singleOrNull() else state.penColors.colors.selectedArgb,
+                    selectionActive = state.selectedStrokeIds.isNotEmpty() || state.textDraft!=null || effectiveTool==InkTool.WRITING,
                     onSelect = { onOpenTool(null); onSelectPenColor(it) })
             }
             ToolMenuButton("eraser_tool", stringResource(if (effectiveEraser == InkTool.REGULAR_ERASER)
@@ -166,6 +182,10 @@ internal fun CompactEditorToolbar(
                 val size = if (state.eraserTool == InkTool.REGULAR_ERASER) state.regularEraserSize else state.eraserSize
                 ToolSizeSlider(size.value, stringResource(R.string.editor_eraser_size_value, size.value),
                     "eraser_size_slider") { onSelectEraserSize(EraserSize(it)) }
+                if (state.toolSizes.saveFailed || state.penColors.saveFailed) {
+                    Text(stringResource(R.string.editor_colors_save_failed), color = MaterialTheme.colorScheme.error)
+                    TextButton(onRetryColors) { Text(stringResource(R.string.editor_retry_save_action)) }
+                }
             }
             ToolMenuButton("lasso_tool", stringResource(R.string.editor_lasso_tool), R.drawable.ic_lasso,
                 selected = effectiveTool == InkTool.LASSO, expanded = openTool == "lasso",
@@ -190,15 +210,10 @@ internal fun CompactEditorToolbar(
                     }
                 }
             }
-            ToolMenuButton("text_tool",stringResource(R.string.editor_text_tool),R.drawable.ic_text,
-                selected=effectiveTool==InkTool.TEXT,expanded=false,
-                onClick={onSelectTool(InkTool.TEXT);onOpenTool(null)},onLongClick={onSelectTool(InkTool.TEXT);onOpenTool(null)}) {}
-            ToolMenuButton("writing_tool",stringResource(R.string.editor_writing_tool),R.drawable.ic_writing,
-                selected=effectiveTool==InkTool.WRITING,expanded=openTool=="writing",
+            ToolMenuButton("writing_tool",stringResource(R.string.editor_text_tool),R.drawable.ic_text,
+                selected=effectiveTool==InkTool.WRITING || effectiveTool==InkTool.TEXT,expanded=false,
                 onClick={onSelectTool(InkTool.WRITING);onOpenTool(null)},
-                onLongClick={onSelectTool(InkTool.WRITING);onOpenTool("writing")}) {
-                WritingMenu(state.textDraft?.style ?: state.writingStyle,state.penColors.colors.favorites,onWritingStyle)
-            }
+                onLongClick={onSelectTool(InkTool.WRITING);onOpenTool("writing")},onAnchorPlaced=onWritingAnchorPlaced) {}
             Row {
                 ToolbarIcon(R.drawable.ic_undo, R.string.editor_undo_action, "undo", state.canUndo && state.textDraft==null, onUndo)
                 ToolbarIcon(R.drawable.ic_redo, R.string.editor_redo_action, "redo", state.canRedo && state.textDraft==null, onRedo)
@@ -221,6 +236,15 @@ internal fun CompactEditorToolbar(
             }
         }
     }
+}
+
+/** Short landscape windows keep every tool available in one scrollable row. */
+@Composable
+private fun EditorToolRow(singleLine:Boolean,modifier:Modifier,content:@Composable ()->Unit) {
+    if(singleLine)Row(modifier.horizontalScroll(rememberScrollState()).testTag("editor_tools_scroll"),
+        horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) { content() }
+    else FlowRow(modifier,horizontalArrangement=Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment=Alignment.CenterVertically) { content() }
 }
 
 @Composable
@@ -255,12 +279,12 @@ private fun ToolbarIcon(icon: Int, label: Int, tag: String, enabled: Boolean, on
 
 @Composable
 internal fun ToolMenuButton(tag: String, name: String, icon: Int, selected: Boolean, expanded: Boolean,
-    onClick: () -> Unit, onLongClick: () -> Unit, content: @Composable () -> Unit) {
+    onClick: () -> Unit, onLongClick: () -> Unit, onAnchorPlaced:(LayoutCoordinates)->Unit = {},content: @Composable () -> Unit) {
     Box {
         Surface(shape=CircleShape,
             color=if(selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
             contentColor=if(selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier=Modifier.size(48.dp).testTag(tag)
+            modifier=Modifier.size(48.dp).testTag(tag).onPlaced(onAnchorPlaced)
                 .combinedClickable(role=Role.Button,onClick=onClick,onLongClick=onLongClick,
                     onLongClickLabel=stringResource(R.string.editor_open_tool_settings))
                 .semantics { this.selected=selected; contentDescription=name }) {

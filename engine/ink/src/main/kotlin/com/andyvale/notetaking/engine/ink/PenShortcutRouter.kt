@@ -34,7 +34,7 @@ internal class PenShortcutRouter {
             PenButtonAction.STROKE_ERASER -> InkTool.STROKE_ERASER
             PenButtonAction.REGULAR_ERASER -> InkTool.REGULAR_ERASER
             PenButtonAction.LASSO -> InkTool.LASSO
-            PenButtonAction.TEXT -> InkTool.TEXT
+            PenButtonAction.TEXT -> InkTool.WRITING
         }
         return ShortcutTool(tool,binding.lasso.takeIf { tool==InkTool.LASSO })
     }

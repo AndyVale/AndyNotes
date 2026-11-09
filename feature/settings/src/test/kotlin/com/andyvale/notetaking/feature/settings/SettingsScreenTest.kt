@@ -16,6 +16,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class) @Config(application=Application::class,sdk=[35])
 class SettingsScreenTest {
     @get:Rule val compose=createComposeRule()
+    @Test fun visualizationOffersAccessibleExclusiveChoicesAlongsidePenSettings() {
+        val state=mutableStateOf(PageVisualizationState())
+        compose.setContent { MaterialTheme {
+            SettingsScreen(PenShortcutPreferences(isLoading=false),emptyList(),null,{}, {_,_->}, {_,_->}, {}, {}, {}, {}, {},
+                visualization=state.value,onVisualization={state.value=state.value.copy(mode=it)})
+        } }
+        compose.onNodeWithTag("visualization_SINGLE_PAGE").assertIsSelected()
+        compose.onNodeWithTag("visualization_SCROLL_PAGES").performClick().assertIsSelected()
+        compose.onNodeWithTag("visualization_SINGLE_PAGE").assertIsNotSelected()
+        compose.onNodeWithText("Pen buttons").assertIsDisplayed()
+    }
     @Test fun identifyDialogHasAnIsolatedPadAndCancelDoesNotSave() {
         val identification=mutableStateOf<PenIdentification?>(null)
         var saves=0

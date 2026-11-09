@@ -13,6 +13,7 @@ android {
 
     defaultConfig {
         applicationId = "com.andyvale.notetaking"
+        manifestPlaceholders["applicationLabel"]="@string/app_name"
         minSdk = 33
         targetSdk = 37
         versionCode = 1
@@ -22,6 +23,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Synthetic XOPP acceptance installs alongside the production app and cannot open its files.
+            if (providers.gradleProperty("xoppProof").orNull == "true") {
+                applicationIdSuffix = ".xoppproof"
+                manifestPlaceholders["applicationLabel"]="NoteTaking XOPP proof"
+            }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -157,4 +165,5 @@ dependencies {
 
 androidComponents.onVariants { variant ->
     variant.androidTest?.sources?.assets?.addStaticSourceDirectory(rootProject.file("testing/pdf/fixtures").absolutePath)
+    variant.androidTest?.sources?.assets?.addStaticSourceDirectory(rootProject.file("testing/xopp/fixtures").absolutePath)
 }

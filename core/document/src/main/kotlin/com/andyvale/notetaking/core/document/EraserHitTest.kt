@@ -68,7 +68,7 @@ private fun segmentDistanceSquared(
     )
 }
 
-private fun pointToSegmentDistanceSquared(
+internal fun pointToSegmentDistanceSquared(
     pointX: Float,
     pointY: Float,
     startX: Float,

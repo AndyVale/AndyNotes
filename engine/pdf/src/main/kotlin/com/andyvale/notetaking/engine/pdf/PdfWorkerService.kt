@@ -20,9 +20,11 @@ import java.util.concurrent.locks.ReentrantLock
 internal object PdfNative {
     init { System.loadLibrary("note_pdf") }
     external fun inspect(fd: Int): DoubleArray
+    external fun inspectFormula(fd: Int): DoubleArray
     external fun text(fd: Int, page: Int): DoubleArray
-    external fun render(fd: Int, page: Int, bitmap: Bitmap)
+    external fun render(fd: Int, page: Int, bitmap: Bitmap, transparent: Boolean = false)
     external fun export(fd: Int, request: Int, output: Int)
+    external fun compose(fd: Int, request: Int, output: Int)
 }
 
 abstract class PdfWorkerService : Service() {
@@ -64,23 +66,28 @@ abstract class PdfWorkerService : Service() {
                 }
                 main.postDelayed(watchdog, 30_000)
                 try {
-                    if ((operation == PdfOperation.EXPORT.code) != writer) return report("INVALID", 0)
+                    if ((operation == PdfOperation.EXPORT.code || operation == PdfOperation.COMPOSE.code) != writer) return report("INVALID", 0)
                     val job = worker.submit<String> {
                         try {
                             check(Looper.myLooper() != Looper.getMainLooper())
                             when (operation) {
                                 PdfOperation.INSPECT.code -> writeNumbers(destination, PdfNative.inspect(source.fd))
+                                PdfOperation.INSPECT_FORMULA.code -> writeNumbers(destination,PdfNative.inspectFormula(source.fd))
                                 PdfOperation.TEXT.code -> writeNumbers(destination, PdfNative.text(source.fd, page))
-                                PdfOperation.RENDER.code -> {
+                                PdfOperation.RENDER.code, PdfOperation.RENDER_TRANSPARENT.code -> {
                                     require(width in 1..2048 && height in 1..2048) { "LIMIT" }
                                     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                                     try {
-                                        PdfNative.render(source.fd, page, bitmap)
+                                        PdfNative.render(source.fd, page, bitmap, operation == PdfOperation.RENDER_TRANSPARENT.code)
                                         ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.dup(destination.fileDescriptor)).use {
                                             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
                                             it.flush()
                                         }
                                     } finally { bitmap.recycle() }
+                                }
+                                PdfOperation.COMPOSE.code -> {
+                                    requireNotNull(overlay) { "INVALID" }
+                                    PdfNative.compose(source.fd,overlay.fd,destination.fd)
                                 }
                                 PdfOperation.EXPORT.code -> {
                                     requireNotNull(overlay) { "INVALID" }

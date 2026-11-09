@@ -12,6 +12,7 @@ android {
 kotlin { jvmToolchain(17) }
 dependencies {
     implementation(project(":core:contracts"))
+    implementation(project(":format:xopp"))
     implementation(project(":engine:pdf"))
     implementation(project(":engine:ink"))
     implementation(project(":engine:text"))

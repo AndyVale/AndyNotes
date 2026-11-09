@@ -31,6 +31,9 @@ class DocumentHistory {
 }
 
 private fun DocumentCommand.historyScope(): HistoryScope = when (this) {
+    is DocumentCommand.ConvertFormula -> HistoryScope(setOf(pageId))
+    is DocumentCommand.EraseElementParts -> HistoryScope(setOf(pageId))
+    is DocumentCommand.MoveElementsToPage -> HistoryScope(setOf(sourcePage.id, destinationPage.id))
     is DocumentCommand.EditElements -> HistoryScope(setOf(pageId))
     is DocumentCommand.AddStroke -> HistoryScope(setOf(pageId))
     is DocumentCommand.EraseStrokes -> HistoryScope(setOf(pageId))

@@ -24,7 +24,7 @@ value class PenSize(val value: Int) {
     companion object {
         const val MIN_VALUE = 0
         const val MAX_VALUE = 100
-        val DEFAULT = PenSize(21)
+        val DEFAULT = PenSize(10)
         private const val MIN_POINTS = 0.5f
         private const val MAX_POINTS = 10f
     }
@@ -43,7 +43,7 @@ value class EraserSize(val value: Int) {
     companion object {
         const val MIN_VALUE = 0
         const val MAX_VALUE = 100
-        val DEFAULT = EraserSize(26)
+        val DEFAULT = EraserSize(10)
         private const val MIN_RADIUS_POINTS = 2f
         private const val MAX_RADIUS_POINTS = 40f
     }

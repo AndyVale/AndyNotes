@@ -12,6 +12,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.Closeable
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -20,7 +22,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-enum class PdfOperation(val code: Int) { INSPECT(1), TEXT(2), RENDER(3), EXPORT(4) }
+enum class PdfOperation(val code: Int) { INSPECT(1), TEXT(2), RENDER(3), EXPORT(4), RENDER_TRANSPARENT(5), COMPOSE(6), INSPECT_FORMULA(7) }
 
 data class PdfWorkerReport(val status: String, val pid: Int, val uid: Int, val elapsedMillis: Long)
 
@@ -37,6 +39,14 @@ class PdfBackend(context: Context) : Closeable {
     private val write = executor()
 
     suspend fun run(
+        operation: PdfOperation, input: ParcelFileDescriptor, output: ParcelFileDescriptor,
+        request: ParcelFileDescriptor? = null, page: Int = 0, width: Int = 1000, height: Int = 1000,
+    ): PdfWorkerReport = withTimeout(32_000) {
+        val writing=operation==PdfOperation.EXPORT || operation==PdfOperation.COMPOSE
+        (if(writing)writeGate else readGate).withLock { execute(operation,input,output,request,page,width,height) }
+    }
+
+    private suspend fun execute(
         operation: PdfOperation, input: ParcelFileDescriptor, output: ParcelFileDescriptor,
         request: ParcelFileDescriptor? = null, page: Int = 0, width: Int = 1000, height: Int = 1000,
     ): PdfWorkerReport = withTimeout(32_000) {
@@ -61,7 +71,7 @@ class PdfBackend(context: Context) : Closeable {
         }
         try {
             withContext(Dispatchers.Main.immediate) {
-                val service = if (operation == PdfOperation.EXPORT) PdfWriteService::class.java else PdfReadService::class.java
+                val service = if (operation == PdfOperation.EXPORT || operation == PdfOperation.COMPOSE) PdfWriteService::class.java else PdfReadService::class.java
                 bound = context.bindService(Intent(context, service), connection, Context.BIND_AUTO_CREATE)
                 check(bound) { "PDF worker unavailable" }
             }
@@ -69,7 +79,7 @@ class PdfBackend(context: Context) : Closeable {
             suspendCancellableCoroutine { continuation ->
                 continuation.invokeOnCancellation { runCatching { worker.cancel(id) } }
                 try {
-                    (if (operation == PdfOperation.EXPORT) write else read).execute {
+                    (if (operation == PdfOperation.EXPORT || operation == PdfOperation.COMPOSE) write else read).execute {
                         try {
                             if (continuation.isActive) {
                                 val result = worker.execute(id, operation.code, input, output, request, page, width, height)
@@ -93,5 +103,5 @@ class PdfBackend(context: Context) : Closeable {
         }
     }
     override fun close() { read.shutdownNow(); write.shutdownNow() }
-    private companion object { val ids = AtomicLong(1) }
+    private companion object { val ids = AtomicLong(1);val readGate=Mutex();val writeGate=Mutex() }
 }

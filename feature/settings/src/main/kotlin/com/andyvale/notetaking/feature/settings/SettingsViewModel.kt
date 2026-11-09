@@ -12,7 +12,11 @@ data class PenIdentification(val descriptor:String,val name:String,val lower:Str
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(private val preferences:PenShortcutPreferencesRepository,
-    private val catalog:PenDeviceCatalog):ViewModel() {
+    private val catalog:PenDeviceCatalog,
+    private val visualization:PageVisualizationPreferences?=null):ViewModel() {
+    val visualizationState=visualization?.state ?: MutableStateFlow(PageVisualizationState())
+    fun selectVisualization(mode:PageVisualizationMode) { visualization?.select(mode) }
+    fun retryVisualization() { visualization?.retrySave() }
     val preferencesState=preferences.state
     val devices=catalog.devices
     private val mutableIdentification=MutableStateFlow<PenIdentification?>(null)

@@ -1,0 +1,46 @@
+package com.andyvale.notetaking.core.document
+
+/** Translation is measured in points between source and destination page-local spaces. */
+internal fun NoteDocument.moveElementsToPage(
+    command: DocumentCommand.MoveElementsToPage,
+    updatedAt: Long,
+): CommandResult {
+    val source = pages.firstOrNull { it.id == command.sourcePage.id }
+    val destination = pages.firstOrNull { it.id == command.destinationPage.id }
+    if (source == null || destination == null || source.id == destination.id ||
+        source != command.sourcePage || destination != command.destinationPage)
+        return CommandResult.Rejected("The pages have changed. Move the selection again.")
+    val destinationLayer = destination.layers.firstOrNull()
+        ?: return CommandResult.Rejected("The destination has no editable layer.")
+    val originals = source.layers.flatMap { it.elements }
+    if (command.expected.isEmpty() || command.expected.any { (id, value) ->
+            id != value.id || originals.none { it.id == id && it == value }
+        }) return CommandResult.Rejected("The selected objects have changed. Select them again.")
+    if (!command.dxPoints.isFinite() || !command.dyPoints.isFinite() || updatedAt < createdAtEpochMillis)
+        return CommandResult.Rejected("Invalid selection movement.")
+    val transferred = try {
+        var order = destination.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.InkStroke>()
+            .maxOfOrNull { it.captureOrder } ?: -1L
+        val prepared=command.prepared ?: PreparedElementTranslation.prepare(command.expected,command.dxPoints,command.dyPoints)
+        require(prepared.expected==command.expected && prepared.dx==command.dxPoints && prepared.dy==command.dyPoints)
+        originals.filter { it.id in command.expected }.map { element ->
+            val moved = prepared.elements.getValue(element.id)
+            if (moved is DocumentElement.InkStroke) {
+                require(order < Long.MAX_VALUE)
+                moved.copy(captureOrder = ++order)
+            } else moved
+        }
+    } catch (_: IllegalArgumentException) {
+        return CommandResult.Rejected("The selection cannot be moved there.")
+    }
+    return CommandResult.Applied(copy(revision = revision + 1, updatedAtEpochMillis = updatedAt,
+        pages = pages.map { page -> when (page.id) {
+            source.id -> page.copy(layers = page.layers.map { layer ->
+                layer.copy(elements = layer.elements.filterNot { it.id in command.expected })
+            })
+            destination.id -> page.copy(layers = page.layers.map { layer ->
+                if (layer.id == destinationLayer.id) layer.copy(elements = layer.elements + transferred) else layer
+            })
+            else -> page
+        } }))
+}

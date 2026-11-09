@@ -18,6 +18,7 @@ data class NoteDocument(
     val updatedAtEpochMillis: Long,
     val pages: List<NotePage>,
     val newPagePreset: PaperSettings? = null,
+    val importedSource: ImportedSource? = null,
 )
 
 @Serializable
@@ -31,6 +32,9 @@ data class NotePage(
 
 @Serializable
 sealed interface PageBackground {
+    @Serializable
+    @SerialName("xopp_paper")
+    data class XoppPaper(val colorArgb: Long, val style: XoppPaperStyle) : PageBackground
     @Serializable
     @SerialName("pdf")
     data class Pdf(val asset: PdfAssetReference, val pageIndex: Int, val geometry: PdfPageGeometry) : PageBackground
@@ -63,11 +67,41 @@ sealed interface PageBackground {
 data class NoteLayer(
     val id: String,
     val elements: List<DocumentElement>,
+    val name: String? = null,
 )
 
 @Serializable
 sealed interface DocumentElement {
     val id: String
+
+    /** Physical imported geometry, separate from observed pressure-pen input. */
+    @Serializable
+    @SerialName("native_stroke")
+    data class NativeStroke(
+        override val id: String,
+        val points: List<NativePoint>,
+        val baseWidth: Float,
+        val segmentWidths: List<Float>,
+        val colorArgb: Long,
+        val highlighter: Boolean,
+    ) : DocumentElement {
+        @kotlinx.serialization.Transient
+        @Volatile internal var geometryValidated: Boolean = false
+    }
+
+    /** Immutable owned PNG or validated PDF-formula cache, stored in the private page record. */
+    @Serializable
+    @SerialName("native_graphic")
+    data class NativeGraphic(
+        override val id: String,
+        val xPoints: Float,
+        val yPoints: Float,
+        val widthPoints: Float,
+        val heightPoints: Float,
+        val kind: NativeGraphicKind,
+        val encodedAsset: String,
+        val source: String? = null,
+    ) : DocumentElement
 
     /** Source text plus measured layout bounds; no platform layout/renderer objects are stored. */
     @Serializable
@@ -81,6 +115,16 @@ sealed interface DocumentElement {
         val widthPoints: Float,
         val heightPoints: Float,
         val layoutVersion: Int = 1,
+        /** Minimum user-requested frame height; automatic wrapping may grow beyond it. */
+        val minimumHeightPoints: Float = heightPoints,
+        val backgroundArgb: Long = 0x00000000,
+        val contentType: TextContentType = TextContentType.PLAIN,
+        val rendererVersion: Int = 1,
+        val fontSizes: List<TextSizeRange> = emptyList(),
+        val paintedBounds: TextPaintedBounds? = null,
+        /** Native unwrapped text uses its matching desktop font shaping policy. */
+        val nativeLayout: Boolean = false,
+
     ) : DocumentElement {
         // Strings are immutable; unchanged boxes must not rescan all characters
         // when a later pen command validates the document. Copies validate anew.
@@ -138,6 +182,11 @@ fun NoteDocument.toSummary(): DocumentSummary = DocumentSummary(
 )
 
 fun NoteDocument.requireValid(): NoteDocument = apply {
+    importedSource?.let {
+        require(it.assetId.matches(Regex("[A-Za-z0-9_-]{1,100}")))
+        require(it.sha256.matches(Regex("[a-f0-9]{64}")))
+        require(it.mappingVersion == 1)
+    }
     require(id.isNotBlank()) { "Document identity must not be blank." }
     require(normalizeLibraryName(title) == title) { "Document title is invalid." }
     require(revision >= 0) { "Document revision must not be negative." }
@@ -163,11 +212,14 @@ fun NoteDocument.requireValid(): NoteDocument = apply {
         }
         require(page.layers.isNotEmpty()) { "Every page must contain an editable layer." }
         page.layers.forEach { layer ->
+            require((layer.name?.length ?: 0)<=1024)
             require(layer.id.isNotBlank()) { "Layer identity must not be blank." }
             require(layerIds.add(layer.id)) { "Layer identities must be unique." }
             layer.elements.forEach { element ->
                 require(elementIds.add(element.id)) { "Element identities must be unique." }
                 when (element) {
+                    is DocumentElement.NativeGraphic -> element.requireValid()
+                    is DocumentElement.NativeStroke -> element.requireValid()
                     is DocumentElement.InkStroke -> element.requireValid()
                     is DocumentElement.TextElement -> element.requireValid()
                 }
@@ -186,6 +238,7 @@ fun PageBackground.requireValid(): PageBackground = apply {
             geometry.requireValid()
         }
         PageBackground.Blank -> Unit
+        is PageBackground.XoppPaper -> require(colorArgb in 0..0xFFFFFFFFL)
         is PageBackground.Ruled -> require(spacingPoints.isFinite() && spacingPoints > 0f) {
             "Ruled-paper spacing must be positive."
         }

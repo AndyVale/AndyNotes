@@ -27,6 +27,13 @@ internal annotation class ApplicationScope
 internal abstract class LibraryBindingsModule {
     @Binds
     @Singleton
+    abstract fun bindPageVisualization(implementation: FilePageVisualizationPreferences): com.andyvale.notetaking.core.contracts.PageVisualizationPreferences
+
+    @Binds
+    @Singleton
+    abstract fun bindTextPreferences(implementation: FileTextPreferences): com.andyvale.notetaking.core.contracts.TextPreferencesRepository
+    @Binds
+    @Singleton
     abstract fun bindTextDrafts(implementation: FileTextDraftRepository): com.andyvale.notetaking.core.contracts.TextDraftRepository
     @Binds
     @Singleton

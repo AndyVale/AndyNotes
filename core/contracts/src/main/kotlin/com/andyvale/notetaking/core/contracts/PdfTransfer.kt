@@ -7,6 +7,13 @@ import java.io.InputStream
 
 /** Open leases pin readable bytes even if the owning note is concurrently deleted. */
 interface AssetStore {
+    /** Immutable recovery original, owned before an imported note can be published. */
+    suspend fun putOriginal(documentId: String, source: com.andyvale.notetaking.core.document.ImportedSource, input: InputStream) {
+        throw UnsupportedOperationException("Original import storage is unavailable.")
+    }
+    suspend fun openOriginal(documentId: String, source: com.andyvale.notetaking.core.document.ImportedSource): FileInputStream {
+        throw UnsupportedOperationException("Original import storage is unavailable.")
+    }
     suspend fun putPdf(reference: PdfAssetReference, input: InputStream)
     suspend fun openPdf(reference: PdfAssetReference): FileInputStream
     suspend fun deleteDocumentAssets(documentId: String)

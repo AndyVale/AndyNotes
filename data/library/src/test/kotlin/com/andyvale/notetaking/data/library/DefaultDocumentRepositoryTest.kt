@@ -43,6 +43,32 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultDocumentRepositoryTest {
+    @Test fun distantTransferUndoAndRedoConfirmHiddenPagesWithoutRequiringSimultaneousVisibility()=runTest {
+        val blank=blankDocument();val stroke=addStrokeCommand().stroke
+        val first=blank.pages.single().copy(layers=listOf(com.andyvale.notetaking.core.document.NoteLayer("layer",listOf(stroke))))
+        val second=first.copy(id="second",layers=listOf(com.andyvale.notetaking.core.document.NoteLayer("second-layer",emptyList())))
+        val initial=blank.copy(pages=listOf(first,second))
+        val store=FakeDocumentStore(initial);val scope=testApplicationScope()
+        val repository=repository(store,scope);advanceUntilIdle()
+        val session=(repository.openDocument(initial.id) as OpenDocumentOutcome.Opened).session
+        val sources=mapOf(stroke.id to stroke)
+        val prepared=com.andyvale.notetaking.core.document.PreparedElementTranslation.prepare(sources,5f,10f)
+        assertTrue(session.submit(DocumentCommand.MoveElementsToPage("transfer",first,second,sources,5f,10f,prepared)) is CommandSubmission.Accepted)
+        advanceUntilIdle()
+        val moved=session.state.value.document
+        val undo=session.requestHistory(HistoryDirection.UNDO,setOf(second.id)) as HistorySubmission.ConfirmationRequired
+        assertEquals(moved,session.state.value.document)
+        assertTrue(session.requestHistory(HistoryDirection.UNDO,setOf(second.id),undo.summary.token+1) is HistorySubmission.Rejected)
+        assertTrue(session.requestHistory(HistoryDirection.UNDO,setOf(second.id),undo.summary.token) is HistorySubmission.Applied)
+        advanceUntilIdle();assertEquals(initial.pages,session.state.value.document.pages)
+        val redo=session.requestHistory(HistoryDirection.REDO,setOf(first.id)) as HistorySubmission.ConfirmationRequired
+        assertTrue(session.requestHistory(HistoryDirection.REDO,setOf(first.id),redo.summary.token) is HistorySubmission.Applied)
+        advanceUntilIdle();assertEquals(moved.pages,session.state.value.document.pages)
+        assertTrue(session.requestHistory(HistoryDirection.UNDO,setOf(first.id,second.id)) is HistorySubmission.Applied)
+        advanceUntilIdle();assertEquals(initial.pages,session.state.value.document.pages)
+        scope.cancel()
+    }
+
     @Test fun hiddenHistoryNeverConsumesAnEntryAndRedoAlsoRequiresVisibility() = runTest {
         val initial=blankDocument();val store=FakeDocumentStore(initial);val scope=testApplicationScope()
         val repository=repository(store,scope);advanceUntilIdle()

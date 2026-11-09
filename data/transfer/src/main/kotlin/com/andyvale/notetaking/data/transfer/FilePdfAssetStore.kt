@@ -25,6 +25,47 @@ class FilePdfAssetStore @Inject constructor(@ApplicationContext context: Context
     private val verified=java.util.concurrent.ConcurrentHashMap<String,Pair<Long,Long>>()
     private val ownership=Mutex()
     private val activeImports=mutableSetOf<String>()
+    private fun original(documentId:String,source:com.andyvale.notetaking.core.document.ImportedSource):File {
+        val checked=file(PdfAssetReference(documentId,source.assetId,source.sha256))
+        return File(checked.parentFile,source.assetId+".xopp")
+    }
+    override suspend fun putOriginal(documentId:String,source:com.andyvale.notetaking.core.document.ImportedSource,input:InputStream):Unit = withContext(Dispatchers.IO) {
+        ownership.withLock {
+            val destination=original(documentId,source)
+            activeImports+=documentId
+            check(destination.parentFile?.let { it.mkdirs() || it.isDirectory }==true)
+            check(!destination.exists())
+            val pending=File(destination.parentFile,".${UUID.randomUUID()}.partial")
+            try {
+                val digest=MessageDigest.getInstance("SHA-256")
+                FileOutputStream(pending).use { output ->
+                    val buffer=ByteArray(65536);var total=0L
+                    while(true) {
+                        coroutineContext.ensureActive()
+                        val count=input.read(buffer);if(count<0)break
+                        total+=count;check(total<=64L*1024*1024)
+                        output.write(buffer,0,count);digest.update(buffer,0,count)
+                    }
+                    check(total>0 && digest.digest().hex()==source.sha256)
+                    output.fd.sync()
+                }
+                check(pending.renameTo(destination));syncDirectory(checkNotNull(destination.parentFile))
+                syncDirectory(root);syncDirectory(checkNotNull(root.parentFile))
+                openOriginal(documentId,source).close()
+            } finally { pending.delete() }
+        }
+    }
+    override suspend fun openOriginal(documentId:String,source:com.andyvale.notetaking.core.document.ImportedSource):FileInputStream = withContext(Dispatchers.IO) {
+        val file=original(documentId,source)
+        check(file.isFile && file.length() in 1..64L*1024*1024) { "The recovery original is unavailable." }
+        val digest=MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer=ByteArray(65536)
+            while(true) { coroutineContext.ensureActive();val count=input.read(buffer);if(count<0)break;digest.update(buffer,0,count) }
+        }
+        check(digest.digest().hex()==source.sha256) { "The recovery original is damaged." }
+        FileInputStream(file)
+    }
     private fun file(reference: PdfAssetReference): File {
         require(reference.documentId.matches(Regex("[A-Za-z0-9_-]{1,100}")))
         require(reference.assetId.matches(Regex("[A-Za-z0-9_-]{1,100}")))
@@ -52,6 +93,7 @@ class FilePdfAssetStore @Inject constructor(@ApplicationContext context: Context
                 output.fd.sync()
             }
             check(pending.renameTo(destination));syncDirectory(checkNotNull(destination.parentFile))
+            syncDirectory(root);syncDirectory(checkNotNull(root.parentFile))
             openPdf(reference).close()
         } finally { pending.delete() }
         }

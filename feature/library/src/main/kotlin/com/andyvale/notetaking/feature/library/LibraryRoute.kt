@@ -32,12 +32,12 @@ fun LibraryRoute(
             }
         }
     }
-    val importPicker=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { viewModel.importPdf(it.toString()) }
+    val importPicker=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if(uris.isNotEmpty())viewModel.importFiles(uris.map { it.toString() })
     }
     LibraryScreen(
         state = state,
-        onImportPdf={importPicker.launch(arrayOf("application/pdf"))},
+        onImportPdf={importPicker.launch(arrayOf("*/*"))},
         onCancelPdf=viewModel::cancelPdf,
         onCreateNote = viewModel::createNote,
         onCreateFolder = viewModel::createFolder,

@@ -10,6 +10,7 @@ import com.andyvale.notetaking.core.document.EraserSpatialIndex
 import com.andyvale.notetaking.core.document.NotePage
 import com.andyvale.notetaking.core.document.StrokeCutAccumulator
 import com.andyvale.notetaking.core.document.intersectsEraser
+import com.andyvale.notetaking.core.document.eraseNativePart
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -18,6 +19,8 @@ internal data class EraserPreview(
     val hidden: Set<String>,
     val replacements: Map<String, List<DocumentElement.InkStroke>>,
     val meshes: Map<String, List<Stroke>>,
+    val nativeReplacements: Map<String,List<DocumentElement.NativeStroke>> = emptyMap(),
+    val nativeGeometry: Map<String,List<NativeStrokeGeometry>> = emptyMap(),
 )
 
 /** One worker owns all mutable cut state and SDK input batches. Only immutable results cross threads. */
@@ -73,6 +76,10 @@ internal class EraserWorker {
         private val dirty = linkedSetOf<String>()
         private val replacements = linkedMapOf<String, List<DocumentElement.InkStroke>>()
         private val meshes = linkedMapOf<String, List<Stroke>>()
+        private val nativeSources=page.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.NativeStroke>()
+        private val nativeReplacements=linkedMapOf<String,List<DocumentElement.NativeStroke>>()
+        private val nativeGeometry=linkedMapOf<String,List<NativeStrokeGeometry>>()
+        private val nativeDirty=linkedSetOf<String>()
         private var changed = false
         var finished = false
             private set
@@ -99,6 +106,15 @@ internal class EraserWorker {
                 Trace.beginSection("Eraser.geometry")
                 try { for (sweep in batch) {
                     if (canceled.get()) return
+                    nativeSources.forEach { source ->
+                        if(canceled.get())return
+                        val before=nativeReplacements[source.id] ?: listOf(source)
+                        val after=before.flatMap { it.eraseNativePart(sweep.x,sweep.y,sweep.endX,sweep.endY,radius) }
+                        if(after!=before) {
+                            nativeReplacements[source.id]=if(regular)after else emptyList()
+                            nativeDirty+=source.id;changed=true
+                        }
+                    }
                     for (block in requireNotNull(index).query(sweep.x, sweep.y, sweep.endX, sweep.endY, radius)) {
                         val source = block.stroke
                         if (regular) {
@@ -122,7 +138,9 @@ internal class EraserWorker {
                             meshes[id] = pieces.map { it.toSdkStroke() }
                         }
                         dirty.clear(); changed = false
-                        EraserPreview(erased.toSet(), replacements.toMap(), meshes.toMap())
+                        nativeDirty.forEach { id -> nativeGeometry[id]=nativeReplacements.getValue(id).map(NativeStrokeGeometry::prepare) }
+                        nativeDirty.clear()
+                        EraserPreview(erased.toSet(), replacements.toMap(), meshes.toMap(),nativeReplacements.toMap(),nativeGeometry.toMap())
                     } finally { Trace.endSection() }
                     main.post { if (!canceled.get()) { if (finish) onFinished(snapshot) else onPreview(snapshot) } }
                 }

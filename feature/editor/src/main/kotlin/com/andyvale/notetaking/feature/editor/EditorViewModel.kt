@@ -1,5 +1,16 @@
 package com.andyvale.notetaking.feature.editor
 
+import com.andyvale.notetaking.core.document.withIdentity
+import com.andyvale.notetaking.core.document.FormulaConversion
+import com.andyvale.notetaking.core.document.conversionFingerprint
+import com.andyvale.notetaking.core.document.NativeGraphicKind
+
+import com.andyvale.notetaking.core.document.matchesOriginal
+import com.andyvale.notetaking.core.document.overflows
+import com.andyvale.notetaking.core.document.rebaseTextSelection
+import com.andyvale.notetaking.core.document.TextContentType
+import com.andyvale.notetaking.core.document.stepFont
+import com.andyvale.notetaking.core.document.changeFontSize
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.andyvale.notetaking.core.document.HistoryDirection
@@ -36,6 +47,7 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +58,8 @@ import kotlinx.coroutines.launch
 data class EditorUiState(
     val textDraft: com.andyvale.notetaking.core.document.TextDraft? = null,
     val recoverableTextDraft: com.andyvale.notetaking.core.document.TextDraft? = null,
+    val textFormattingSelection:Pair<Int,Int>? = null,
+    val textPreferences:com.andyvale.notetaking.core.contracts.TextPreferencesState = com.andyvale.notetaking.core.contracts.TextPreferencesState(),
     val writingStyle: com.andyvale.notetaking.core.document.TextStyle = com.andyvale.notetaking.core.document.TextStyle(),
     val draftWrite: com.andyvale.notetaking.core.contracts.DraftWriteState = com.andyvale.notetaking.core.contracts.DraftWriteState(),
     val textCommitting: Boolean = false,
@@ -69,6 +83,9 @@ data class EditorUiState(
     val selectedStrokeIds: Set<String> = emptySet(),
     val selectionColorRequest: SelectionColorRequest? = null,
     val currentPageId: String? = null,
+    val editingPageId: String? = null,
+    val pageNavigationToken: Long = 0,
+    val visualization: com.andyvale.notetaking.core.contracts.PageVisualizationState = com.andyvale.notetaking.core.contracts.PageVisualizationState(),
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val pendingHistory: HistoryNotice? = null,
@@ -77,6 +94,7 @@ data class EditorUiState(
     val pendingPageDeletion: PageDeletionConfirmation? = null,
     val message: String? = null,
     val penColors: PenColorState = PenColorState(),
+    val toolSizes: com.andyvale.notetaking.core.contracts.ToolSizeState = com.andyvale.notetaking.core.contracts.ToolSizeState(),
     val pendingPaperChange: PaperChangeConfirmation? = null,
     val pdfProgress: com.andyvale.notetaking.core.contracts.PdfProgress? = null,
 )
@@ -103,11 +121,15 @@ class EditorViewModel @AssistedInject constructor(
     private val penShortcuts: com.andyvale.notetaking.core.contracts.PenShortcutPreferencesRepository? = null,
     private val penDevices: com.andyvale.notetaking.core.contracts.PenDeviceCatalog? = null,
     private val textDrafts: com.andyvale.notetaking.core.contracts.TextDraftRepository? = null,
+    private val textPreferences:com.andyvale.notetaking.core.contracts.TextPreferencesRepository? = null,
+    private val visualizationPreferences: com.andyvale.notetaking.core.contracts.PageVisualizationPreferences? = null,
     private val textMeasurer: com.andyvale.notetaking.core.contracts.TextMeasurer? = null,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = mutableUiState.asStateFlow()
     private var session: DocumentSession? = null
+    private var pendingAcceptedTextRevision:Long?=null
+    private var pendingTextStartJob:kotlinx.coroutines.Job?=null
     private var visiblePageIds: Set<String> = emptySet()
     fun setVisiblePages(pageIds: Set<String>) { visiblePageIds = pageIds.toSet() }
 
@@ -131,6 +153,8 @@ class EditorViewModel @AssistedInject constructor(
     fun pdfFeedback(message:String) { mutableUiState.update { it.copy(message=message) } }
 
     init {
+        viewModelScope.launch { visualizationPreferences?.state?.collect { value -> mutableUiState.update { it.copy(visualization=value) } } }
+        viewModelScope.launch { textPreferences?.state?.collect { value -> mutableUiState.update { it.copy(textPreferences=value) } } }
         viewModelScope.launch { textDrafts?.writes?.collect { values -> mutableUiState.update { it.copy(draftWrite=values[documentId] ?: com.andyvale.notetaking.core.contracts.DraftWriteState()) } } }
         penDevices?.start()
         viewModelScope.launch { penDevices?.devices?.collect { devices ->
@@ -142,6 +166,13 @@ class EditorViewModel @AssistedInject constructor(
         } }
         viewModelScope.launch {
             preferences.penColors.collect { colors -> mutableUiState.update { it.copy(penColors = colors) } }
+        }
+        viewModelScope.launch {
+            preferences.toolSizes(documentId).collect { sizes -> mutableUiState.update {
+                it.copy(toolSizes = sizes, penSize = PenSize(sizes.sizes.pen),
+                    eraserSize = EraserSize(sizes.sizes.strokeEraser),
+                    regularEraserSize = EraserSize(sizes.sizes.regularEraser))
+            } }
         }
         viewModelScope.launch {
             when (val outcome = repository.openDocument(documentId)) {
@@ -156,6 +187,8 @@ class EditorViewModel @AssistedInject constructor(
                             current.copy(
                                 isLoading = false,
                                 document = state.document,
+                                editingPageId=current.editingPageId?.takeIf { id -> state.document.pages.any { it.id==id } }
+                                    ?: current.currentPageId?.takeIf { id -> state.document.pages.any { it.id==id } } ?: state.document.pages.first().id,
                                 durableRevision = state.durableRevision,
                                 saveStatus = state.saveStatus,
                                 currentPageId = current.currentPageId
@@ -164,7 +197,7 @@ class EditorViewModel @AssistedInject constructor(
                                     }
                                     ?: state.document.pages.first().id,
                                 selectedStrokeIds = current.selectedStrokeIds.intersect(
-                                    state.document.pages.firstOrNull { it.id == current.currentPageId }
+                                    state.document.pages.firstOrNull { it.id == (current.editingPageId ?: current.currentPageId) }
                                         ?.layers?.flatMap { it.elements }?.mapTo(HashSet()) { it.id } ?: emptySet()),
                                 canUndo = state.canUndo,
                                 canRedo = state.canRedo,
@@ -186,8 +219,10 @@ class EditorViewModel @AssistedInject constructor(
             is com.andyvale.notetaking.core.contracts.DraftReadResult.Ready -> {
                 val value=result.draft ?: return
                 val existing=document.pages.flatMap { it.layers }.flatMap { it.elements }.filterIsInstance<DocumentElement.TextElement>().firstOrNull { it.id==value.elementId }
-                if(existing!=null && existing.text==value.text && existing.style==value.style && existing.xPoints==value.xPoints && existing.yPoints==value.yPoints)textDrafts.clear(documentId)
-                else mutableUiState.update { it.copy(recoverableTextDraft=value) }
+                if(existing!=null && value.copy(original=existing).matchesOriginal()) {
+                    if((session?.state?.value?.durableRevision ?: -1)>=document.revision)textDrafts.clear(documentId)
+                    else pendingAcceptedTextRevision=document.revision
+                } else mutableUiState.update { it.copy(recoverableTextDraft=value) }
             }
             com.andyvale.notetaking.core.contracts.DraftReadResult.Failed -> mutableUiState.update { it.copy(textError="The text draft could not be recovered. Existing saved notes are intact.") }
             null -> Unit
@@ -195,22 +230,62 @@ class EditorViewModel @AssistedInject constructor(
     }
     fun requestLeaveText(action:()->Unit) {
         if(mutableUiState.value.textDraft==null)action()
-        else { leaveTextAction=action;mutableUiState.update { it.copy(pendingDraftExit=true) } }
+        else { leaveTextAction=action;commitTextDraft() }
     }
     fun stayInText() { leaveTextAction=null;mutableUiState.update { it.copy(pendingDraftExit=false) } }
-    fun beginText(x:Float,y:Float) {
+    fun beginText(x:Float,y:Float,width:Float=144f,height:Float=36f) = beginTextOnPage(mutableUiState.value.editingPageId ?: mutableUiState.value.currentPageId,x,y,width,height)
+    fun beginTextOnPage(pageId:String?,x:Float,y:Float,width:Float,height:Float) {
         if(session==null)return
-        val page=currentPage() ?: return
-        val draft=TextDraft(documentId,page.id,identityGenerator.nextIdentity(),"",mutableUiState.value.writingStyle,x,y)
+        val page=mutableUiState.value.document?.pages?.firstOrNull { it.id==pageId } ?: return
+        val draft=TextDraft(documentId,page.id,identityGenerator.nextIdentity(),"",mutableUiState.value.writingStyle,x,y,widthPoints=width,minimumHeightPoints=height,heightPoints=height,contentType=mutableUiState.value.textPreferences.type)
         startTextDraft(draft)
     }
-    fun editText(element:DocumentElement.TextElement) {
-        val page=currentPage() ?: return
+    fun editText(element:DocumentElement.TextElement) = editTextOnPage(mutableUiState.value.editingPageId ?: mutableUiState.value.currentPageId,element)
+    fun convertImportedFormula(element:DocumentElement.NativeGraphic) {
+        if(element.kind!=NativeGraphicKind.PDF_FORMULA)return
+        requestLeaveText {
+            viewModelScope.launch {
+                val page=mutableUiState.value.document?.pages?.firstOrNull { p -> p.layers.any { it.elements.any { source -> source==element } } } ?: return@launch
+                val fingerprint=kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.Default) { element.conversionFingerprint() }
+                startTextDraft(TextDraft(documentId,page.id,identityGenerator.nextIdentity(),"\$\$\n${element.source}\n\$\$",mutableUiState.value.writingStyle,element.xPoints,element.yPoints,
+                    widthPoints=maxOf(144f,element.widthPoints),minimumHeightPoints=maxOf(24f,element.heightPoints),heightPoints=maxOf(24f,element.heightPoints),
+                    contentType=TextContentType.MARKDOWN,formulaConversion=FormulaConversion(element.id,fingerprint)))
+            }
+        }
+    }
+    fun editTextOnPage(pageId:String?,element:DocumentElement.TextElement) {
+        val page=mutableUiState.value.document?.pages?.firstOrNull { it.id==pageId } ?: return
         if(page.layers.none { layer -> layer.elements.any { it==element } })return
-        startTextDraft(TextDraft(documentId,page.id,element.id,element.text,element.style,element.xPoints,element.yPoints,element))
+        startTextDraft(TextDraft(documentId,page.id,element.id,element.text,element.style,element.xPoints,element.yPoints,element,
+            widthPoints=element.widthPoints,minimumHeightPoints=element.minimumHeightPoints,heightPoints=element.heightPoints,backgroundArgb=element.backgroundArgb))
     }
     private fun startTextDraft(draft:TextDraft) {
-        if(mutableUiState.value.textDraft!=null) { requestLeaveText { startTextDraft(draft) };return }
+        if(mutableUiState.value.recoverableTextDraft!=null) {
+            mutableUiState.update { it.copy(textError="Restore or discard the recovered draft before opening another text field.") };return
+        }
+        val accepted=pendingAcceptedTextRevision
+        val current=session
+        if(accepted!=null && current!=null && current.state.value.durableRevision<accepted) {
+            if(current.state.value.saveStatus==SaveStatus.FAILED) {
+                mutableUiState.update { it.copy(textError="The previous text is not saved yet. Retry saving before opening another field; its recovery draft is retained.") };return
+            }
+            val token=mutableUiState.value.manualToolToken
+            pendingTextStartJob?.cancel()
+            pendingTextStartJob=viewModelScope.launch {
+                val saved=current.state.first { it.durableRevision>=accepted || it.saveStatus==SaveStatus.FAILED }
+                pendingTextStartJob=null
+                if(saved.durableRevision<accepted) {
+                    mutableUiState.update { it.copy(textError="The previous text is not saved yet. Retry saving before opening another field; its recovery draft is retained.") }
+                } else if(mutableUiState.value.currentPageId==draft.pageId && mutableUiState.value.manualToolToken==token)startTextDraft(draft)
+            }
+            return
+        }
+        pendingAcceptedTextRevision=null
+        if(mutableUiState.value.textDraft!=null) {
+            val old=mutableUiState.value.textDraft
+            if(old?.original==null && old?.text?.isBlank()==true)cancelTextDraft()
+            else { requestLeaveText { startTextDraft(draft) };return }
+        }
         draft.requireValid()
         mutableUiState.update { it.copy(textDraft=draft,selectedTool=InkTool.WRITING,buttonTool=null,penButtonLatch=null,
             selectedStrokeIds=emptySet(),textError=null,manualToolToken=it.manualToolToken+1) }
@@ -218,7 +293,12 @@ class EditorViewModel @AssistedInject constructor(
     }
     fun updateTextDraft(draft:TextDraft) {
         if(mutableUiState.value.textCommitting || mutableUiState.value.textDraft?.elementId!=draft.elementId)return
-        mutableUiState.update { it.copy(textDraft=draft,textError=if(draft.text.length>TextLimits.MAX_CHARACTERS) "A text box supports up to 100,000 characters. Reduce it before applying; the last recoverable draft is retained." else null) }
+        val before=mutableUiState.value.textDraft
+        if(before!=null && before.text!=draft.text)formattingSelection?.takeIf { it.first==draft.elementId }?.let { range ->
+            val rebased=rebaseTextSelection(before.text,draft.text,range.second,range.third)
+            formattingSelection=Triple(range.first,rebased.first,rebased.second)
+        }
+        mutableUiState.update { it.copy(textDraft=draft,textFormattingSelection=formattingSelection?.let { range -> range.second to range.third },textError=if(draft.text.length>TextLimits.MAX_CHARACTERS) "A text box supports up to 100,000 characters. Reduce it before applying; the last recoverable draft is retained." else null) }
         if(draft.text.length<=TextLimits.MAX_CHARACTERS)textDrafts?.save(draft)
     }
     fun setWritingStyle(style:TextStyle) {
@@ -227,50 +307,142 @@ class EditorViewModel @AssistedInject constructor(
         mutableUiState.update { it.copy(writingStyle=style,textDraft=it.textDraft?.copy(style=style)) }
         mutableUiState.value.textDraft?.let { textDrafts?.save(it) }
     }
+    fun setTextType(type:TextContentType) {
+        if(mutableUiState.value.textCommitting || mutableUiState.value.textPreferences.loading)return
+        textPreferences?.setType(type)
+        mutableUiState.update { it.copy(textPreferences=it.textPreferences.copy(type=type)) }
+        mutableUiState.value.textDraft?.let { updateTextDraft(it.copy(contentType=type)) }
+    }
+    fun retryTextPreferences() { textPreferences?.retry() }
+    private var formattingSelection:Triple<String,Int,Int>?=null
+    fun textFormattingMenu(open:Boolean) {
+        formattingSelection=if(open)mutableUiState.value.textDraft?.let { Triple(it.elementId,it.selectionStart,it.selectionEnd) } else null
+        mutableUiState.update { it.copy(textFormattingSelection=formattingSelection?.let { range -> range.second to range.third }) }
+    }
+    private var textSizeJob:kotlinx.coroutines.Job?=null
+    private var textCommitWaitJob:kotlinx.coroutines.Job?=null
+    fun changeTextSize(absolute:Float?=null,increase:Boolean=true) {
+        val snapshot=mutableUiState.value.textDraft
+        if(snapshot==null) {
+            val style=mutableUiState.value.writingStyle
+            setWritingStyle(if(absolute!=null)style.copy(sizePoints=absolute) else style.stepFont(false,increase));return
+        }
+        if(mutableUiState.value.textCommitting)return
+        val selection=formattingSelection?.takeIf { it.first==snapshot.elementId }?.let { it.second to it.third }
+            ?: (snapshot.selectionStart to snapshot.selectionEnd)
+        val previous=textSizeJob
+        textSizeJob=viewModelScope.launch {
+            try {
+                previous?.join()
+                val source=mutableUiState.value.textDraft?.takeIf { it.elementId==snapshot.elementId } ?: return@launch
+                val target=rebaseTextSelection(snapshot.text,source.text,selection.first,selection.second)
+                val atomic=checkNotNull(textMeasurer).atomicRanges(source.text,source.contentType)
+                val current=mutableUiState.value.textDraft?.takeIf { it.elementId==source.elementId && it.text==source.text && it.contentType==source.contentType } ?: return@launch
+                val changed=current.changeFontSize(absolute=absolute,increase=increase,start=target.first,end=target.second,atomic=atomic)
+                updateTextDraft(changed)
+                mutableUiState.update { it.copy(writingStyle=changed.style) }
+            } catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch(error:Exception) { mutableUiState.update { it.copy(textError=error.message ?: "Text sizing failed. The draft is retained.") } }
+        }
+    }
+    fun setTextBackground(argb:Long) {
+        if(argb !in 0..0xFFFFFFFFL || mutableUiState.value.textCommitting)return
+        mutableUiState.value.textDraft?.let { updateTextDraft(it.copy(backgroundArgb=argb)) }
+    }
+    private var textRecoveryJob:kotlinx.coroutines.Job?=null
     fun restoreTextDraft() {
+        if(textRecoveryJob?.isActive==true)return
         val value=mutableUiState.value.recoverableTextDraft ?: return
-        val document=mutableUiState.value.document ?: return
-        val page=document.pages.firstOrNull { it.id==value.pageId } ?: currentPage() ?: return
-        val source=page.layers.flatMap { it.elements }.firstOrNull { it.id==value.elementId }
-        val conflict=source!=value.original || (source!=null && value.original==null)
-        val draft=if(conflict)value.copy(pageId=page.id,elementId=identityGenerator.nextIdentity(),original=null) else value.copy(pageId=page.id)
-        mutableUiState.update { it.copy(recoverableTextDraft=null,currentPageId=page.id) };startTextDraft(draft)
+        fun activate(restored:com.andyvale.notetaking.core.document.TextDraft) {
+            val document=mutableUiState.value.document ?: return
+            val page=document.pages.firstOrNull { it.id==restored.pageId } ?: currentPage() ?: return
+            val source=page.layers.flatMap { it.elements }.firstOrNull { it.id==restored.elementId }
+            val conflict=source!=restored.original || (source!=null && restored.original==null)
+            val draft=if(conflict)restored.copy(pageId=page.id,elementId=identityGenerator.nextIdentity(),original=null) else restored.copy(pageId=page.id)
+            mutableUiState.update { it.copy(recoverableTextDraft=null,currentPageId=page.id,editingPageId=page.id,pageNavigationToken=it.pageNavigationToken+1) };startTextDraft(draft)
+        }
+        if(value.widthPoints!=null) { activate(value);return }
+        val original=value.original
+        if(original!=null) {
+            activate(value.copy(widthPoints=original.widthPoints,minimumHeightPoints=original.minimumHeightPoints,heightPoints=original.heightPoints));return
+        }
+        textRecoveryJob=viewModelScope.launch {
+            try {
+                val measured=textMeasurer?.measure(value.text.ifBlank { "M" },value.style,null)
+                    ?: com.andyvale.notetaking.core.contracts.TextMeasurement(144f,36f)
+                activate(value.copy(widthPoints=measured.widthPoints,minimumHeightPoints=measured.heightPoints,heightPoints=measured.heightPoints))
+            } catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch(_:Exception) { mutableUiState.update { it.copy(textError="The recovered text layout could not be prepared. The recovery record is retained.") } }
+        }
     }
     fun discardRecoveredText() { mutableUiState.update { it.copy(recoverableTextDraft=null) };textDrafts?.clear(documentId) }
     fun retryTextDraft() { textDrafts?.retry(documentId) }
     fun cancelTextDraft() {
-        if(mutableUiState.value.textCommitting)return
+        if(mutableUiState.value.textCommitting || mutableUiState.value.textDraft==null)return
         mutableUiState.update { it.copy(textDraft=null,pendingDraftExit=false,textError=null) };textDrafts?.clear(documentId)
         val action=leaveTextAction;leaveTextAction=null;action?.invoke()
     }
     fun commitTextDraft() {
         val draft=mutableUiState.value.textDraft ?: return
+        if(textSizeJob?.isActive==true) {
+            if(textCommitWaitJob?.isActive!=true)textCommitWaitJob=viewModelScope.launch {
+                while(textSizeJob?.isActive==true)textSizeJob?.join()
+                if(mutableUiState.value.textDraft?.elementId==draft.elementId)commitTextDraft()
+            }
+            return
+        }
         if(mutableUiState.value.textCommitting)return
         val current=session ?: return
         mutableUiState.update { it.copy(textCommitting=true,textError=null) }
         viewModelScope.launch {
             try {
-                TextLimits.requireValid(draft.text)
-                val measurement=checkNotNull(textMeasurer).measure(draft.text,draft.style)
-                val element=DocumentElement.TextElement(draft.elementId,draft.text,draft.style,draft.xPoints,draft.yPoints,measurement.widthPoints,measurement.heightPoints)
+                val unchanged=draft.matchesOriginal()
+                val element=when {
+                    draft.text.isBlank() -> null
+                    unchanged -> draft.original
+                    else -> {
+                        TextLimits.requireValid(draft.text)
+                        val native=draft.original?.nativeLayout==true && draft.contentType==TextContentType.PLAIN && draft.fontSizes.isEmpty()
+                        val measurement=if(native)checkNotNull(textMeasurer).measureNative(draft.text,draft.style)
+                            else checkNotNull(textMeasurer).measureContent(draft.text,draft.style,draft.widthPoints,draft.contentType,draft.fontSizes)
+                        val width=if(native)measurement.widthPoints else draft.widthPoints ?: measurement.widthPoints
+                        val minimum=if(native)measurement.heightPoints else draft.minimumHeightPoints ?: measurement.heightPoints
+                        DocumentElement.TextElement(draft.elementId,draft.text,draft.style,draft.xPoints,draft.yPoints,
+                            width,maxOf(minimum,measurement.heightPoints),if(native)1 else 2,minimum,draft.backgroundArgb,draft.contentType,draft.rendererVersion,draft.fontSizes,measurement.paintedBounds,native)
+                    }
+                }
                 val layer=mutableUiState.value.document?.pages?.firstOrNull { it.id==draft.pageId }?.layers?.lastOrNull()
                     ?: error("The page no longer exists.")
-                if(draft.original!=element) {
-                    val command=DocumentCommand.EditElements(identityGenerator.nextIdentity(),draft.pageId,
+                val edited=!unchanged && draft.original!=element
+                if(edited) {
+                    val conversion=draft.formulaConversion
+                    val native=conversion?.let { source ->
+                        val original=current.state.value.document.pages.firstOrNull { it.id==draft.pageId }?.layers?.flatMap { it.elements }
+                            ?.filterIsInstance<DocumentElement.NativeGraphic>()?.firstOrNull { it.id==source.elementId }
+                            ?: error("The original formula changed. Its conversion draft is retained.")
+                        check(kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.Default) { original.conversionFingerprint() }==source.sha256) { "The original formula changed. Its conversion draft is retained." }
+                        original
+                    }
+                    val command=if(native!=null)DocumentCommand.ConvertFormula(identityGenerator.nextIdentity(),draft.pageId,native,element)
+                    else DocumentCommand.EditElements(identityGenerator.nextIdentity(),draft.pageId,
                         draft.original?.let { mapOf(it.id to it) }.orEmpty(),
-                        if(draft.original==null)emptyMap() else mapOf(element.id to element),
-                        if(draft.original==null)mapOf(layer.id to listOf(element)) else emptyMap())
+                        if(draft.original==null)emptyMap() else mapOf(draft.elementId to element),
+                        if(draft.original==null && element!=null)mapOf(layer.id to listOf(element)) else emptyMap())
                     if(!submit(current,command))error("The text could not be applied. The draft is retained.")
                 }
                 // Retain recovery until the accepted command is durable, including screen destruction.
-                val acceptedRevision=current.state.value.document.revision
-                mutableUiState.update { it.copy(textDraft=null,textCommitting=false,pendingDraftExit=false,selectedStrokeIds=setOf(element.id),writingStyle=draft.style) }
+                val acceptedRevision=if(edited)current.state.value.document.revision else current.state.value.durableRevision
+                pendingAcceptedTextRevision=acceptedRevision
+                mutableUiState.update { it.copy(textDraft=null,textCommitting=false,pendingDraftExit=false,selectedStrokeIds=emptySet(),writingStyle=draft.style) }
                 val action=leaveTextAction;leaveTextAction=null;action?.invoke()
                 while(current.state.value.durableRevision<acceptedRevision) {
                     if(current.state.value.saveStatus==SaveStatus.FAILED)return@launch
                     kotlinx.coroutines.delay(50)
                 }
-                if(mutableUiState.value.textDraft==null)textDrafts?.clear(documentId)
+                if(pendingAcceptedTextRevision==acceptedRevision) {
+                    pendingAcceptedTextRevision=null
+                    if(mutableUiState.value.textDraft==null)textDrafts?.clear(documentId)
+                }
             } catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
             catch(error:Exception) { mutableUiState.update { it.copy(textCommitting=false,textError=error.message ?: "The text could not be applied.") } }
         }
@@ -281,17 +453,18 @@ class EditorViewModel @AssistedInject constructor(
     fun penLatchChanged(latch:com.andyvale.notetaking.core.contracts.PenButtonLatch?) {
         mutableUiState.update { if(it.penButtonLatch==latch)it else it.copy(penButtonLatch=latch) }
     }
-    fun effectiveButtonTool(tool:InkTool?) { mutableUiState.update { if(it.buttonTool==tool)it else it.copy(buttonTool=tool,
-        selectedStrokeIds=if(tool==InkTool.TEXT)emptySet() else it.selectedStrokeIds) } }
+    fun effectiveButtonTool(requested:InkTool?) { val tool=if(requested==InkTool.TEXT)InkTool.WRITING else requested; mutableUiState.update { if(it.buttonTool==tool)it else it.copy(buttonTool=tool,
+        selectedStrokeIds=if(tool==InkTool.WRITING)emptySet() else it.selectedStrokeIds) } }
 
     fun renameDocument(title: String) {
         val currentSession = session ?: return rejectUnit("The note is not ready yet.")
         submit(currentSession, DocumentCommand.RenameDocument(identityGenerator.nextIdentity(), title))
     }
 
-    fun selectTool(tool: InkTool) {
+    fun selectTool(requested: InkTool) {
+        val tool=if(requested==InkTool.TEXT)InkTool.WRITING else requested
         mutableUiState.update { it.copy(selectedTool = tool, manualToolToken=it.manualToolToken+1, buttonTool=null, penButtonLatch=null,
-                selectedStrokeIds = if(tool==InkTool.TEXT) emptySet() else it.selectedStrokeIds, eraserTool = if (tool == InkTool.STROKE_ERASER || tool == InkTool.REGULAR_ERASER) tool else it.eraserTool, message = null) }
+                selectedStrokeIds = if(tool==InkTool.WRITING) emptySet() else it.selectedStrokeIds, eraserTool = if (tool == InkTool.STROKE_ERASER || tool == InkTool.REGULAR_ERASER) tool else it.eraserTool, message = null) }
     }
 
     fun setLassoSettings(settings: com.andyvale.notetaking.core.document.LassoSettings) {
@@ -308,15 +481,33 @@ class EditorViewModel @AssistedInject constructor(
         replacements: Map<String, DocumentElement.InkStroke?>,
         insertions: Map<String,List<DocumentElement.InkStroke>> = emptyMap()): Boolean {
         val currentSession = session ?: return reject("The note is not ready yet.")
-        if (pageId != mutableUiState.value.currentPageId) return reject("The selected page has changed.")
+        if (pageId != (mutableUiState.value.editingPageId ?: mutableUiState.value.currentPageId)) return reject("The selected page has changed.")
         return submit(currentSession, DocumentCommand.EditStrokes(identityGenerator.nextIdentity(),pageId,expected,replacements,insertions))
     }
 
     fun editSelectedElements(pageId:String,expected:Map<String,DocumentElement>,replacements:Map<String,DocumentElement?>,
         insertions:Map<String,List<DocumentElement>>):Boolean {
         val current=session ?: return reject("The note is not ready yet.")
-        if(pageId!=mutableUiState.value.currentPageId || mutableUiState.value.textDraft!=null)return reject("Finish editing text first.")
+        if(pageId!=(mutableUiState.value.editingPageId ?: mutableUiState.value.currentPageId) || mutableUiState.value.textDraft!=null)return reject("Finish editing text first.")
         return submit(current,DocumentCommand.EditElements(identityGenerator.nextIdentity(),pageId,expected,replacements,insertions))
+    }
+
+    /** Viewport selection never requests a programmatic jump or clears a page-owned draft/selection. */
+    fun viewportPageChanged(pageId:String) {
+        if(mutableUiState.value.document?.pages?.none { it.id==pageId }!=false)return
+        mutableUiState.update { if(it.currentPageId==pageId)it else it.copy(currentPageId=pageId) }
+    }
+    fun editingPageChanged(pageId:String) {
+        mutableUiState.update { it.copy(currentPageId=pageId,editingPageId=pageId,
+            selectedStrokeIds=if((it.editingPageId ?: it.currentPageId)==pageId)it.selectedStrokeIds else emptySet()) }
+    }
+    fun transferSelection(source:NotePage,destination:NotePage,translation:com.andyvale.notetaking.core.document.PreparedElementTranslation):Boolean {
+        val current=session ?: return false
+        if(mutableUiState.value.textDraft!=null)return reject("Finish editing text first.")
+        val accepted=submit(current,DocumentCommand.MoveElementsToPage(identityGenerator.nextIdentity(),source,destination,translation.expected,translation.dx,translation.dy,translation))
+        if(accepted)mutableUiState.update { it.copy(currentPageId=destination.id,editingPageId=destination.id,
+            selectedStrokeIds=translation.expected.keys.toSet(),selectionColorRequest=null) }
+        return accepted
     }
 
     fun newStrokeIdentity():String=identityGenerator.nextIdentity()
@@ -327,8 +518,15 @@ class EditorViewModel @AssistedInject constructor(
 
     fun selectPenColor(argb: Int) {
         val state=mutableUiState.value
+        if(state.textDraft!=null || state.selectedTool==InkTool.WRITING) {
+            setWritingStyle((state.textDraft?.style ?: state.writingStyle).copy(colorArgb=argb.toLong() and 0xffffffffL))
+            return
+        }
         if(state.selectedStrokeIds.isNotEmpty()) {
-            val pageId=state.currentPageId ?: return
+            val pageId=state.editingPageId ?: state.currentPageId ?: return
+            val colorable=state.document?.pages?.firstOrNull { it.id==pageId }?.layers?.flatMap { it.elements }
+                ?.any { it.id in state.selectedStrokeIds && it !is DocumentElement.NativeGraphic }==true
+            if(!colorable) { preferences.selectPenColor(argb);return }
             mutableUiState.update { it.copy(selectionColorRequest=SelectionColorRequest(identityGenerator.nextIdentity(),
                 pageId,state.selectedStrokeIds,argb or 0xFF000000.toInt())) }
             return
@@ -338,9 +536,14 @@ class EditorViewModel @AssistedInject constructor(
     }
 
     fun toggleFavoriteColor(argb: Int) = preferences.toggleFavoriteColor(argb)
-    fun retryColorPreferences() = preferences.retrySave()
+    fun retryColorPreferences() {
+        if (mutableUiState.value.penColors.saveFailed) preferences.retrySave()
+        if (mutableUiState.value.toolSizes.saveFailed) preferences.retryToolSizes(documentId)
+    }
 
     fun selectPenSize(size: PenSize) {
+        if (preferences.toolSizes(documentId).value.isLoading) return
+        preferences.selectPenSize(documentId, size.value)
         mutableUiState.update {
             if (it.penSize == size && it.selectedTool == InkTool.PEN) return@update it
             it.copy(selectedTool = InkTool.PEN, manualToolToken=it.manualToolToken+1, buttonTool=null, penButtonLatch=null, penSize = size, message = null)
@@ -348,6 +551,8 @@ class EditorViewModel @AssistedInject constructor(
     }
 
     fun selectEraserSize(size: EraserSize) {
+        if (preferences.toolSizes(documentId).value.isLoading) return
+        preferences.selectEraserSize(documentId, size.value, mutableUiState.value.eraserTool == InkTool.REGULAR_ERASER)
         mutableUiState.update {
             if (it.eraserTool == InkTool.REGULAR_ERASER) {
                 it.copy(selectedTool = it.eraserTool, manualToolToken=it.manualToolToken+1, buttonTool=null, penButtonLatch=null, regularEraserSize = size, message = null)
@@ -357,9 +562,17 @@ class EditorViewModel @AssistedInject constructor(
         }
     }
 
-    fun eraseStrokeParts(replacements: Map<String, List<DocumentElement.InkStroke>>): Boolean {
+    fun eraseStrokeParts(replacements: Map<String, List<DocumentElement.InkStroke>>): Boolean = eraseStrokePartsOnPage(mutableUiState.value.editingPageId ?: mutableUiState.value.currentPageId,replacements)
+    fun eraseElements(edit:com.andyvale.notetaking.engine.ink.ElementErase):Boolean {
+        val current=session ?: return reject("The note is not ready yet.")
+        val replacements=edit.replacements.mapValues { (_,pieces) -> pieces.map { source ->
+            source.withIdentity(identityGenerator.nextIdentity(),(source as? DocumentElement.InkStroke)?.captureOrder ?: 0L)
+        } }
+        return submit(current,DocumentCommand.EraseElementParts(identityGenerator.nextIdentity(),edit.pageId,edit.expected,replacements))
+    }
+    fun eraseStrokePartsOnPage(pageId:String?,replacements: Map<String, List<DocumentElement.InkStroke>>): Boolean {
         val currentSession = session ?: return reject("The note is not ready yet.")
-        val page = currentPage() ?: return reject("The note has no page.")
+        val page = mutableUiState.value.document?.pages?.firstOrNull { it.id==pageId } ?: return reject("The page no longer exists.")
         return submit(currentSession, DocumentCommand.EraseStrokeParts(
             commandId = identityGenerator.nextIdentity(),
             pageId = page.id,
@@ -374,7 +587,8 @@ class EditorViewModel @AssistedInject constructor(
         val page = capturedStroke.pageId?.let { id -> currentSession.state.value.document.pages.firstOrNull { it.id == id } }
             ?: if (capturedStroke.pageId == null) currentPage() else null
         if (page == null) return reject("The stroke’s original page is no longer available.")
-        val layer = page.layers.firstOrNull() ?: return reject("The page has no editable layer.")
+        // Imported layers retain their visual order; new handwriting, like new text, is topmost.
+        val layer = page.layers.lastOrNull() ?: return reject("The page has no editable layer.")
         val nextCaptureOrder = page.layers
             .asSequence()
             .flatMap { it.elements.asSequence() }
@@ -399,9 +613,10 @@ class EditorViewModel @AssistedInject constructor(
         )
     }
 
-    fun eraseStrokes(strokeIds: Set<String>): Boolean {
+    fun eraseStrokes(strokeIds: Set<String>): Boolean = eraseStrokesOnPage(mutableUiState.value.editingPageId ?: mutableUiState.value.currentPageId,strokeIds)
+    fun eraseStrokesOnPage(pageId:String?,strokeIds: Set<String>): Boolean {
         val currentSession = session ?: return reject("The note is not ready yet.")
-        val page = currentPage() ?: return reject("The note has no page.")
+        val page = mutableUiState.value.document?.pages?.firstOrNull { it.id==pageId } ?: return reject("The page no longer exists.")
         val layer = page.layers.firstOrNull() ?: return reject("The page has no editable layer.")
         return submit(
             currentSession,
@@ -447,7 +662,7 @@ class EditorViewModel @AssistedInject constructor(
                 ),
             )
         ) {
-            mutableUiState.update { it.copy(currentPageId = newPage.id, selectedStrokeIds = emptySet(),selectionColorRequest=null) }
+            mutableUiState.update { it.copy(currentPageId = newPage.id, editingPageId=newPage.id, pageNavigationToken=it.pageNavigationToken+1, selectedStrokeIds = emptySet(),selectionColorRequest=null) }
         }
     }
 
@@ -554,7 +769,7 @@ class EditorViewModel @AssistedInject constructor(
         if (summary != pending.summary || current.document.pages.none { it.id == pageId }) {
             dismissHistory(); return
         }
-        mutableUiState.update { it.copy(currentPageId = pageId, selectedStrokeIds = emptySet(),
+        mutableUiState.update { it.copy(currentPageId = pageId, editingPageId=pageId, pageNavigationToken=it.pageNavigationToken+1, selectedStrokeIds = emptySet(),
             selectionColorRequest = null, pendingHistory = null, undoSequenceToken = it.undoSequenceToken + 1) }
     }
     private fun requestHistory(direction: HistoryDirection, confirmedToken: Long? = null, fromGesture: Boolean = false): Boolean {
@@ -567,6 +782,8 @@ class EditorViewModel @AssistedInject constructor(
                 val after = currentSession.state.value.document
                 mutableUiState.update {
                     it.copy(currentPageId = outcome.focusPageId ?: it.currentPageId?.takeIf { id -> after.pages.any { page -> page.id == id } } ?: after.pages.first().id,
+                        editingPageId=outcome.focusPageId ?: it.editingPageId,
+                        pageNavigationToken=if(outcome.focusPageId!=null && outcome.focusPageId !in visiblePageIds)it.pageNavigationToken+1 else it.pageNavigationToken,
                         inputResetToken = it.inputResetToken + 1, pendingPageDeletion = null,
                         pendingPaperChange = null, pendingHistory = null, selectionColorRequest = null, message = null)
                 }
@@ -614,7 +831,7 @@ class EditorViewModel @AssistedInject constructor(
         if (currentIndex < 0) return
         val target = (currentIndex + offset).coerceIn(document.pages.indices)
         mutableUiState.update {
-            it.copy(currentPageId = document.pages[target].id, selectedStrokeIds = emptySet(), selectionColorRequest=null, pendingHistory=null, undoSequenceToken=it.undoSequenceToken+1, message = null)
+            it.copy(currentPageId = document.pages[target].id, editingPageId=document.pages[target].id, pageNavigationToken=it.pageNavigationToken+1, selectedStrokeIds = emptySet(), selectionColorRequest=null, pendingHistory=null, undoSequenceToken=it.undoSequenceToken+1, message = null)
         }
     }
 
@@ -639,7 +856,7 @@ class EditorViewModel @AssistedInject constructor(
         ) {
             mutableUiState.update {
                 it.copy(
-                    currentPageId = nextPageId,
+                    currentPageId = nextPageId, editingPageId=nextPageId, pageNavigationToken=it.pageNavigationToken+1,
                     selectedStrokeIds = emptySet(),
                     selectionColorRequest=null,
                     pendingPageDeletion = null,

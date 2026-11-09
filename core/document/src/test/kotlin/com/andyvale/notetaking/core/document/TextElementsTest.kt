@@ -45,4 +45,21 @@ class TextElementsTest {
         assertTrue(runCatching { text.copy(text="\uDC00").requireValid() }.isFailure)
         assertEquals("Supplementary 𝛼",text.copy(text="Supplementary 𝛼").requireValid().text)
     }
+    @Test fun textFieldFontControlsAndLegacyNoOpAreIndependentOfViewport() {
+        val style=TextStyle(sizePoints=18.5f)
+        assertEquals(19.43f,style.stepFont(true,true).sizePoints,.001f)
+        assertEquals(17.58f,style.stepFont(true,false).sizePoints,.001f)
+        assertEquals(19.5f,style.stepFont(false,true).sizePoints,0f)
+        assertEquals(1f,TextStyle(sizePoints=1f).stepFont(false,false).sizePoints,0f)
+        val draft=TextDraft("doc","page",text.id,text.text,text.style,text.xPoints,text.yPoints,text,
+            widthPoints=text.widthPoints,minimumHeightPoints=text.minimumHeightPoints,heightPoints=text.heightPoints)
+        assertTrue(draft.matchesOriginal())
+        assertFalse(draft.copy(widthPoints=100f).matchesOriginal())
+        assertFalse(draft.copy(backgroundArgb=0xffffff00).matchesOriginal())
+        val wrapped=text.copy(layoutVersion=2,minimumHeightPoints=14f,backgroundArgb=0x80112233)
+        assertEquals(wrapped,wrapped.requireValid())
+        val group=StrokeTransform(scale=2f).applyElement(wrapped) as DocumentElement.TextElement
+        assertEquals(28f,group.minimumHeightPoints,0f);assertEquals(24f,group.style.sizePoints,0f)
+        assertEquals(wrapped.backgroundArgb,group.backgroundArgb)
+    }
 }

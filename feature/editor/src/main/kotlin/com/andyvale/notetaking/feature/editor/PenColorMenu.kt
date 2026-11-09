@@ -42,7 +42,7 @@ import java.util.Locale
 @Composable
 internal fun PenColorMenu(state: PenColorState, onSelect: (Int) -> Unit,
     onToggleFavorite: (Int) -> Unit, onRetry: () -> Unit,
-    selectionActive:Boolean=false,selectionColor:Int?=null) {
+    selectionActive:Boolean=false,selectionColor:Int?=null,sizeSaveFailed:Boolean=false) {
     var custom by rememberSaveable { mutableStateOf(false) }
     val colors = state.colors
     val activeColor=if(selectionActive) selectionColor else colors.selectedArgb
@@ -52,7 +52,7 @@ internal fun PenColorMenu(state: PenColorState, onSelect: (Int) -> Unit,
         if(selectionColor!=null) Box(Modifier.size(24.dp).background(Color(selectionColor),CircleShape))
     }
     if (state.isLoading) Text(stringResource(R.string.editor_colors_loading))
-    if (state.saveFailed) {
+    if (state.saveFailed || sizeSaveFailed) {
         Text(stringResource(R.string.editor_colors_save_failed), color = MaterialTheme.colorScheme.error)
         TextButton(onRetry) { Text(stringResource(R.string.editor_retry_save_action)) }
     }

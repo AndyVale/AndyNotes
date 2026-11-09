@@ -24,9 +24,22 @@ internal class LassoController(
     private val ready: () -> Unit,
     private val failed: () -> Unit,
     private val editText: (DocumentElement.TextElement) -> Unit = {},
+    private val convertFormula:(DocumentElement.NativeGraphic)->Unit = {},
     private val clipboard: StrokeClipboard = ApplicationStrokeClipboard.instance,
     private val newIdentity: () -> String = { java.util.UUID.randomUUID().toString() },
 ) {
+    var onTranslationFinished: (List<SelectionStroke>,LassoPoint,Float,Float)->Boolean = { _,_,_,_ -> false }
+    var onDragPosition:(Float,Float)->Unit={_,_->}
+    var onDragStopped:()->Unit={}
+    val translationDragging get()=gesture?.action==Action.DRAG
+    fun updateDragAfterViewport(x:Float,y:Float) {
+        val current=gesture?.takeIf { it.action==Action.DRAG } ?: return
+        val start=current.points.first();val end=documentPoint(x,y)
+        current.moved=true
+        editTransform=StrokeTransform(dx=end.x-start.x,dy=end.y-start.y)
+        retainedFrame?.let { liveFrame=RectF(it).apply { editTransform.toMatrix().mapRect(this) } }
+        preview(ids,editTransform);refresh()
+    }
     val overlay = SelectionOverlay(context, ::performAction)
     var settings = LassoSettings()
     var ids: Set<String> = emptySet(); private set
@@ -56,6 +69,7 @@ internal class LassoController(
 
     fun setPage(value: NotePage) {
         if (page === value) return
+        onDragStopped()
         val differentPage = page?.id != value.id
         val acceptedInsertion=awaitingInsertion?.takeIf { edit ->
             !differentPage && edit.insertions.values.flatten().all { inserted ->
@@ -102,6 +116,7 @@ internal class LassoController(
     /** Window changes cancel contacts, not completed button actions awaiting ordered publication. */
     fun cancelActiveGesture() { if(gesture!=null) cancel() }
     fun cancel() {
+        onDragStopped()
         generation++; worker.invalidate()
         val wasCommitting=isCommitting
         isCommitting=false
@@ -114,7 +129,7 @@ internal class LassoController(
         if(wasCommitting) ready()
     }
 
-    fun handlePen(event: MotionEvent, lasso: Boolean, allowEraser:Boolean=false, forceLasso:Boolean=false): Boolean {
+    fun handlePen(event: MotionEvent, lasso: Boolean, allowEraser:Boolean=false, forceLasso:Boolean=false,editOnTap:Boolean=false): Boolean {
         val active = gesture
         if (active?.pen == true) {
             if (event.deviceId != active.device) return false
@@ -127,7 +142,7 @@ internal class LassoController(
         if (event.getToolType(event.actionIndex) != MotionEvent.TOOL_TYPE_STYLUS && !(allowEraser && event.getToolType(event.actionIndex)==MotionEvent.TOOL_TYPE_ERASER)) return false
         val x=event.getX(event.actionIndex); val y=event.getY(event.actionIndex)
         val action = if(forceLasso)null else hit(x,y)
-        if (action != null) { begin(event,true,action); return true }
+        if (action != null) { begin(event,true,action,editOnTap); return true }
         dismissPaste()
         select(emptySet())
         if (!lasso) return false
@@ -136,16 +151,22 @@ internal class LassoController(
     }
 
     /** Called only with the shared filter's eligible contacts, never raw fingers. */
-    fun handleFinger(event: MotionEvent): Boolean {
+    fun handleFinger(event: MotionEvent,editOnTap:Boolean=false): Boolean {
         if (event.pointerCount > 1) { cancelFinger(); return false }
         if (gesture?.pen == true) return false
         if (gesture != null) { handle(event); return true }
         if (event.actionMasked != MotionEvent.ACTION_DOWN) return false
         val action = hit(event.x,event.y) ?: return false
-        begin(event,false,action)
+        begin(event,false,action,editOnTap)
         return true
     }
 
+    fun owns(x:Float,y:Float)=hit(x,y)!=null
+    /** Direct field contact uses the same local transform/atomic command path as lasso. */
+    fun beginTextBody(event:MotionEvent,pen:Boolean,id:String) {
+        if(isCommitting)return
+        select(setOf(id));begin(event,pen,Action.DRAG,editOnTap=true)
+    }
     private fun hit(x: Float,y: Float): Action? {
         if(isCommitting) return null
         overlay.actionAt(x,y)?.let { return Action.valueOf(it.name) }
@@ -159,7 +180,7 @@ internal class LassoController(
     }
     fun dismissPaste() { pastePoint=null; overlay.dismissPaste() }
 
-    private fun begin(event: MotionEvent,pen: Boolean,action: Action) {
+    private fun begin(event: MotionEvent,pen: Boolean,action: Action,editOnTap:Boolean=false) {
         generation++; worker.invalidate()
         val i=event.actionIndex
         val start=LassoPoint(event.getX(i),event.getY(i))
@@ -168,7 +189,7 @@ internal class LassoController(
         gesture=Gesture(pen,event.deviceId,event.getPointerId(i),action,start,
             arrayListOf(documentPoint(start.x,start.y)), strokes().filter { it.source.id in ids },settings,
             pivot=selectedBounds(selected())?.let { LassoPoint(it.centerX(),it.centerY()) } ?: LassoPoint(0f,0f),
-            interactionCenter=LassoPoint(overlay.dockBounds.centerX(),overlay.dockBounds.centerY()),resize=resize)
+            interactionCenter=LassoPoint(overlay.dockBounds.centerX(),overlay.dockBounds.centerY()),resize=resize,editOnTap=editOnTap)
         overlay.press(action.name)
         if(action==Action.LASSO) overlay.region=emptyList()
     }
@@ -192,10 +213,10 @@ internal class LassoController(
                     overlay.invalidate()
                 }
                 Action.DRAG -> if (current.moved) {
-                    val start=documentPoint(current.start.x,current.start.y); val end=documentPoint(x,y)
+                    val start=current.points.first(); val end=documentPoint(x,y)
                     editTransform=StrokeTransform(dx=end.x-start.x,dy=end.y-start.y)
                     retainedFrame?.let { liveFrame=RectF(it).apply { editTransform.toMatrix().mapRect(this) } }
-                    preview(ids,editTransform); refresh()
+                    preview(ids,editTransform); refresh();onDragPosition(x,y)
                 }
                 Action.SCALE_TL,Action.SCALE_TR,Action.SCALE_BL,Action.SCALE_BR,Action.RESIZE_L,Action.RESIZE_R,Action.RESIZE_T,Action.RESIZE_B,Action.ROTATE -> if(current.moved) {
                     if(current.action==Action.ROTATE) {
@@ -206,7 +227,7 @@ internal class LassoController(
                         retainedFrame?.let { liveFrame=RectF(it).apply { editTransform.toMatrix().mapRect(this) } }
                     } else {
                         val resize=requireNotNull(current.resize)
-                        editTransform=resize.at(documentPoint(x,y),allowFlip=current.sources.none { it.source is DocumentElement.TextElement }).let { constrainTextScale(it,current.sources) }
+                        editTransform=resize.at(documentPoint(x,y),allowFlip=current.sources.all { it.source is DocumentElement.InkStroke }).let { constrainTextScale(it,current.sources) }
                         liveFrame=RectF(resize.frame).apply { editTransform.toMatrix().mapRect(this) }
                     }
                     if(current.action.isSide) requestSidePreview(current) else preview(ids,editTransform)
@@ -218,11 +239,17 @@ internal class LassoController(
         if (event.actionMasked==MotionEvent.ACTION_UP || event.actionMasked==MotionEvent.ACTION_POINTER_UP) {
             if (event.flags and MotionEvent.FLAG_CANCELED != 0) { cancel(); return }
             gesture=null
+            onDragStopped()
             stopSidePreview()
             overlay.press("")
             when(current.action) {
                 Action.LASSO -> finishSelection(current)
-                Action.DRAG -> if (current.moved && editTransform!=StrokeTransform()) finishTransform(current.sources) else cancel()
+                Action.DRAG -> if (current.moved && editTransform!=StrokeTransform()) {
+                    if(!onTranslationFinished(current.sources,current.points.first(),event.getX(i),event.getY(i)))finishTransform(current.sources)
+                } else {
+                    cancel()
+                    if(!current.moved && current.editOnTap)(current.sources.singleOrNull()?.source as? DocumentElement.TextElement)?.let(editText)
+                }
                 Action.SCALE_TL,Action.SCALE_TR,Action.SCALE_BL,Action.SCALE_BR,Action.RESIZE_L,Action.RESIZE_R,Action.RESIZE_T,Action.RESIZE_B,Action.ROTATE -> {
                     if(current.moved && editTransform!=StrokeTransform()) finishTransform(current.sources) else cancel()
                 }
@@ -286,8 +313,15 @@ internal class LassoController(
             if(generation==token) publish(edit)
         },failed={ if(generation==token) { isCommitting=false; cancel(); failed(); ready() } })
     }
+    fun preparePageTransfer(sources:Map<String,DocumentElement>,dx:Float,dy:Float,submit:(PreparedElementTranslation)->Boolean) {
+        val token=generation
+        isCommitting=true
+        worker.translateForTransfer(sources,dx,dy,complete={ translated ->
+            if(generation==token && !submit(translated)) { cancel();ready() }
+        },failed={ if(generation==token) { cancel();failed();ready() } })
+    }
     private fun constrainTextScale(value:StrokeTransform,entries:List<SelectionStroke>):StrokeTransform {
-        val sizes=entries.mapNotNull { (it.source as? DocumentElement.TextElement)?.style?.sizePoints }
+        val sizes=entries.flatMap { (it.source as? DocumentElement.TextElement)?.let { text -> listOf(text.style.sizePoints)+text.fontSizes.map { range -> range.sizePoints } } ?: emptyList() }
         return if(sizes.isEmpty())value else value.copy(scale=value.scale.coerceIn(sizes.maxOf { 1f/it },sizes.minOf { 512f/it }),mirrorX=false,mirrorY=false)
     }
     private fun selected()=strokes().filter { it.source.id in ids }
@@ -304,6 +338,7 @@ internal class LassoController(
         if(gesture!=null) cancel()
         when(action) {
             SelectionAction.EDIT -> (selected().singleOrNull()?.source as? DocumentElement.TextElement)?.let(editText)
+            SelectionAction.CONVERT_FORMULA -> (selected().singleOrNull()?.source as? DocumentElement.NativeGraphic)?.let(convertFormula)
             SelectionAction.DELETE -> delete()
             SelectionAction.COPY,SelectionAction.CUT -> {
                 val entries=selected(); val bounds=selectedBounds(entries) ?: return
@@ -325,7 +360,7 @@ internal class LassoController(
                     val vertical=action==SelectionAction.RESIZE_T || action==SelectionAction.RESIZE_B
                     val x=if(vertical) 0f else (if(action==SelectionAction.SCALE_TL || action==SelectionAction.SCALE_BL || action==SelectionAction.RESIZE_L) -1 else 1)*frame.width()*0.1f
                     val y=if(horizontal) 0f else (if(action==SelectionAction.SCALE_TL || action==SelectionAction.SCALE_TR || action==SelectionAction.RESIZE_T) -1 else 1)*frame.height()*0.1f
-                    editTransform=constrainTextScale(resize.at(LassoPoint(x,y),allowFlip=entries.none { it.source is DocumentElement.TextElement }),entries)
+                    editTransform=constrainTextScale(resize.at(LassoPoint(x,y),allowFlip=entries.all { it.source is DocumentElement.InkStroke }),entries)
                     liveFrame=RectF(frame).apply { editTransform.toMatrix().mapRect(this) }
                 } else editTransform=StrokeTransform(bounds.centerX(),bounds.centerY(),
                     scale=if(action.name.startsWith("SCALE_")) 1.1f else 1f,
@@ -370,7 +405,11 @@ internal class LassoController(
         if(gesture!=null) cancel()
         if(page?.id!=pageId || ids!=requestedIds || ids.isEmpty()) return true
         val entries=selected()
-        if(entries.all { it.source.colorArgb.toInt()==argb }) return true
+        if(entries.all { entry -> when(val source=entry.source) {
+            is DocumentElement.NativeGraphic -> true
+            is DocumentElement.NativeStroke -> if(source.highlighter)(source.colorArgb.toInt() and 0xffffff)==(argb and 0xffffff) else source.colorArgb.toInt()==argb
+            else -> source.colorArgb.toInt()==argb
+        } }) return true
         val token=generation
         isCommitting=true
         worker.recolor(pageId,entries,argb,complete={ edit -> if(generation==token) publish(edit) },
@@ -415,8 +454,9 @@ internal class LassoController(
             if(!initialized) { box.set(r); initialized=true } else box.union(r)
         } }
         val frame=(liveFrame ?: retainedFrame)?.let { RectF(it).apply { transform.mapRect(this) } }
-        overlay.compatibleOnly=selected.any { it.source is DocumentElement.TextElement }
+        overlay.compatibleOnly=selected.any { it.source !is DocumentElement.InkStroke }
         overlay.canEditText=selected.singleOrNull()?.source is DocumentElement.TextElement
+        overlay.canConvertFormula=(selected.singleOrNull()?.source as? DocumentElement.NativeGraphic)?.kind==NativeGraphicKind.PDF_FORMULA
         overlay.update(if(initialized) box else null,transform,frame)
     }
     fun detach() { cancel(); generation++; isCommitting=false; worker.close() }
@@ -428,7 +468,7 @@ internal class LassoController(
     }
     private data class Gesture(val pen:Boolean,val device:Int,val pointer:Int,val action:Action,val start:LassoPoint,
         val points:ArrayList<LassoPoint>,val sources:List<SelectionStroke>,val settings:LassoSettings,
-        val pivot:LassoPoint,val interactionCenter:LassoPoint,val resize:AnchoredResize?,var moved:Boolean=false) {
+        val pivot:LassoPoint,val interactionCenter:LassoPoint,val resize:AnchoredResize?,var moved:Boolean=false,val editOnTap:Boolean=false) {
         var rotation=0f
         private var lastAngle=atan2(start.y-interactionCenter.y,start.x-interactionCenter.x)
         fun rotate(x:Float,y:Float) {

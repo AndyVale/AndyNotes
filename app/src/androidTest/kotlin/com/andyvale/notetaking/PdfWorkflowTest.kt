@@ -44,7 +44,9 @@ class PdfWorkflowTest {
     private inline fun android.graphics.Bitmap.useBitmap(block:(android.graphics.Bitmap)->Unit) { try { block(this) } finally { recycle() } }
     private fun checkAccepted(result:CommandSubmission) { assertTrue(result.toString(),result is CommandSubmission.Accepted) }
 
-    @Test fun typedTextAndInkExportInBothModesWithoutChangingOriginalPdf(): Unit = runBlocking {
+    @Test fun typedTextAndInkExportInBothModesWithoutChangingOriginalPdf(): Unit = runBlocking { typedPdfProof(false) }
+    @Test fun markdownMathAndSelectedSizesExportInBothModes():Unit = runBlocking { typedPdfProof(true) }
+    private suspend fun typedPdfProof(markdown:Boolean) {
         val noteIds=mutableListOf<String>()
         try {
             withContext(Dispatchers.IO) {
@@ -58,10 +60,14 @@ class PdfWorkflowTest {
                 checkAccepted(session.submit(DocumentCommand.AddPage("typed-add-page",original.pages.last().id,paper)))
                 val typesetter=com.andyvale.notetaking.engine.text.TextTypesetter(context)
                 for((index,page) in session.state.value.document.pages.withIndex()) {
-                    val body="Typed page ${index+1}: café αβ\nExplicit line two: office fi fl"
+                    val body=if(markdown)"# Typed page ${index+1}: café αβ\n\nExplicit line two: office fi fl\n\n**Bold** selected \$x^2+1\$\n\n\$\$\\frac{a+b}{c}=\\sqrt{z}\$\$\n\n[Safe label](javascript:alert%281%29)\n\n<script>globalThis.__noteInjection=true</script>\n\n![tracking](https://attacker.invalid/pixel)\n\n[Encoded label](%6a%61vascript:alert%281%29)"
+                        else "Typed page ${index+1}: café αβ\nExplicit line two: office fi fl"
                     val style=TextStyle(TextFont.entries[index%3],12.5f,0xff172554,index%2==0,index%2==1)
-                    val layout=typesetter.prepare(body,style)
-                    val text=DocumentElement.TextElement("typed-$index",body,style,50f,180f,layout.widthPoints,layout.heightPoints)
+                    val type=if(markdown)TextContentType.MARKDOWN else TextContentType.PLAIN
+                    val offset=body.indexOf("Bold")
+                    val ranges=if(markdown)listOf(TextSizeRange(offset,offset+4,18.75f)) else emptyList()
+                    val layout=typesetter.prepare(body,style,140f,type,ranges)
+                    val text=DocumentElement.TextElement("typed-$index",body,style,50f,180f,140f,maxOf(120f,layout.heightPoints),2,120f,0x80ffff00,type,1,ranges,layout.paintedBounds)
                     val behind=DocumentElement.InkStroke("behind-$index",InkBrush(InkBrushFamily.PRESSURE_PEN,0x804B32BAL,9f,.1f),
                         listOf(StrokeSample(45f,188f,0,.8f),StrokeSample(290f,188f,20,.8f)),index*2L)
                     val above=behind.copy(id="above-$index",brush=behind.brush.copy(colorArgb=0x80DC2626),captureOrder=index*2L+1,
@@ -69,7 +75,7 @@ class PdfWorkflowTest {
                     checkAccepted(session.submit(DocumentCommand.EditElements("typed-insert-$index",page.id,emptyMap(),emptyMap(),
                         mapOf(page.layers.last().id to listOf(behind,text,above)))))
                 }
-                val evidence=File(context.cacheDir,"typed-pdf-workflow").apply { mkdirs() }
+                val evidence=File(context.cacheDir,if(markdown)"markdown-pdf-workflow" else "typed-pdf-workflow").apply { mkdirs() }
                 for(mode in PdfExportMode.entries) {
                     val destination=documentUri("typed-${mode.name}")
                     assertEquals(PdfExportOutcome.Exported,transfer.exportPdf(imported.documentId,destination.toString(),mode) {})
@@ -80,7 +86,7 @@ class PdfWorkflowTest {
                     assertEquals(6,document.pages.size)
                     for((index,page) in document.pages.withIndex()) {
                         val extracted=compose.activity.pdfPages.text(page.background as PageBackground.Pdf)
-                        val plain=buildString { extracted.glyphs.forEach { appendCodePoint(it.codePoint) } }
+                        val plain=buildString { extracted.glyphs.forEach { appendCodePoint(it.codePoint) } }.replace(Regex("\\s+")," ")
                         // Annotation appearances are visible but are not part of PDFium's
                         // page-text API. Viewing output must always expose ordinary text.
                         if(mode==PdfExportMode.VIEWING_PRINTING) {
@@ -163,9 +169,9 @@ class PdfWorkflowTest {
             val open=hasContentDescription("Open note $title")
             compose.onNodeWithTag("library_grid").performScrollToNode(open)
             compose.onNode(open).performClick()
-            compose.waitUntil(10000) { compose.onAllNodesWithTag("text_tool").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag("text_tool").assertIsDisplayed().performClick()
-            compose.onNodeWithTag("text_tool").assertIsSelected()
+            compose.waitUntil(10000) { compose.onAllNodesWithTag("writing_tool").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("writing_tool").assertIsDisplayed().performClick()
+            compose.onNodeWithTag("writing_tool").assertIsSelected()
             instrumentation.uiAutomation.waitForIdle(500,5000)
             checkNotNull(instrumentation.uiAutomation.takeScreenshot()).useBitmap { bitmap ->
                 File(context.cacheDir,"pdf-workflow/editor-window.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }

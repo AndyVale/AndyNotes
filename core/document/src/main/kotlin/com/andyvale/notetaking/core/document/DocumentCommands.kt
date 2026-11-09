@@ -3,6 +3,29 @@ package com.andyvale.notetaking.core.document
 sealed interface DocumentCommand {
     val commandId: String
 
+    /** Explicit semantic conversion, retaining the original visual position and one Undo step. */
+    data class ConvertFormula(override val commandId:String,val pageId:String,
+        val expected:DocumentElement.NativeGraphic,val replacement:DocumentElement.TextElement?):DocumentCommand
+
+    /** Ordered in-place fragment replacement across native and observed strokes. */
+    data class EraseElementParts(
+        override val commandId:String,
+        val pageId:String,
+        val expected:Map<String,DocumentElement>,
+        val replacements:Map<String,List<DocumentElement>>,
+    ):DocumentCommand
+
+    /** Transfers identities atomically; expected pages reject stale geometry or destinations. */
+    data class MoveElementsToPage(
+        override val commandId: String,
+        val sourcePage: NotePage,
+        val destinationPage: NotePage,
+        val expected: Map<String, DocumentElement>,
+        val dxPoints: Float,
+        val dyPoints: Float,
+        val prepared: PreparedElementTranslation? = null,
+    ) : DocumentCommand
+
     /** One ordered atomic edit across object types. Replacements retain identity and visual position. */
     data class EditElements(
         override val commandId: String,
@@ -87,6 +110,11 @@ fun NoteDocument.applyCommand(
     if (command.commandId.isBlank()) {
         return CommandResult.Rejected("Command identity must not be blank.")
     }
+
+    if (command is DocumentCommand.MoveElementsToPage) return moveElementsToPage(command, updatedAtEpochMillis)
+    if(command is DocumentCommand.ConvertFormula)return convertFormula(command,updatedAtEpochMillis)
+
+    if(command is DocumentCommand.EraseElementParts)return eraseElementParts(command,updatedAtEpochMillis)
 
     if (command is DocumentCommand.EditElements) {
         val page = pages.firstOrNull { it.id == command.pageId }
@@ -276,6 +304,8 @@ fun NoteDocument.applyCommand(
     }
 
     val pageId = when (command) {
+        is DocumentCommand.ConvertFormula -> error("Handled above.")
+        is DocumentCommand.EraseElementParts -> error("Handled above.")
         is DocumentCommand.AddStroke -> command.pageId
         is DocumentCommand.EraseStrokes -> command.pageId
         is DocumentCommand.AddPage,
@@ -285,9 +315,11 @@ fun NoteDocument.applyCommand(
         is DocumentCommand.RenameDocument,
         is DocumentCommand.EraseStrokeParts,
         is DocumentCommand.EditStrokes,
-        is DocumentCommand.EditElements -> error("Handled above.")
+        is DocumentCommand.EditElements, is DocumentCommand.MoveElementsToPage -> error("Handled above.")
     }
     val layerId = when (command) {
+        is DocumentCommand.ConvertFormula -> error("Handled above.")
+        is DocumentCommand.EraseElementParts -> error("Handled above.")
         is DocumentCommand.AddStroke -> command.layerId
         is DocumentCommand.EraseStrokes -> command.layerId
         is DocumentCommand.AddPage,
@@ -297,7 +329,7 @@ fun NoteDocument.applyCommand(
         is DocumentCommand.RenameDocument,
         is DocumentCommand.EraseStrokeParts,
         is DocumentCommand.EditStrokes,
-        is DocumentCommand.EditElements -> error("Handled above.")
+        is DocumentCommand.EditElements, is DocumentCommand.MoveElementsToPage -> error("Handled above.")
     }
     val pageIndex = pages.indexOfFirst { it.id == pageId }
     if (pageIndex < 0) return CommandResult.Rejected("The target page no longer exists.")
@@ -307,10 +339,12 @@ fun NoteDocument.applyCommand(
     val layer = page.layers[layerIndex]
 
     val updatedElements = when (command) {
+        is DocumentCommand.ConvertFormula -> error("Handled above.")
+        is DocumentCommand.EraseElementParts -> error("Handled above.")
         is DocumentCommand.RenameDocument,
         is DocumentCommand.EraseStrokeParts,
         is DocumentCommand.EditStrokes,
-        is DocumentCommand.EditElements -> error("Handled above.")
+        is DocumentCommand.EditElements, is DocumentCommand.MoveElementsToPage -> error("Handled above.")
         is DocumentCommand.AddPage,
         is DocumentCommand.DeletePage,
         is DocumentCommand.ChangePageBackground,

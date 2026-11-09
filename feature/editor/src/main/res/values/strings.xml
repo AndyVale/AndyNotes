@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="editor_convert_formula_title">Convert imported formula?</string>
+    <string name="editor_convert_formula_message">Edit the source using offline app math. Its appearance may change. Apply replaces the imported formula; Cancel keeps it. The recovery original and Undo retain the imported source and appearance.</string>
+    <string name="editor_convert_formula_action">Convert</string>
+    <string name="editor_background_imported">Imported paper (preserved)</string>
     <string name="editor_rename_title">Rename note</string>
     <string name="editor_name_label">Name</string>
     <string name="editor_rename_action">Rename</string>
@@ -69,8 +73,8 @@
     <string name="editor_color_saturation">Saturation</string>
     <string name="editor_color_brightness">Brightness</string>
     <string name="editor_color_hex">Hex color (RRGGBB)</string>
-    <string name="editor_colors_loading">Loading colors…</string>
-    <string name="editor_colors_save_failed">Color choices could not be saved. Retry to remember them.</string>
+    <string name="editor_colors_loading">Loading tool preferences…</string>
+    <string name="editor_colors_save_failed">Tool sizes and colors could not be saved. Retry to remember them.</string>
     <string name="editor_next_paper_description">Paper settings. Next page: %1$s, %2$s × %3$s mm</string>
     <string name="editor_open_tool_settings">Open settings</string>
     <string name="editor_page_size_label">Page size</string>
@@ -87,7 +91,7 @@
     <string name="editor_selection_mixed_colors">Selected strokes · Mixed colors</string>
     <string name="editor_export_pdf">Export PDF</string>
     <string name="editor_more_actions">More actions</string>
-    <string name="editor_text_tool">Text selection</string>
+    <string name="editor_text_tool">Text</string>
     <string name="editor_pdf_loading">Loading PDF page…</string>
     <string name="editor_pdf_background_failed">The PDF background is missing, damaged or unavailable. Reopen the note or import the original PDF again.</string>
     <string name="editor_pdf_text_failed">Text extraction is unavailable for this PDF page.</string>
@@ -122,4 +126,18 @@
     <string name="editor_stay_text">Stay</string>
     <string name="editor_recover_text">An unapplied text draft is available.</string>
     <string name="editor_restore_text">Restore draft</string>
+    <string name="editor_text_background">Text box background</string>
+    <string name="editor_transparent">Transparent</string>
+    <string name="editor_close">Close</string>
+    <string name="editor_text_overflow_title">Text extends outside the page</string>
+    <string name="editor_text_overflow">Text extends beyond the page. Move or resize the field to include it in export.</string>
+    <string name="editor_text_overflow_export">Some text extends outside its page and will be clipped in the PDF. The full text remains in your note.</string>
+    <string name="editor_export_anyway">Export anyway</string>
+    <string name="editor_text_size_decrease">Decrease font size by one point</string>
+    <string name="editor_text_size_increase">Increase font size by one point</string>
+    <string name="editor_text_plain">Plain text</string>
+    <string name="editor_text_markdown">Markdown</string>
+    <string name="editor_text_preferences_retry">Text format preference could not be saved. Retry</string>
+    <string name="editor_page_edit_retry">Preparing the page. Lift the pen and try again.</string>
+    <string name="editor_history_transfer_confirm">%1$s moves objects between pages %2$s, including content outside the current view. Apply this action?</string>
 </resources>

@@ -16,10 +16,12 @@ import com.andyvale.notetaking.core.document.*
 import java.util.concurrent.Executors
 
 /** Immutable input/render handles. All mesh inspection and replacement meshing is worker-owned. */
-internal data class SelectionStroke(val source: DocumentElement, val rendered: Stroke? = null, val text: PreparedText? = null) {
+internal data class SelectionStroke(val source: DocumentElement, val rendered: Stroke? = null, val text: PreparedText? = null, val native:NativeStrokeGeometry? = null, val graphic:PreparedNativeGraphic? = null) {
     fun bounds(): RectF? = when(val value=source) {
+        is DocumentElement.NativeGraphic -> RectF(value.xPoints,value.yPoints,value.xPoints+value.widthPoints,value.yPoints+value.heightPoints)
+        is DocumentElement.NativeStroke -> native?.bounds?.let(::RectF)
         is DocumentElement.InkStroke -> rendered?.shape?.computeBoundingBox()?.let { RectF(it.xMin,it.yMin,it.xMax,it.yMax) }
-        is DocumentElement.TextElement -> RectF(value.xPoints,value.yPoints,value.xPoints+value.widthPoints,value.yPoints+value.heightPoints)
+        is DocumentElement.TextElement -> RectF(value.xPoints+minOf(0f,value.paintedBounds?.left ?: 0f),value.yPoints+minOf(0f,value.paintedBounds?.top ?: 0f),value.xPoints+maxOf(value.widthPoints,value.paintedBounds?.right ?: value.widthPoints),value.yPoints+maxOf(value.heightPoints,value.paintedBounds?.bottom ?: value.heightPoints))
     }
 }
 internal data class SelectionEdit(
@@ -30,10 +32,15 @@ internal data class SelectionEdit(
     val insertions: Map<String, List<DocumentElement>> = emptyMap(),
     val selectAfter: Set<String>? = null,
     val texts: Map<String, Pair<DocumentElement.TextElement, PreparedText>> = emptyMap(),
+    val nativeStrokes: Map<String,NativeStrokeGeometry> = emptyMap(),
+    val graphics: Map<String,PreparedNativeGraphic> = emptyMap(),
 )
 
-internal class LassoWorker(context: Context) : AutoCloseable {
+internal class LassoWorker(context: Context,
+    private val prepareNative:(DocumentElement.NativeStroke)->NativeStrokeGeometry={ NativeStrokeGeometry.prepare(it) },
+) : AutoCloseable {
     private val typesetter=TextTypesetter(context)
+    private val graphicRenderer=NativeGraphicRenderer(context)
     private val executor = Executors.newSingleThreadExecutor { task -> Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); task.run() }, "ink-selection").apply { isDaemon = true } }
     private val main = Handler(Looper.getMainLooper())
     private var cache = emptyMap<String, Geometry>()
@@ -68,9 +75,20 @@ internal class LassoWorker(context: Context) : AutoCloseable {
                 checkActive()
                 val geometry = cache.getValue(stroke.source.id)
                 if (stroke.source.id !in candidates) continue
+                if(stroke.source is DocumentElement.NativeStroke) {
+                    val polygon=android.graphics.Path().apply {
+                        vertices.firstOrNull()?.let { moveTo(it.x,it.y) }
+                        vertices.drop(1).forEach { lineTo(it.x,it.y) };close()
+                    }
+                    val path=android.graphics.Path(requireNotNull(stroke.native).path)
+                    check(path.op(polygon,if(inclusion==LassoInclusion.INCLUSIVE)android.graphics.Path.Op.INTERSECT else android.graphics.Path.Op.DIFFERENCE))
+                    val matches=if(inclusion==LassoInclusion.INCLUSIVE)!path.isEmpty else path.isEmpty
+                    if(matches) { selected+=stroke.source.id;if(topmostOnly)break }
+                    continue
+                }
                 // Public outline vertices establish containment; native segment/mesh tests
                 // catch crossings, boundary contact, and lasso loops wholly inside thick ink.
-                val boundaryHit = if(stroke.source is DocumentElement.TextElement) {
+                val boundaryHit = if(stroke.source is DocumentElement.TextElement || stroke.source is DocumentElement.NativeGraphic) {
                     val box=geometry.bounds
                     region.edges.any { (a,b) -> LassoRegion(listOf(a,b,b)).selectsTriangle(
                         LassoPoint(box.left,box.top),LassoPoint(box.right,box.top),LassoPoint(box.right,box.bottom),LassoInclusion.INCLUSIVE) ||
@@ -92,6 +110,16 @@ internal class LassoWorker(context: Context) : AutoCloseable {
         finally { Trace.endSection() }
     }
 
+    fun translateForTransfer(sources:Map<String,DocumentElement>,dx:Float,dy:Float,
+        complete:(PreparedElementTranslation)->Unit,failed:()->Unit)=execute {
+        try {
+            checkActive()
+            val translated=PreparedElementTranslation.prepare(sources,dx,dy)
+            checkActive();publish { complete(translated) }
+        } catch(_:java.util.concurrent.CancellationException) { /* Superseded gesture. */ }
+        catch(_:RuntimeException) { publish(failed) }
+    }
+
     fun transform(pageId: String, strokes: List<SelectionStroke>, transform: StrokeTransform,
         complete: (SelectionEdit) -> Unit, failed: () -> Unit) = execute {
         Trace.beginSection("Lasso.prepareTransform")
@@ -99,8 +127,11 @@ internal class LassoWorker(context: Context) : AutoCloseable {
             val replacements = strokes.associate { entry -> checkActive(); entry.source.id to transform.applyElement(entry.source) }
             val meshes = meshes(replacements.values)
             val preparedTexts = texts(replacements.values)
-            publish { complete(SelectionEdit(pageId,strokes.associate { it.source.id to it.source },replacements,meshes,texts=preparedTexts)) }
+            val native=nativeStrokes(replacements.values)
+            val graphics=graphics(replacements.values,strokes)
+            publish { complete(SelectionEdit(pageId,strokes.associate { it.source.id to it.source },replacements,meshes,texts=preparedTexts,nativeStrokes=native,graphics=graphics)) }
         } catch (_: java.util.concurrent.CancellationException) { /* Superseded by navigation/Undo. */ }
+        catch (_: OutOfMemoryError) { publish(failed) }
         catch (_: RuntimeException) { publish(failed) }
         finally { Trace.endSection() }
     }
@@ -115,8 +146,11 @@ internal class LassoWorker(context: Context) : AutoCloseable {
             }
             val meshes = meshes(replacements.values)
             val preparedTexts = texts(replacements.values)
-            publish { complete(SelectionEdit(pageId, strokes.associate { it.source.id to it.source },replacements,meshes,texts=preparedTexts)) }
+            val native=nativeStrokes(replacements.values,strokes)
+            val graphics=graphics(replacements.values,strokes)
+            publish { complete(SelectionEdit(pageId, strokes.associate { it.source.id to it.source },replacements,meshes,texts=preparedTexts,nativeStrokes=native,graphics=graphics)) }
         } catch (_: java.util.concurrent.CancellationException) { /* Superseded by navigation/Undo. */ }
+        catch (_: OutOfMemoryError) { publish(failed) }
         catch (_: RuntimeException) { publish(failed) }
         finally { Trace.endSection() }
     }
@@ -132,8 +166,11 @@ internal class LassoWorker(context: Context) : AutoCloseable {
             } }
             val meshes=meshes(insertions.values.flatten())
             val preparedTexts = texts(insertions.values.flatten())
-            publish { complete(SelectionEdit(pageId,expected,emptyMap(),meshes,insertions,insertions.values.flatten().mapTo(linkedSetOf()) { it.id },preparedTexts)) }
+            val native=nativeStrokes(insertions.values.flatten())
+            val graphics=graphics(insertions.values.flatten())
+            publish { complete(SelectionEdit(pageId,expected,emptyMap(),meshes,insertions,insertions.values.flatten().mapTo(linkedSetOf()) { it.id },preparedTexts,native,graphics)) }
         } catch (_: java.util.concurrent.CancellationException) { /* Superseded by navigation/Undo. */ }
+        catch (_: OutOfMemoryError) { publish(failed) }
         catch (_: RuntimeException) { publish(failed) }
         finally { Trace.endSection() }
     }
@@ -152,7 +189,7 @@ internal class LassoWorker(context: Context) : AutoCloseable {
     private fun geometry(entry: SelectionStroke): Geometry {
         val outline = ArrayList<LassoPoint>()
         val position = MutableVec()
-        if(entry.source is DocumentElement.TextElement) {
+        if(entry.source is DocumentElement.TextElement || entry.source is DocumentElement.NativeStroke || entry.source is DocumentElement.NativeGraphic) {
             val box=requireNotNull(entry.bounds())
             return Geometry(entry,listOf(LassoPoint(box.left,box.top),LassoPoint(box.right,box.top),LassoPoint(box.right,box.bottom),LassoPoint(box.left,box.bottom)),box)
         }
@@ -173,8 +210,27 @@ internal class LassoWorker(context: Context) : AutoCloseable {
     }
 
     private fun meshes(elements: Collection<DocumentElement>) = elements.filterIsInstance<DocumentElement.InkStroke>().associate { checkActive();it.id to it.toSdkStroke() }
+    private fun nativeStrokes(elements:Collection<DocumentElement>,recolorSources:List<SelectionStroke> = emptyList()):Map<String,NativeStrokeGeometry> {
+        val available=recolorSources.associateBy { it.source.id }
+        return elements.filterIsInstance<DocumentElement.NativeStroke>().associate { source ->
+            checkActive()
+            val old=available[source.id]?.native
+            source.id to if(old!=null)old.withColorSource(source) else prepareNative(source)
+        }
+    }
+    private fun graphics(elements:Collection<DocumentElement>,previous:List<SelectionStroke> = emptyList()):Map<String,PreparedNativeGraphic> {
+        val available=previous.associateBy { it.source.id }
+        return elements.filterIsInstance<DocumentElement.NativeGraphic>().associate { source ->
+            checkActive()
+            val old=available[source.id]?.graphic
+            // A move changes placement only; keep the already validated pixels/cache handle.
+            val prepared=if(old!=null && old.source.encodedAsset==source.encodedAsset && old.source.kind==source.kind && old.source.widthPoints==source.widthPoints && old.source.heightPoints==source.heightPoints)
+                old.withSource(source) else kotlinx.coroutines.runBlocking { graphicRenderer.prepare(source,old) }
+            checkActive();source.id to prepared
+        }
+    }
     private fun texts(elements: Collection<DocumentElement>) = elements.filterIsInstance<DocumentElement.TextElement>().associate {
-        checkActive(); it.id to (it to typesetter.prepare(it.text,it.style))
+        checkActive(); it.id to (it to typesetter.prepare(it))
     }
     private fun execute(work: () -> Unit) {
         val token=epoch

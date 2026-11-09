@@ -135,7 +135,7 @@ class AndroidPdfTransfer @Inject constructor(
                 // A descriptor lease remains valid if the note is deleted during export.
                 val source=references.singleOrNull()?.let { checkNotNull(captured).assets.getValue(it) }
                 try {
-                    val hasText=document.pages.any { page -> page.layers.any { layer -> layer.elements.any { it is DocumentElement.TextElement } } }
+                    val hasText=document.pages.any { page -> page.background is PageBackground.XoppPaper || page.layers.any { layer -> layer.elements.any { it !is DocumentElement.InkStroke } } }
                     val composed=if(hasText)temporary(".text-overlay.pdf") else null
                     try {
                     if(composed!=null)withContext(Dispatchers.Default) { composed.outputStream().use { writeAppOverlay(context,document,it) } }
@@ -150,7 +150,7 @@ class AndroidPdfTransfer @Inject constructor(
                             output.writeInt(when(background) { is PageBackground.Ruled->1;is PageBackground.SquareGrid->2;else->0 })
                             output.writeFloat(when(background) { is PageBackground.Ruled->background.spacingPoints;is PageBackground.SquareGrid->background.spacingPoints;else->24f })
                             output.writeInt(when(background) { is PageBackground.Ruled->background.lineColorArgb.toInt();is PageBackground.SquareGrid->background.lineColorArgb.toInt();else->0xffd7dee8.toInt() })
-                            if(hasText) { output.writeInt(if(page.layers.any { it.elements.isNotEmpty() })1 else 0);return@forEachIndexed }
+                            if(hasText) { output.writeInt(if(page.background is PageBackground.XoppPaper || page.layers.any { it.elements.isNotEmpty() })1 else 0);return@forEachIndexed }
                             val shapes=withContext(Dispatchers.Default) {
                                 prepareInkVectorOutlines(page.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.InkStroke>())
                             }

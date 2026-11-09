@@ -72,6 +72,7 @@ internal fun PaperSettingsDialog(page: NotePage, future: PaperSettings?, onDismi
     var height by rememberSaveable { mutableStateOf(dimensionText(initialHeight)) }
     var formatMenu by rememberSaveable { mutableStateOf(false) }
     var background by rememberSaveable { mutableStateOf(when (page.background) {
+        is PageBackground.XoppPaper -> -1
         is PageBackground.Pdf -> 0; PageBackground.Blank -> 0; is PageBackground.Ruled -> 1; is PageBackground.SquareGrid -> 2
     }) }
     val widthMm = width.replace(',', '.').toDoubleOrNull()
@@ -85,6 +86,7 @@ internal fun PaperSettingsDialog(page: NotePage, future: PaperSettings?, onDismi
     fun apply(target: PaperSettingsTarget) {
         if (!dimensionsValid) return
         val paper = when (background) {
+            -1 -> page.background
             1 -> page.background as? PageBackground.Ruled ?: PageBackground.Ruled()
             2 -> page.background as? PageBackground.SquareGrid ?: PageBackground.SquareGrid()
             else -> PageBackground.Blank
@@ -105,6 +107,7 @@ internal fun PaperSettingsDialog(page: NotePage, future: PaperSettings?, onDismi
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.editor_background_label), style = MaterialTheme.typography.labelLarge)
+                    if(background==-1)Text(stringResource(R.string.editor_background_imported),modifier=Modifier.testTag("paper_style_imported"))
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         listOf(R.string.editor_background_blank,R.string.editor_background_ruled,R.string.editor_background_grid)
                             .forEachIndexed { index,label ->

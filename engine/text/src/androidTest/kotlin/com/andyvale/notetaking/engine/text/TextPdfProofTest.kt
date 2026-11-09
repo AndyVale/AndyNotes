@@ -10,6 +10,32 @@ import org.junit.Test
 
 /** Background-only proof in a separate package; never opens a View or the production library. */
 class TextPdfProofTest {
+    @Test fun wrappedLayoutAndShrinkFitKeepContentAndRenderBackground() {
+        val context=ApplicationProvider.getApplicationContext<android.content.Context>()
+        val typesetter=TextTypesetter(context);val style=TextStyle(sizePoints=12f)
+        val body="A wrapped paragraph with café and Greek αβ. ".repeat(6)
+        val wide=typesetter.prepare(body,style,240f)
+        val narrow=typesetter.prepare(body,style,80f)
+        assertTrue(narrow.heightPoints>wide.heightPoints)
+        assertEquals(80f,narrow.widthPoints,0f)
+        val fits=typesetter.fit(body,style,80f,wide.heightPoints)
+        assertTrue(fits.style.sizePoints<style.sizePoints)
+        assertTrue(typesetter.prepare(body,fits.style,fits.widthPoints).heightPoints<=fits.heightPoints+.01f)
+        val enlarged=typesetter.fit(body,style,480f,400f)
+        assertEquals(style,enlarged.style)
+        val minimal=typesetter.fit("W",TextStyle(sizePoints=1f),.01f,.01f)
+        assertEquals(1f,minimal.style.sizePoints,0f);assertTrue(minimal.widthPoints>.01f)
+        val bitmap=android.graphics.Bitmap.createBitmap(300,300,android.graphics.Bitmap.Config.ARGB_8888)
+        narrow.drawBox(android.graphics.Canvas(bitmap),80f,250f,0xffffff00)
+        assertEquals(0xffffff00.toInt(),bitmap.getPixel(79,249));bitmap.recycle()
+        val pdf=PdfDocument()
+        try {
+            val page=pdf.startPage(PdfDocument.PageInfo.Builder(300,400,1).create())
+            wide.drawBox(page.canvas,240f,300f,0xffffff00);pdf.finishPage(page)
+            val root=File(context.cacheDir,"text-proof").apply { mkdirs() }
+            File(root,"wrapped-background.pdf").outputStream().use(pdf::writeTo)
+        } finally { pdf.close() }
+    }
     @Test fun writesSelectableUnicodeWithEveryBundledFontStyle() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val typesetter = TextTypesetter(context)

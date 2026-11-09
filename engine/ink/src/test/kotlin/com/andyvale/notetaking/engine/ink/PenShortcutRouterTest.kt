@@ -10,6 +10,11 @@ class PenShortcutRouterTest {
     private val upper=PenButtonBinding("button:64","upper",PenButtonAction.LASSO)
     private fun router(vararg bindings:PenButtonBinding)=PenShortcutRouter().apply { profiles=listOf(PenDeviceProfile("device","Pen",bindings.toList())) }
     private fun PenShortcutRouter.press(vararg signals:String)=buttons(PenButtonReport("device","Pen",signals.toSet()))
+    @Test fun existingTextShortcutMapsToTheCombinedTool() {
+        val binding=PenButtonBinding("button:128","text",PenButtonAction.TEXT,scope=PenButtonScope.ALL_TOOLS)
+        val r=router(binding);r.press(binding.signal)
+        assertEquals(InkTool.WRITING,r.effective?.tool)
+    }
     @Test fun unconfiguredDevicesNeverAcquireAssumedShortcuts() {
         val r=router();r.press(lower.signal,upper.signal);assertNull(r.effective)
     }

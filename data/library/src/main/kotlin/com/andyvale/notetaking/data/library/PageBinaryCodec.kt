@@ -14,7 +14,7 @@ internal data class PageBlob(val sha256:String,val bytes:Long)
 /** Versioned application-owned page records; sample fields retain their original bits. */
 internal object PageBinaryCodec {
     private const val MAGIC=0x4E544950 // NTIP
-    private const val VERSION=2
+    private const val VERSION=5
     const val MAX_PAGE_BYTES=256L*1024*1024
 
     fun write(file:File,layers:List<NoteLayer>):PageBlob {
@@ -28,8 +28,27 @@ internal object PageBinaryCodec {
             val output=DataOutputStream(BufferedOutputStream(java.security.DigestOutputStream(bounded,digest)))
             output.writeInt(MAGIC);output.writeInt(VERSION);output.writeInt(layers.size)
             layers.forEach { layer ->
-                output.writeUTF(layer.id);output.writeInt(layer.elements.size)
+                output.writeUTF(layer.id);output.writeBoolean(layer.name!=null);layer.name?.let(output::writeUTF);output.writeInt(layer.elements.size)
                 layer.elements.forEach { element -> when(element) {
+                    is DocumentElement.NativeGraphic -> {
+                        element.requireValid()
+                        output.writeUTF(element.id);output.writeInt(3)
+                        output.writeFloat(element.xPoints);output.writeFloat(element.yPoints)
+                        output.writeFloat(element.widthPoints);output.writeFloat(element.heightPoints)
+                        output.writeInt(element.kind.ordinal)
+                        val asset=element.encodedAsset.encodeToByteArray();output.writeInt(asset.size);output.write(asset)
+                        output.writeBoolean(element.source!=null)
+                        element.source?.let { val text=it.encodeToByteArray();output.writeInt(text.size);output.write(text) }
+                    }
+                    is DocumentElement.NativeStroke -> {
+                        element.requireValid()
+                        output.writeUTF(element.id);output.writeInt(2)
+                        output.writeLong(element.colorArgb);output.writeBoolean(element.highlighter)
+                        output.writeFloat(element.baseWidth);output.writeInt(element.segmentWidths.size)
+                        element.segmentWidths.forEach(output::writeFloat)
+                        output.writeInt(element.points.size)
+                        element.points.forEach { output.writeFloat(it.x);output.writeFloat(it.y) }
+                    }
                     is DocumentElement.InkStroke -> {
                         element.requireValid()
                         output.writeUTF(element.id);output.writeInt(0) // pressure pen, format v1
@@ -54,6 +73,13 @@ internal object PageBinaryCodec {
                         output.writeLong(element.style.colorArgb); output.writeBoolean(element.style.bold); output.writeBoolean(element.style.italic)
                         output.writeFloat(element.xPoints); output.writeFloat(element.yPoints)
                         output.writeFloat(element.widthPoints); output.writeFloat(element.heightPoints); output.writeInt(element.layoutVersion)
+                        output.writeFloat(element.minimumHeightPoints);output.writeLong(element.backgroundArgb)
+                        output.writeInt(element.contentType.ordinal);output.writeInt(element.rendererVersion)
+                        output.writeInt(element.fontSizes.size)
+                        element.fontSizes.forEach { output.writeInt(it.start);output.writeInt(it.end);output.writeFloat(it.sizePoints) }
+                        output.writeBoolean(element.paintedBounds!=null)
+                        element.paintedBounds?.let { output.writeFloat(it.left);output.writeFloat(it.top);output.writeFloat(it.right);output.writeFloat(it.bottom) }
+                        output.writeBoolean(element.nativeLayout)
                     }
                 } }
             }
@@ -88,17 +114,53 @@ internal object PageBinaryCodec {
         val count=buffer.int;check(count in 1..10000 && count<=buffer.remaining()/6)
         val layers=ArrayList<NoteLayer>(count)
         repeat(count) {
-            val id=text();val elements=buffer.int;check(elements>=0 && elements<=buffer.remaining()/40)
+            val id=text();val name=if(version>=5 && buffer.get().toInt()!=0)text() else null
+            val elements=buffer.int;check(elements>=0 && elements<=buffer.remaining()/32)
             val strokes=ArrayList<DocumentElement>(elements)
             repeat(elements) {
                 val strokeId=text(); val tag=buffer.int
+                if(tag==3 && version>=5) {
+                    val x=buffer.float;val y=buffer.float;val width=buffer.float;val height=buffer.float
+                    val kind=buffer.int;check(kind in NativeGraphicKind.entries.indices)
+                    fun field(max:Int):String {
+                        val length=buffer.int;check(length in 0..max && length<=buffer.remaining())
+                        val bytes=ByteArray(length);buffer.get(bytes);return bytes.decodeToString(throwOnInvalidSequence=true)
+                    }
+                    val asset=field(16*1024*1024)
+                    val source=if(buffer.get().toInt()!=0)field(65536*4) else null
+                    strokes+=DocumentElement.NativeGraphic(strokeId,x,y,width,height,NativeGraphicKind.entries[kind],asset,source).requireValid()
+                    return@repeat
+                }
+                if(tag==2 && version>=5) {
+                    val color=buffer.long;val highlighter=buffer.get().toInt()!=0;val base=buffer.float
+                    val count=buffer.int;check(count in 0..999999 && count<=buffer.remaining()/4)
+                    val widths=List(count) { buffer.float }
+                    val points=buffer.int;check(points in 2..1000000 && points<=buffer.remaining()/8)
+                    val positions=List(points) { NativePoint(buffer.float,buffer.float) }
+                    strokes+=DocumentElement.NativeStroke(strokeId,positions,base,widths,color,highlighter).requireValid()
+                    return@repeat
+                }
                 if(tag==1 && version>=2) {
                     val length=buffer.int; check(length in 1..TextLimits.MAX_CHARACTERS*4 && length<=buffer.remaining())
                     val bytes=ByteArray(length);buffer.get(bytes)
                     val font=buffer.int; check(font in TextFont.entries.indices)
                     val style=TextStyle(TextFont.entries[font],buffer.float,buffer.long,buffer.get().toInt()!=0,buffer.get().toInt()!=0)
+                    val x=buffer.float;val y=buffer.float;val width=buffer.float;val height=buffer.float;val layout=buffer.int
+                    val minimum=if(version>=3)buffer.float else height
+                    val background=if(version>=3)buffer.long else 0L
+                    var type=TextContentType.PLAIN;var renderer=1;var sizes=emptyList<TextSizeRange>();var painted:TextPaintedBounds?=null
+                    if(version>=4) {
+                        val code=buffer.int
+                        if(code !in TextContentType.entries.indices)throw UnsupportedStorageVersionException("Unsupported text content type.")
+                        type=TextContentType.entries[code];renderer=buffer.int
+                        if(renderer!=1)throw UnsupportedStorageVersionException("Unsupported text renderer version.")
+                        val ranges=buffer.int;check(ranges in 0..4096 && ranges<=buffer.remaining()/12)
+                        sizes=List(ranges) { TextSizeRange(buffer.int,buffer.int,buffer.float) }
+                        if(buffer.get().toInt()!=0)painted=TextPaintedBounds(buffer.float,buffer.float,buffer.float,buffer.float)
+                    }
+                    val native=version>=5 && buffer.get().toInt()!=0
                     strokes+=DocumentElement.TextElement(strokeId,bytes.decodeToString(throwOnInvalidSequence=true),style,
-                        buffer.float,buffer.float,buffer.float,buffer.float,buffer.int).requireValid()
+                        x,y,width,height,layout,minimum,background,type,renderer,sizes,painted,native).requireValid()
                     return@repeat
                 }
                 if(tag!=0)throw UnsupportedStorageVersionException("Unsupported saved element record.")
@@ -108,7 +170,7 @@ internal object PageBinaryCodec {
                 buffer.position(start+points*PackedStrokeSamples.BYTES_PER_SAMPLE)
                 strokes+=DocumentElement.InkStroke(strokeId,brush,samples,captureOrder).requireValid()
             }
-            layers+=NoteLayer(id,strokes)
+            layers+=NoteLayer(id,strokes,name)
         }
         check(!buffer.hasRemaining())
         return layers

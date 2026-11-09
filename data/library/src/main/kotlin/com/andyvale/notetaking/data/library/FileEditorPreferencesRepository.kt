@@ -31,6 +31,12 @@ internal class FileEditorPreferencesRepository(
     private val writes = Mutex()
     private val mutable = MutableStateFlow(PenColorState(isLoading = true))
     override val penColors = mutable.asStateFlow()
+    private val sizes = FileToolSizePreferences(File(sourceFile.parentFile, "editor-tool-sizes-v1"), scope)
+    override fun toolSizes(documentId: String) = sizes.state(documentId)
+    override fun selectPenSize(documentId: String, value: Int) = sizes.selectPenSize(documentId, value)
+    override fun selectEraserSize(documentId: String, value: Int, regular: Boolean) =
+        sizes.selectEraserSize(documentId, value, regular)
+    override fun retryToolSizes(documentId: String) = sizes.retry(documentId)
 
     init {
         // The injected application scope uses Dispatchers.IO; no storage access runs in Compose.

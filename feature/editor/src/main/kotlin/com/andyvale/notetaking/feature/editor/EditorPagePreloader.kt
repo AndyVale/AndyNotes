@@ -35,6 +35,7 @@ internal class EditorPagePreloader(
     private val idleMillis: Long = 300,
     private val cacheBytesChanged:(Long)->Unit = {},
     private val sourceChanged:(Set<String>)->Unit = {},
+    private val visualReady:()->Unit = {},
 ) {
     private var pages: List<NotePage> = emptyList()
     private var indices = emptyMap<String,Int>()
@@ -47,6 +48,8 @@ internal class EditorPagePreloader(
     private val estimates = hashMapOf<String, Pair<NotePage, PagePreparationCost>>()
     private val observed = hashMapOf<String, Pair<NotePage, PagePreparationCost>>()
     private val failures = hashSetOf<String>()
+    private var demand = emptySet<String>()
+    private var protectedPage: String? = null
     private var current = -1
     private var direction = 1
     private var busy = false
@@ -81,6 +84,17 @@ internal class EditorPagePreloader(
         cache.keys.retainAll(ids); estimates.keys.retainAll(ids); observed.keys.retainAll(ids)
         failures.retainAll(ids);textFailures.retainAll(ids)
         refreshWindow(); schedule()
+    }
+    /** Visible pages are foreground work. Speculative entries yield to them and the editing owner. */
+    fun setDemand(visible:Set<String>,editing:String?) {
+        if(closed || (demand==visible && protectedPage==editing))return
+        demand=visible;protectedPage=editing
+        refreshWindow();schedule()
+    }
+    fun foregroundReady(entry:PreparedEditorPage) {
+        if(closed || indices[entry.source.id]?.let { !entry.matches(pages[it]) }!=false)return
+        failures.remove(entry.source.id)
+        record(entry,entry.preparationWorkMillis);refreshWindow();visualReady();schedule()
     }
     suspend fun awaitInFlight(page:NotePage):PreparedEditorPage? = flight?.takeIf { worker?.isActive==true && sameSource(it.page,page) }?.result?.await()
 
@@ -139,7 +153,7 @@ internal class EditorPagePreloader(
         observed[entry.source.id] = entry.source to PagePreparationCost(entry.bytes, millis ?: previous?.workMillis ?: baseline*workScale)
     }
     private fun cost(page: NotePage): PagePreparationCost {
-        if (page.id in failures && pages.getOrNull(current)?.id != page.id) return PagePreparationCost(Long.MAX_VALUE, Double.POSITIVE_INFINITY)
+        if (page.id in failures && page.id !in demand && page.id!=protectedPage && pages.getOrNull(current)?.id != page.id) return PagePreparationCost(Long.MAX_VALUE, Double.POSITIVE_INFINITY)
         observed[page.id]?.takeIf { sameSource(it.first, page) }?.let { return it.second }
         val estimate=estimates[page.id]?.takeIf { sameSource(it.first,page) }?.second
             ?: PagePreloadPolicy.estimate(page).also { estimates[page.id]=page to it }
@@ -154,8 +168,18 @@ internal class EditorPagePreloader(
             override fun get(index:Int)=cost(pages[index]).let { if(index==current)it.copy(bytes=it.bytes+viewportBytes) else it }
         }
         val ready=cache.entries.mapNotNullTo(HashSet()) { (id,entry) -> indices[id]?.takeIf { entry.matches(pages[it]) } }
-        window = if(!foreground)listOfNotNull(current.takeIf { it in pages.indices })
+        window = if(!foreground)listOfNotNull((protectedPage?.let(indices::get) ?: current).takeIf { it in pages.indices })
             else PagePreloadPolicy.window(costs, current, ready, direction, allowed, spent)
+        if(foreground && demand.isNotEmpty()) {
+            val pinned=(demand+listOfNotNull(protectedPage)).mapNotNull(indices::get)
+            val pinnedBytes=pinned.sumOf { cost(pages[it]).bytes }
+            var available=(resources.budgetBytes-viewportBytes-pinnedBytes).coerceAtLeast(0)
+            val speculative=window.filter { index ->
+                if(index in pinned)false
+                else { val bytes=cost(pages[index]).bytes;if(bytes<=available) { available-=bytes;true } else false }
+            }
+            window=(pinned+speculative).distinct()
+        }
         val ids = window.mapTo(LinkedHashSet()) { pages[it].id }
         cache.keys.retainAll(ids)
         windowChanged(ids)
@@ -163,7 +187,7 @@ internal class EditorPagePreloader(
         cacheBytesChanged(snapshot.retainedBytes)
     }
     private fun nextVisual(): NotePage? = window.asSequence().map { pages[it] }
-        .firstOrNull { it.id != pages.getOrNull(current)?.id && ready(it) == null }
+        .firstOrNull { it.id != pages.getOrNull(current)?.id && it.id !in failures && ready(it) == null }
     private fun nextText(): NotePage? = window.asSequence().map { pages[it] }.firstOrNull {
         it.id != pages.getOrNull(current)?.id && it.background is PageBackground.Pdf && ready(it)?.text == null && ready(it) != null && it.id !in textFailures
     }
@@ -190,6 +214,7 @@ internal class EditorPagePreloader(
                         iterationWork=entry.preparationWorkMillis
                         if (pages.any { it.id == page.id && sameSource(it, page) })record(entry, maxOf((nowMillis()-started).toDouble(),iterationWork))
                         runningFlight?.result?.complete(entry)
+                        visualReady()
                     } else {
                         val text = prepareText(page)
                         currentCoroutineContext().ensureActive()

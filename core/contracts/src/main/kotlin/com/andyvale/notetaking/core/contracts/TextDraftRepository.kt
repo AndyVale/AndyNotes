@@ -1,7 +1,7 @@
 package com.andyvale.notetaking.core.contracts
 
 import com.andyvale.notetaking.core.document.TextDraft
-import com.andyvale.notetaking.core.document.TextStyle
+import com.andyvale.notetaking.core.document.*
 import kotlinx.coroutines.flow.StateFlow
 
 data class DraftWriteState(val pending: Boolean = false, val failed: Boolean = false)
@@ -21,7 +21,15 @@ interface TextDraftRepository {
     suspend fun deleteDocument(documentId: String)
 }
 
-data class TextMeasurement(val widthPoints: Float, val heightPoints: Float)
+data class TextMeasurement(val widthPoints: Float, val heightPoints: Float,val paintedBounds:TextPaintedBounds?=null)
 fun interface TextMeasurer {
-    suspend fun measure(text: String, style: TextStyle): TextMeasurement
+    suspend fun measureNative(text:String,style:TextStyle):TextMeasurement = measure(text,style,null)
+    suspend fun measure(text: String, style: TextStyle, widthPoints: Float?): TextMeasurement
+    suspend fun measureContent(text:String,style:TextStyle,widthPoints:Float?,type:TextContentType,sizes:List<TextSizeRange>):TextMeasurement {
+        require(type==TextContentType.PLAIN && sizes.isEmpty()) { "Formatted text layout is unavailable." }
+        return measure(text,style,widthPoints)
+    }
+    suspend fun atomicRanges(text:String,type:TextContentType):List<TextSourceRange> {
+        require(type==TextContentType.PLAIN) { "Formatted text layout is unavailable." };return emptyList()
+    }
 }

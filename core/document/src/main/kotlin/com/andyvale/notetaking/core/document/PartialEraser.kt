@@ -48,12 +48,17 @@ fun DocumentElement.InkStroke.erasePart(
 internal fun capsuleIntervals(
     a: StrokeSample, b: StrokeSample, x: Double, y: Double,
     endX: Double, endY: Double, radius: Double,
+): List<Pair<Double, Double>> = capsuleIntervals(a.xPoints.toDouble(),a.yPoints.toDouble(),b.xPoints.toDouble(),b.yPoints.toDouble(),x,y,endX,endY,radius)
+
+internal fun capsuleIntervals(
+    ax: Double, ay: Double, bx: Double, by: Double, x: Double, y: Double,
+    endX: Double, endY: Double, radius: Double,
 ): List<Pair<Double, Double>> {
-    val dx = (b.xPoints - a.xPoints).toDouble()
-    val dy = (b.yPoints - a.yPoints).toDouble()
+    val dx = bx - ax
+    val dy = by - ay
     val intervals = mutableListOf<Pair<Double, Double>>()
     fun circle(cx: Double, cy: Double) {
-        val px = a.xPoints - cx; val py = a.yPoints - cy
+        val px = ax - cx; val py = ay - cy
         val aa = dx * dx + dy * dy
         val cc = px * px + py * py - radius * radius
         if (aa == 0.0) { if (cc <= 0.0) intervals += 0.0 to 1.0; return }
@@ -77,7 +82,7 @@ internal fun capsuleIntervals(
                 low = maxOf(low, minOf(t1, t2)); high = minOf(high, maxOf(t1, t2))
             }
         }
-        val px = a.xPoints - x; val py = a.yPoints - y
+        val px = ax - x; val py = ay - y
         slab((px * ex + py * ey) / length, (dx * ex + dy * ey) / length, 0.0, length)
         slab((px * -ey + py * ex) / length, (dx * -ey + dy * ex) / length, -radius, radius)
         if (low < high) intervals += low to high

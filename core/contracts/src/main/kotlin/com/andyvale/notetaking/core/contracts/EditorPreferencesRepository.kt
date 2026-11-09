@@ -31,16 +31,36 @@ data class PenColorPreferences(
     }
 }
 
+/** Toolbar values (0..100), independent of document units and of each other. */
+data class ToolSizePreferences(
+    val pen: Int = 10,
+    val strokeEraser: Int = 10,
+    val regularEraser: Int = 10,
+) {
+    init { require(pen in 0..100 && strokeEraser in 0..100 && regularEraser in 0..100) }
+}
+
+/** Independently loaded/saved sizes for one stable document identity. */
+data class ToolSizeState(
+    val sizes: ToolSizePreferences = ToolSizePreferences(),
+    val isLoading: Boolean = false,
+    val saveFailed: Boolean = false,
+)
+
 data class PenColorState(
     val colors: PenColorPreferences = PenColorPreferences(),
     val isLoading: Boolean = false,
     val saveFailed: Boolean = false,
 )
 
-/** App-wide preferences; writes outlive an editor screen and never change document revisions. */
+/** Global colors and per-note sizes; writes outlive editors without changing note revisions. */
 interface EditorPreferencesRepository {
     val penColors: StateFlow<PenColorState>
     fun selectPenColor(argb: Int)
     fun toggleFavoriteColor(argb: Int)
+    fun toolSizes(documentId: String): StateFlow<ToolSizeState>
+    fun selectPenSize(documentId: String, value: Int)
+    fun selectEraserSize(documentId: String, value: Int, regular: Boolean)
+    fun retryToolSizes(documentId: String)
     fun retrySave()
 }

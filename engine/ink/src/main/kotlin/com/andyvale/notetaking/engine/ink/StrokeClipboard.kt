@@ -19,7 +19,12 @@ internal class StrokeClipboard {
     fun copy(strokes: List<DocumentElement>, centerX: Float, centerY: Float) {
         require(strokes.isNotEmpty() && centerX.isFinite() && centerY.isFinite())
         snapshot = Snapshot(Collections.unmodifiableList(strokes.map { source ->
-            when(source) { is DocumentElement.InkStroke -> source.copy(samples = Collections.unmodifiableList(source.samples.toList()));is DocumentElement.TextElement -> source.copy() }
+            when(source) {
+                is DocumentElement.NativeGraphic -> source.copy()
+                is DocumentElement.NativeStroke -> source.copy(points=Collections.unmodifiableList(source.points.toList()),segmentWidths=Collections.unmodifiableList(source.segmentWidths.toList()))
+                is DocumentElement.InkStroke -> source.copy(samples = Collections.unmodifiableList(source.samples.toList()))
+                is DocumentElement.TextElement -> source.copy()
+            }
         }), centerX, centerY)
     }
 }

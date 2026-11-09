@@ -42,7 +42,7 @@ internal class FileTextDraftRepository(private val root: File, scope: CoroutineS
                     val file = file(id)
                     if (pending.value == null) { file.delete(); check(!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) }
                     else {
-                        val bytes = Json.encodeToString(Record(draft = pending.value)).encodeToByteArray()
+                        val bytes = Json.encodeToString(Record(version=4,draft = pending.value)).encodeToByteArray()
                         check(bytes.size <= MAX_BYTES); check(root.mkdirs() || root.isDirectory)
                         val output = file.startWrite()
                         try { output.write(bytes); file.finishWrite(output) }
@@ -69,7 +69,7 @@ internal class FileTextDraftRepository(private val root: File, scope: CoroutineS
                 val file = file(documentId)
                 if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return@withLock DraftReadResult.Ready(null)
                 val bytes = file.openRead().use { it.readNBytes(MAX_BYTES + 1) }; check(bytes.size <= MAX_BYTES)
-                val record = Json.decodeFromString<Record>(bytes.decodeToString()); check(record.version == 1)
+                val record = Json.decodeFromString<Record>(bytes.decodeToString()); check(record.version in 1..4)
                 check(record.draft.documentId == documentId)
                 DraftReadResult.Ready(record.draft.requireValid())
             } catch (cancelled: CancellationException) { throw cancelled }

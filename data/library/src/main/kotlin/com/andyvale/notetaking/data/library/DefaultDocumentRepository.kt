@@ -166,6 +166,7 @@ internal class DefaultDocumentRepository @Inject constructor(
                 return@withLock CreateDocumentOutcome.Failed("The destination folder no longer exists.")
             if (document.id in summaries) return@withLock CreateDocumentOutcome.Failed("The note already exists.")
             try {
+                document.importedSource?.let { source -> checkNotNull(assets).openOriginal(document.id,source).use { } }
                 document.pages.mapNotNull { it.background as? com.andyvale.notetaking.core.document.PageBackground.Pdf }
                     .map { it.asset }.distinct().forEach { reference ->
                         checkNotNull(assets).openPdf(reference).use { }
@@ -189,7 +190,7 @@ internal class DefaultDocumentRepository @Inject constructor(
                     runCatching { store.delete(document.id) }
                     runCatching { store.discardImport(document.id) }
                 }
-                CreateDocumentOutcome.Failed("The PDF note could not be published safely. Check storage and retry.")
+                CreateDocumentOutcome.Failed("The imported note could not be published safely. Check storage and retry.")
             }
         }
 
@@ -710,8 +711,13 @@ private class DefaultDocumentSession(
         val scope = entry.summary.scope
         if (scope.requiresConfirmation && confirmedToken == null)
             return HistorySubmission.ConfirmationRequired(entry.summary)
-        scope.pageIds.firstOrNull { it !in visiblePageIds }?.let {
-            return HistorySubmission.HiddenPage(entry.summary, it)
+        val hiddenPage=scope.pageIds.firstOrNull { it !in visiblePageIds }
+        if(hiddenPage!=null) {
+            // A transfer can span pages too far apart to display together. A current-token
+            // confirmation authorizes both pages; ordinary page-local edits still require visibility.
+            if(scope.pageIds.size>1) {
+                if(confirmedToken==null)return HistorySubmission.ConfirmationRequired(entry.summary)
+            } else return HistorySubmission.HiddenPage(entry.summary,hiddenPage)
         }
         val target = if (direction == HistoryDirection.UNDO) entry.before else entry.after
         val restored = target.copy(revision = current.document.revision + 1, updatedAtEpochMillis = currentTime.nowEpochMillis())
@@ -790,6 +796,8 @@ private class DefaultDocumentSession(
         fun cost(document:NoteDocument):Long = document.pages.sumOf { page ->
             256L+page.layers.sumOf { layer -> 64L+layer.elements.sumOf { element ->
                 when(element) { is com.andyvale.notetaking.core.document.DocumentElement.InkStroke -> 64L+element.samples.size.toLong()*32
+                    is com.andyvale.notetaking.core.document.DocumentElement.NativeStroke -> 128L+element.points.size.toLong()*12
+                    is com.andyvale.notetaking.core.document.DocumentElement.NativeGraphic -> 128L+element.encodedAsset.length.toLong()*2
                     is com.andyvale.notetaking.core.document.DocumentElement.TextElement -> 128L+element.text.length.toLong()*4 }
             } }
         }

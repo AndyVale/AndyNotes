@@ -1,6 +1,7 @@
 package com.andyvale.notetaking.feature.settings
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -19,19 +20,38 @@ import com.andyvale.notetaking.engine.ink.PenButtonProbeView
 @Composable
 fun SettingsRoute(onBack:()->Unit,viewModel:SettingsViewModel=hiltViewModel()) {
     val preferences by viewModel.preferencesState.collectAsStateWithLifecycle()
+    val visualization by viewModel.visualizationState.collectAsStateWithLifecycle()
     val devices by viewModel.devices.collectAsStateWithLifecycle()
     val identification by viewModel.identification.collectAsStateWithLifecycle()
     SettingsScreen(preferences,devices,identification,onBack,viewModel::identify,viewModel::update,
-        viewModel::observe,viewModel::cancelIdentification,viewModel::oneButtonOnly,viewModel::saveIdentification,viewModel::retrySave)
+        viewModel::observe,viewModel::cancelIdentification,viewModel::oneButtonOnly,viewModel::saveIdentification,viewModel::retrySave,
+        visualization,viewModel::selectVisualization,viewModel::retryVisualization)
 }
 
 @Composable
 internal fun SettingsScreen(preferences:PenShortcutPreferences,devices:List<DetectedPenDevice>,identification:PenIdentification?,
     onBack:()->Unit,onIdentify:(String,String)->Unit,onUpdate:(PenDeviceProfile,PenButtonBinding)->Unit,
-    onObserve:(PenButtonReport)->Unit,onCancel:()->Unit,onOneButton:()->Unit,onSave:()->Unit,onRetry:()->Unit) {
+    onObserve:(PenButtonReport)->Unit,onCancel:()->Unit,onOneButton:()->Unit,onSave:()->Unit,onRetry:()->Unit,
+    visualization:PageVisualizationState=PageVisualizationState(),
+    onVisualization:(PageVisualizationMode)->Unit={},onRetryVisualization:()->Unit={}) {
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp)) {
             Row { TextButton(onBack) { Text(stringResource(R.string.settings_back)) };Text(stringResource(R.string.settings_title),style=MaterialTheme.typography.headlineMedium) }
+            Text(stringResource(R.string.settings_page_visualization),style=MaterialTheme.typography.titleLarge)
+            PageVisualizationMode.entries.forEach { mode ->
+                Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,
+                    modifier=Modifier.fillMaxWidth().testTag("visualization_${mode.name}")
+                        .selectable(selected=mode==visualization.mode,enabled=!visualization.isLoading,role=androidx.compose.ui.semantics.Role.RadioButton) { onVisualization(mode) }) {
+                    RadioButton(selected=mode==visualization.mode,onClick=null,enabled=!visualization.isLoading)
+                    Text(stringResource(if(mode==PageVisualizationMode.SINGLE_PAGE)R.string.settings_single_page else R.string.settings_scroll_pages))
+                }
+            }
+            if(visualization.isLoading)CircularProgressIndicator()
+            if(visualization.saveFailed) {
+                Text(stringResource(R.string.settings_visualization_save_failed),color=MaterialTheme.colorScheme.error)
+                TextButton(onRetryVisualization) { Text(stringResource(R.string.settings_retry)) }
+            }
+            HorizontalDivider(Modifier.padding(vertical=12.dp))
             Text(stringResource(R.string.settings_pen_buttons),style=MaterialTheme.typography.titleLarge)
             Text(stringResource(R.string.settings_device_limit))
             if(preferences.isLoading)CircularProgressIndicator()

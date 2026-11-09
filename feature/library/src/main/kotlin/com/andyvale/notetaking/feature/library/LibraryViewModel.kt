@@ -54,6 +54,7 @@ sealed interface LibraryEvent {
 class LibraryViewModel @Inject constructor(
     private val repository: DocumentRepository,
     private val pdfTransfer:com.andyvale.notetaking.core.contracts.PdfTransfer?=null,
+    private val fileImport:com.andyvale.notetaking.core.contracts.FileImport?=null,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = mutableUiState.asStateFlow()
@@ -62,6 +63,23 @@ class LibraryViewModel @Inject constructor(
     val events: SharedFlow<LibraryEvent> = mutableEvents.asSharedFlow()
 
     private var importJob:kotlinx.coroutines.Job?=null
+    fun importFiles(tokens:List<String>) {
+        if(!beginOperation())return
+        mutableUiState.update { it.copy(pdfProgress=com.andyvale.notetaking.core.contracts.PdfProgress("Opening selected documents…")) }
+        val folder=mutableUiState.value.currentFolderId
+        importJob=viewModelScope.launch {
+            try {
+                when(val outcome=checkNotNull(fileImport).importFiles(tokens,folder) { progress -> mutableUiState.update { it.copy(pdfProgress=progress) } }) {
+                    is com.andyvale.notetaking.core.contracts.PdfImportOutcome.Imported -> mutableEvents.emit(LibraryEvent.OpenDocument(outcome.documentId))
+                    is com.andyvale.notetaking.core.contracts.PdfImportOutcome.Failed -> mutableUiState.update { it.copy(errorMessage=outcome.message) }
+                }
+            } catch(cancellation:kotlinx.coroutines.CancellationException) {
+                mutableUiState.update { it.copy(errorMessage="File import canceled.") };throw cancellation
+            } catch(_:Exception) {
+                mutableUiState.update { it.copy(errorMessage="File import failed. Check available storage and try again.") }
+            } finally { mutableUiState.update { it.copy(isWorking=false,pdfProgress=null) } }
+        }
+    }
     fun importPdf(token:String) {
         if(!beginOperation())return
         val folder=mutableUiState.value.currentFolderId

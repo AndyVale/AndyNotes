@@ -18,13 +18,12 @@ import com.andyvale.notetaking.core.contracts.PdfTextPage
 import kotlin.math.abs
 
 /** Page-local derived text interaction; fed only stylus or the shared eligible-finger stream. */
-internal class PdfTextSelection(private val context:Context,private val feedback:(String)->Unit) {
+internal class PdfTextSelection(private val context:Context) : DerivedTextTargets {
     private val density=context.resources.displayMetrics.density
     private val matrix=Matrix();private val inverse=Matrix()
     private val point=FloatArray(2)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     private var glyphs=emptyList<PdfGlyph>()
-    private var textReady=false
     private var navigating=false
     private var start=-1;private var end=-1
     private var before= -1 to -1
@@ -32,6 +31,8 @@ internal class PdfTextSelection(private val context:Context,private val feedback
     private var pointer=-1;private var device=-1
     private var downX=0f;private var downY=0f;private var moved=false
     private var handle=0;private var copying=false
+    private var heldWord=false
+    private var wordStart=-1;private var wordEnd=-1
     private var pageWidth=0f;private var pageHeight=0f
     private val leftHandle=RectF();private val rightHandle=RectF();private val copyBounds=RectF()
     var penActive=false;private set
@@ -75,8 +76,8 @@ internal class PdfTextSelection(private val context:Context,private val feedback
         copyButton.visibility=View.GONE
         overlay.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_->refresh() }
     }
-    fun setPage(width:Float,height:Float) { pageWidth=width;pageHeight=height;glyphs=emptyList();textReady=false;clear() }
-    fun setText(text:PdfTextPage) { glyphs=text.glyphs;textReady=true;clear() }
+    fun setPage(width:Float,height:Float) { pageWidth=width;pageHeight=height;glyphs=emptyList();clear() }
+    fun setText(text:PdfTextPage) { glyphs=text.glyphs;clear() }
     fun setTransform(value:Matrix) { matrix.set(value);matrix.invert(inverse);refresh() }
     fun clear() { start=-1;end=-1;pointer=-1;penActive=false;copying=false;navigating=false;refresh() }
     fun cancel() { if(pointer>=0) { start=before.first;end=before.second };pointer=-1;penActive=false;copying=false;navigating=false;refresh() }
@@ -93,6 +94,21 @@ internal class PdfTextSelection(private val context:Context,private val feedback
             if(dx<=allowance && dy<=allowance && d<distance) { best=index;distance=d }
         }
         return best
+    }
+    override fun wordAt(x:Float,y:Float):Int? {
+        point[0]=x;point[1]=y;inverse.mapPoints(point)
+        if(point[0]<0 || point[1]<0 || point[0]>pageWidth || point[1]>pageHeight)return null
+        return glyphs.indexOfFirst { g -> point[0]>=g.left && point[0]<=g.right && point[1]>=g.top && point[1]<=g.bottom &&
+            !Character.isWhitespace(g.codePoint) && !Character.isSpaceChar(g.codePoint) }.takeIf { it>=0 }
+    }
+    override fun ownsControls(x:Float,y:Float)=enabled && start>=0 && (leftHandle.contains(x,y) || rightHandle.contains(x,y) || copyBounds.contains(x,y))
+    fun beginWord(event:MotionEvent,index:Int) {
+        handle(event,event.getToolType(0)==MotionEvent.TOOL_TYPE_STYLUS)
+        heldWord=true;anchor=index;start=index;end=index
+        fun word(i:Int)=glyphs.getOrNull(i)?.codePoint?.let { Character.isLetterOrDigit(it) || Character.getType(it) in listOf(Character.NON_SPACING_MARK.toInt(),Character.COMBINING_SPACING_MARK.toInt(),Character.ENCLOSING_MARK.toInt()) } ?: false
+        while(start>0 && word(start-1))start--
+        while(end<glyphs.lastIndex && word(end+1))end++
+        wordStart=start;wordEnd=end;anchor=start;refresh()
     }
     fun handle(event:MotionEvent,pen:Boolean):Boolean {
         if(!enabled)return false
@@ -116,14 +132,14 @@ internal class PdfTextSelection(private val context:Context,private val feedback
         val starting=action==MotionEvent.ACTION_DOWN || action==MotionEvent.ACTION_POINTER_DOWN
         if(pen && starting && !penAction)return true
         if(starting) {
-            before=start to end
+            heldWord=false;before=start to end
             pointer=event.getPointerId(event.actionIndex);device=event.deviceId;penActive=pen
             downX=event.getX(event.actionIndex);downY=event.getY(event.actionIndex);moved=false
             copying=start>=0 && copyBounds.contains(downX,downY)
             handle=when { start>=0 && leftHandle.contains(downX,downY)->-1;start>=0 && rightHandle.contains(downX,downY)->1;else->0 }
             anchor=when(handle) { -1->end;1->start;else->hit(downX,downY) }
             if(!copying && handle==0) { start=anchor;end=anchor }
-            if(anchor<0 && !copying) feedback(context.getString(if(!textReady) R.string.ink_pdf_text_loading else if(glyphs.isEmpty()) R.string.ink_pdf_no_text else R.string.ink_pdf_tap_text))
+
             refresh();return true
         }
         if(at<0 || device!=event.deviceId)return true
@@ -134,12 +150,12 @@ internal class PdfTextSelection(private val context:Context,private val feedback
         if(event.flags and MotionEvent.FLAG_CANCELED!=0 && ending) { cancel();return true }
         if(action==MotionEvent.ACTION_MOVE && !copying && anchor>=0) {
             val glyph=hit(x,y)
-            if(glyph>=0) { start=anchor;end=glyph }
+            if(glyph>=0) { start=if(heldWord && glyph<wordStart)wordEnd else anchor;end=if(heldWord && glyph in wordStart..wordEnd)wordEnd else glyph }
             refresh()
         }
         if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_POINTER_UP) {
             if(copying && !moved && copyBounds.contains(x,y)) copyButton.performClick()
-            else if(!moved && handle==0 && anchor>=0) {
+            else if(!heldWord && !moved && handle==0 && anchor>=0) {
                 start=anchor;end=anchor
                 fun word(i:Int)=glyphs.getOrNull(i)?.codePoint?.let { Character.isLetterOrDigit(it) || Character.getType(it) in listOf(Character.NON_SPACING_MARK.toInt(),Character.COMBINING_SPACING_MARK.toInt(),Character.ENCLOSING_MARK.toInt()) } ?: false
                 if(word(anchor)) { while(start>0 && word(start-1))start--;while(end<glyphs.lastIndex && word(end+1))end++ }

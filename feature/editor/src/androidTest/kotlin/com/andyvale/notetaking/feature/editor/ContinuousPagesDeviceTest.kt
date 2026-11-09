@@ -1,0 +1,367 @@
+package com.andyvale.notetaking.feature.editor
+
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import com.andyvale.notetaking.core.document.*
+import com.andyvale.notetaking.engine.ink.InkTool
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** Disposable fixtures in the editor test package, never the user's library. */
+class ContinuousPagesDeviceTest {
+    private fun page(i:Int)=NotePage("p$i",600f,300f,PageBackground.Blank,listOf(NoteLayer("l$i",emptyList())))
+    private fun await(scenario:ActivityScenario<PreloadTestActivity>,predicate:(PdfEditorSurface)->Boolean) {
+        val end=SystemClock.elapsedRealtime()+12000
+        while(SystemClock.elapsedRealtime()<end) {
+            var done=false;scenario.onActivity { done=predicate(it.surface) };if(done)return
+            SystemClock.sleep(25)
+        }
+        fail("Continuous-page condition timed out")
+    }
+    private fun input(view:android.view.View,action:Int,x:Float,y:Float,down:Long,time:Long,tool:Int=MotionEvent.TOOL_TYPE_STYLUS) {
+        val properties=arrayOf(MotionEvent.PointerProperties().apply { id=0;toolType=tool })
+        val coords=arrayOf(MotionEvent.PointerCoords().apply { this.x=x;this.y=y;pressure=.7f;size=.01f })
+        val event=MotionEvent.obtain(down,time,action,1,properties,coords,0,0,1f,1f,0,0,
+            if(tool==MotionEvent.TOOL_TYPE_STYLUS)InputDevice.SOURCE_STYLUS else InputDevice.SOURCE_TOUCHSCREEN,0)
+        try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+    }
+    private fun pair(view:android.view.View,action:Int,x:Float,y:Float,spread:Float,down:Long,time:Long) {
+        val properties=Array(2) { i -> MotionEvent.PointerProperties().apply { id=i;toolType=MotionEvent.TOOL_TYPE_FINGER } }
+        val coords=Array(2) { i -> MotionEvent.PointerCoords().apply { this.x=x+(if(i==0)-spread else spread);this.y=y;pressure=.5f;size=.01f } }
+        val event=MotionEvent.obtain(down,time,action,2,properties,coords,0,0,1f,1f,0,0,InputDevice.SOURCE_TOUCHSCREEN,0)
+        try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+    }
+    private fun pan(view:android.view.View,dy:Float) {
+        val x=view.width/2f;val y=view.height/2f;val t=SystemClock.uptimeMillis()-500
+        input(view,MotionEvent.ACTION_DOWN,x-40,y,t,t,MotionEvent.TOOL_TYPE_FINGER)
+        pair(view,MotionEvent.ACTION_POINTER_DOWN or (1 shl 8),x,y,40f,t,t+10)
+        for(i in 1..4)pair(view,MotionEvent.ACTION_MOVE,x,y+dy*i/4,40f,t,t+10+i*20)
+        pair(view,MotionEvent.ACTION_POINTER_UP or (1 shl 8),x,y+dy,40f,t,t+110)
+        input(view,MotionEvent.ACTION_UP,x-40,y+dy,t,t+130,MotionEvent.TOOL_TYPE_FINGER)
+    }
+    @Test fun sharedTwoFingerNavigationUpdatesTheCounterAndPinchPreservesPageSizes() {
+        val pages=List(12,::page);var selected:String?=null;var changes=0
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                it.surface.onViewportPageChanged={ id -> selected=id;changes++ }
+                it.surface.showDocument(pages[0],emptySet(),pages,true,"p0",0)
+            }
+            await(scenario) { it.preloadSnapshot.cachedPages>=3 }
+            scenario.onActivity { pan(it.surface.ink,-it.surface.ink.height*.6f) }
+            await(scenario) { selected!=null && selected!="p0" }
+            var oldWidth=0f
+            scenario.onActivity {
+                val view=it.surface.ink
+                assertEquals("p0",view.editingPageId)
+                val selectedBounds=checkNotNull(view.pageViewportBounds(checkNotNull(selected)))
+                assertTrue(selectedBounds.bottom>=view.height/2 && selectedBounds.top<=view.height/2)
+                oldWidth=selectedBounds.width()
+                val x=view.width/2f;val y=view.height/2f;val t=SystemClock.uptimeMillis()-200
+                input(view,MotionEvent.ACTION_DOWN,x-100,y,t,t,MotionEvent.TOOL_TYPE_FINGER)
+                pair(view,MotionEvent.ACTION_POINTER_DOWN or (1 shl 8),x,y,100f,t,t+10)
+                for(i in 1..5)pair(view,MotionEvent.ACTION_MOVE,x,y,100f+80*i,t,t+10+i*20)
+                pair(view,MotionEvent.ACTION_POINTER_UP or (1 shl 8),x,y,500f,t,t+130)
+                input(view,MotionEvent.ACTION_UP,x-500,y,t,t+150,MotionEvent.TOOL_TYPE_FINGER)
+                assertTrue("Pinch changes stack width from $oldWidth to ${view.pageViewportBounds("p0")?.width()}",checkNotNull(view.pageViewportBounds("p0")).width()>oldWidth*1.5f)
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            val before=changes;SystemClock.sleep(250)
+            scenario.onActivity { assertEquals("Idle viewports do not publish every frame",before,changes) }
+        }
+    }
+    @Test fun scrollingRetainsTextDraftAndFailedApplyBlocksOtherPageEdits() {
+        val pages=List(10,::page);var applyRequests=0;var allowApply=false;var captured:String?=null
+        val draft=TextDraft("fixture","p0","draft","keep me",TextStyle(),100f,100f,widthPoints=200f,minimumHeightPoints=40f,heightPoints=40f)
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                val surface=it.surface
+                surface.beforeEditingPage={ action -> applyRequests++;if(allowApply)action() }
+                surface.ink.onStrokeCompleted={capture -> captured=capture.pageId;true}
+                surface.showDocument(pages[0],emptySet(),pages,true,"p0",0)
+            }
+            await(scenario) { it.preloadSnapshot.cachedPages>=5 }
+            scenario.onActivity {
+                it.surface.ink.textDraft=draft
+                pan(it.surface.ink,-it.surface.ink.height*.5f)
+                assertEquals(draft,it.surface.ink.textDraft)
+                assertEquals("p0",it.surface.ink.editingPageId)
+                val target=checkNotNull(it.surface.ink.pageViewportBounds("p1"))
+                val y=target.centerY().coerceIn(100f,it.surface.ink.height-100f)
+                val t=SystemClock.uptimeMillis()-200
+                input(it.surface.ink,MotionEvent.ACTION_DOWN,target.centerX(),y,t,t)
+                input(it.surface.ink,MotionEvent.ACTION_UP,target.centerX(),y,t,t+30)
+                assertEquals(1,applyRequests);assertNull(captured);assertEquals(draft,it.surface.ink.textDraft)
+                allowApply=true
+                input(it.surface.ink,MotionEvent.ACTION_DOWN,target.centerX(),y,t+100,t+100)
+                input(it.surface.ink,MotionEvent.ACTION_MOVE,target.centerX()+20,y,t+100,t+120)
+                input(it.surface.ink,MotionEvent.ACTION_UP,target.centerX()+30,y,t+100,t+140)
+            }
+            await(scenario) { captured!=null }
+            scenario.onActivity { assertNull(it.surface.ink.textDraft);assertEquals("p1",captured);assertEquals(2,applyRequests) }
+        }
+    }
+    @Test fun longStackRetainsABoundedWindowAndReleasesOnDetach() {
+        val pages=List(300,::page)
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                it.surface.applyResourceStateForTesting(PreloadResources(64*1024))
+                it.surface.showDocument(pages[0],emptySet(),pages,true,"p0",0)
+            }
+            await(scenario) { it.preloadSnapshot.cachedPages>=2 }
+            scenario.onActivity { it.surface.showDocument(pages[200],emptySet(),pages,true,"p200",1) }
+            await(scenario) { it.ink.editingPageId=="p200" && it.preloadSnapshot.cachedPages>=2 }
+            scenario.onActivity {
+                assertTrue(it.surface.preloadSnapshot.cachedPages<20)
+                assertTrue(it.surface.preloadSnapshot.retainedBytes<=it.surface.preloadSnapshot.budgetBytes)
+                val parent=it.surface.parent as android.view.ViewGroup
+                parent.removeView(it.surface)
+                assertEquals(0,it.surface.preloadSnapshot.cachedPages)
+            }
+        }
+    }
+    @Test fun holdingALassoGroupAtTheEdgeReachesADistantPageAndCommitsOnce() {
+        val stroke=DocumentElement.InkStroke("edge-ink",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff193c90,2f,.1f),
+            listOf(StrokeSample(120f,120f,0,.7f),StrokeSample(220f,120f,20,.8f)),0)
+        var pages=List(20,::page).mapIndexed { i,p -> if(i==0)p.copy(layers=listOf(NoteLayer("l0",listOf(stroke)))) else p }
+        var transfers=0;var destinationId:String?=null
+        var down=0L
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val surface=activity.surface
+                surface.ink.onMoveSelectionToPage={ source,destination,translation ->
+                    val doc=DocumentFactory.blankA4("fixture","unused","unused-layer",0).copy(pages=pages)
+                    val result=doc.applyCommand(DocumentCommand.MoveElementsToPage("edge-move",source,destination,
+                        translation.expected,translation.dx,translation.dy,translation),1)
+                    assertTrue(result is CommandResult.Applied)
+                    pages=(result as CommandResult.Applied).document.pages
+                    transfers++;destinationId=destination.id
+                    surface.showDocument(pages.first { it.id==destination.id },translation.expected.keys,pages,true,destination.id,0)
+                    true
+                }
+                surface.showDocument(pages[0],setOf("edge-ink"),pages,true,"p0",0)
+            }
+            await(scenario) { it.preloadSnapshot.cachedPages>=3 }
+            scenario.onActivity {
+                val view=it.surface.ink;view.tool=InkTool.LASSO;view.setSelectedStrokeIds(setOf("edge-ink"))
+                val first=checkNotNull(view.pageViewportBounds("p0"));val scale=first.width()/600
+                val x=first.left+170*scale;val y=first.top+120*scale
+                down=SystemClock.uptimeMillis()-100
+                input(view,MotionEvent.ACTION_DOWN,x,y,down,down)
+                input(view,MotionEvent.ACTION_MOVE,x,view.height-2f,down,down+30)
+            }
+            await(scenario) { surface -> surface.ink.pageViewportBounds("p5")?.centerY()?.let { it in 100f..surface.ink.height-100f }==true }
+            scenario.onActivity {
+                val view=it.surface.ink;val target=checkNotNull(view.pageViewportBounds("p5"))
+                val time=SystemClock.uptimeMillis()-30
+                input(view,MotionEvent.ACTION_MOVE,target.centerX(),target.centerY(),down,time)
+                input(view,MotionEvent.ACTION_UP,target.centerX(),target.centerY(),down,time+20)
+            }
+            await(scenario) { transfers==1 }
+            scenario.onActivity {
+                assertEquals("p5",destinationId);assertEquals(1,transfers)
+                assertTrue(pages[0].layers.single().elements.isEmpty())
+                assertEquals("edge-ink",pages[5].layers.single().elements.single().id)
+            }
+        }
+    }
+    @Test fun mixedPdfPagesRenderTogetherAndReusePreparedBackgrounds() {
+        var renders=0
+        val geometry=PdfPageGeometry(PdfBox(0.0,0.0,600.0,300.0),PdfBox(0.0,0.0,600.0,300.0),0,1.0,600.0,300.0,
+            PdfTransform(1.0,0.0,0.0,-1.0,0.0,300.0))
+        val pdf=page(1).copy(background=PageBackground.Pdf(PdfAssetReference("fixture","asset","0".repeat(64)),0,geometry))
+        val ink=DocumentElement.InkStroke("visual-ink",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff193c90,4f,.1f),
+            listOf(StrokeSample(100f,100f,0,.7f),StrokeSample(300f,180f,100,.8f)),0)
+        val paper=page(0).copy(layers=listOf(NoteLayer("l0",listOf(ink))))
+        val pages=listOf(paper,pdf,page(2),page(3))
+        val provider=object:com.andyvale.notetaking.engine.pdf.PdfPageProvider {
+            override suspend fun render(background:PageBackground.Pdf):android.graphics.Bitmap {
+                renders++;return android.graphics.Bitmap.createBitmap(600,300,android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.YELLOW) }
+            }
+            override suspend fun text(background:PageBackground.Pdf)=com.andyvale.notetaking.core.contracts.PdfTextPage(emptyList())
+        }
+        PreloadTestActivity.provider=provider
+        try {
+            var displayed=emptySet<String>()
+            ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+                scenario.onActivity { it.surface.onDisplayedPagesChanged={displayed=it};it.surface.showDocument(pages[0],emptySet(),pages,true,"p0",0) }
+                await(scenario) { displayed.containsAll(listOf("p0","p1")) && it.preloadSnapshot.cachedPages==4 }
+                scenario.onActivity {
+                    it.surface.showDocument(pages[1],emptySet(),pages,true,"p1",1)
+                    it.surface.showDocument(pages[0],emptySet(),pages,true,"p0",2)
+                    assertEquals(1,renders)
+                }
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                val frame=CountDownLatch(1)
+                scenario.onActivity { it.surface.viewTreeObserver.registerFrameCommitCallback { frame.countDown() };it.surface.invalidate() }
+                assertTrue(frame.await(5,TimeUnit.SECONDS))
+                val instrumentation=InstrumentationRegistry.getInstrumentation()
+                val screenshot=checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+                var sampleX=0;var sampleY=0;var details=""
+                scenario.onActivity {
+                    val view=it.surface.ink
+                    val location=IntArray(2);view.getLocationOnScreen(location)
+                    val bounds=checkNotNull(view.pageViewportBounds("p1"))
+                    assertTrue(bounds.intersect(0f,0f,view.width.toFloat(),view.height.toFloat()))
+                    sampleX=location[0]+bounds.centerX().toInt();sampleY=location[1]+bounds.centerY().toInt()
+                    details="bounds=$bounds view=${view.width}x${view.height} children="+(0 until view.childCount).joinToString { i -> view.getChildAt(i).let { child -> "${child.javaClass.simpleName}:${child.width}x${child.height}:${child.visibility}" } }
+                }
+                java.io.File(instrumentation.targetContext.filesDir,"continuous-pages.png").outputStream().use {
+                    assertTrue(screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
+                }
+                assertEquals("The neighbouring PDF is visibly rendered: $details",android.graphics.Color.YELLOW,screenshot.getPixel(sampleX,sampleY))
+            }
+        } finally { PreloadTestActivity.provider=null }
+    }
+    @Test fun failedPdfPreparationBlocksEditsAndPenRetryCanRecoverTheActivePage() {
+        var failRender=true;var requests=0;var captured:String?=null;var displayed=emptySet<String>()
+        val geometry=PdfPageGeometry(PdfBox(0.0,0.0,600.0,300.0),PdfBox(0.0,0.0,600.0,300.0),0,1.0,600.0,300.0,
+            PdfTransform(1.0,0.0,0.0,-1.0,0.0,300.0))
+        val pdf=page(1).copy(background=PageBackground.Pdf(PdfAssetReference("fixture","asset","0".repeat(64)),0,geometry))
+        val pages=listOf(page(0),pdf,page(2))
+        PreloadTestActivity.provider=object:com.andyvale.notetaking.engine.pdf.PdfPageProvider {
+            override suspend fun render(background:PageBackground.Pdf):android.graphics.Bitmap {
+                requests++
+                if(failRender)throw java.io.IOException("synthetic unavailable background")
+                return android.graphics.Bitmap.createBitmap(600,300,android.graphics.Bitmap.Config.ARGB_8888)
+            }
+            override suspend fun text(background:PageBackground.Pdf)=com.andyvale.notetaking.core.contracts.PdfTextPage(emptyList())
+        }
+        try {
+            ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+                scenario.onActivity {
+                    it.surface.applyResourceStateForTesting(PreloadResources(16*1024*1024,speculationAllowed=false))
+                    it.surface.onDisplayedPagesChanged={displayed=it}
+                    it.surface.ink.onStrokeCompleted={stroke -> captured=stroke.pageId;true}
+                    it.surface.showDocument(pages[0],emptySet(),pages,true,"p0",0)
+                }
+                await(scenario) { requests>0 && "p0" in displayed }
+                scenario.onActivity { it.surface.showDocument(pdf,emptySet(),pages,true,"p1",1) }
+                await(scenario) { requests>1 }
+                scenario.onActivity {
+                    val view=it.surface.ink;val box=checkNotNull(view.pageViewportBounds("p1"))
+                    val x=box.centerX();val y=minOf(box.centerY(),view.height/2f);val t=SystemClock.uptimeMillis()-200
+                    input(view,MotionEvent.ACTION_DOWN,x,y,t,t);input(view,MotionEvent.ACTION_UP,x,y,t,t+20)
+                    assertNull(captured)
+                    failRender=false
+                    input(view,MotionEvent.ACTION_DOWN,x,y,t+50,t+50);input(view,MotionEvent.ACTION_UP,x,y,t+50,t+70)
+                }
+                await(scenario) { "p1" in displayed && it.ink.editingPageId=="p1" }
+                scenario.onActivity {
+                    val view=it.surface.ink;val box=checkNotNull(view.pageViewportBounds("p1"))
+                    val t=SystemClock.uptimeMillis()-100
+                    input(view,MotionEvent.ACTION_DOWN,box.centerX()-20,box.centerY(),t,t)
+                    input(view,MotionEvent.ACTION_MOVE,box.centerX(),box.centerY(),t,t+20)
+                    input(view,MotionEvent.ACTION_UP,box.centerX()+20,box.centerY(),t,t+40)
+                }
+                await(scenario) { captured!=null }
+                assertEquals("p1",captured)
+            }
+        } finally { PreloadTestActivity.provider=null }
+    }
+    @Test fun twoPagesAreDisplayedAndWritingOnTheSecondKeepsItsIdentity() {
+        val pages=List(8,::page);var displayed=emptySet<String>()
+        val capture=CountDownLatch(1)
+        PreloadTestActivity.provider=null
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.surface.onDisplayedPagesChanged={displayed=it}
+                activity.surface.showDocument(pages[0],emptySet(),pages,true,"p0",0)
+            }
+            await(scenario) { displayed.containsAll(listOf("p0","p1")) }
+            scenario.onActivity {
+                val view=it.surface.ink
+                val target=checkNotNull(view.pageViewportBounds("p1"))
+                view.onStrokeCompleted={ stroke -> assertEquals("p1",stroke.pageId);capture.countDown();true }
+                val time=SystemClock.uptimeMillis()-100
+                input(view,MotionEvent.ACTION_DOWN,target.centerX()-20,target.centerY(),time,time)
+                input(view,MotionEvent.ACTION_MOVE,target.centerX(),target.centerY(),time,time+20)
+                input(view,MotionEvent.ACTION_UP,target.centerX()+20,target.centerY(),time,time+40)
+            }
+            assertTrue("A visible neighbouring page accepts stylus input",capture.await(5,TimeUnit.SECONDS))
+            scenario.onActivity {
+                val before=checkNotNull(it.surface.ink.pageViewportBounds("p1"))
+                it.surface.showDocument(pages[1],emptySet(),pages,true,"p1",1)
+                val after=checkNotNull(it.surface.ink.pageViewportBounds("p1"))
+                assertEquals(before.width(),after.width(),.01f)
+                assertTrue(after.top<before.top)
+            }
+        }
+    }
+    @Test fun lassoDragTransfersTheGroupToANeighbourAndGapDropCancels() {
+        val stroke=DocumentElement.InkStroke("ink",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff193c90,2f,.1f),
+            listOf(StrokeSample(120f,120f,0,.7f),StrokeSample(220f,120f,20,.8f)),0)
+        var pages=List(3,::page).toMutableList().also { it[0]=it[0].copy(layers=listOf(NoteLayer("l0",listOf(stroke)))) }.toList()
+        var transferred=0
+        var displayed=emptySet<String>()
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val surface=activity.surface
+                surface.onDisplayedPagesChanged={displayed=it}
+                surface.showDocument(pages[0],setOf("ink"),pages,true,"p0",0)
+                surface.ink.onMoveSelectionToPage={source,destination,translation ->
+                    val expected=translation.expected;val dx=translation.dx;val dy=translation.dy
+                    val doc=DocumentFactory.blankA4("fixture","unused","unused-layer",0).copy(pages=pages)
+                    val result=doc.applyCommand(DocumentCommand.MoveElementsToPage("move",source,destination,expected,dx,dy,translation),1)
+                    assertTrue(result is CommandResult.Applied)
+                    pages=(result as CommandResult.Applied).document.pages;transferred++
+                    surface.showDocument(pages.first { it.id==destination.id },expected.keys,pages,true,destination.id,0)
+                    true
+                }
+            }
+            await(scenario) { displayed.containsAll(listOf("p0","p1")) }
+            scenario.onActivity { activity ->
+                val view=activity.surface.ink
+                view.tool=InkTool.LASSO;view.setSelectedStrokeIds(setOf("ink"))
+                val first=checkNotNull(view.pageViewportBounds("p0"));val second=checkNotNull(view.pageViewportBounds("p1"))
+                val scale=first.width()/600
+                val x=first.left+170*scale;val y=first.top+120*scale
+                val gap=(first.bottom+second.top)/2
+                var time=SystemClock.uptimeMillis()-200
+                input(view,MotionEvent.ACTION_DOWN,x,y,time,time)
+                input(view,MotionEvent.ACTION_MOVE,x,gap,time,time+20)
+                input(view,MotionEvent.ACTION_UP,x,gap,time,time+40)
+                assertEquals(0,transferred)
+                view.setSelectedStrokeIds(setOf("ink"));time+=100
+                val targetY=second.top+120*scale
+                input(view,MotionEvent.ACTION_DOWN,x,y,time,time)
+                input(view,MotionEvent.ACTION_MOVE,x,targetY,time,time+20)
+                input(view,MotionEvent.ACTION_UP,x,targetY,time,time+40)
+            }
+            await(scenario) { transferred==1 && it.ink.editingPageId=="p1" }
+            scenario.onActivity {
+                assertTrue(pages[0].layers.single().elements.isEmpty())
+                val moved=pages[1].layers.single().elements.single() as DocumentElement.InkStroke
+                assertEquals(120f,moved.samples.first().yPoints,.01f)
+                assertEquals("ink",moved.id)
+                assertEquals(setOf("ink"),it.surface.ink.let { v ->
+                    // The destination page is published with the original selected identities.
+                    pages.first { p -> p.id==v.editingPageId }.layers.flatMap { l -> l.elements }.mapTo(hashSetOf()) { e -> e.id }
+                })
+            }
+        }
+    }
+    @Test fun singleFingerCannotScrollAndExplicitNavigationDoesNotChangeZoom() {
+        val pages=List(5,::page)
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity { it.surface.showDocument(pages[0],emptySet(),pages,true,"p0",0) }
+            await(scenario) { it.ink.pageViewportBounds("p1")!=null && it.preloadSnapshot.cachedPages>=2 }
+            scenario.onActivity {
+                val view=it.surface.ink;val before=checkNotNull(view.pageViewportBounds("p0"))
+                val time=SystemClock.uptimeMillis()-100
+                input(view,MotionEvent.ACTION_DOWN,view.width/2f,view.height/2f,time,time,MotionEvent.TOOL_TYPE_FINGER)
+                input(view,MotionEvent.ACTION_MOVE,view.width/2f,view.height/2f-150,time,time+30,MotionEvent.TOOL_TYPE_FINGER)
+                input(view,MotionEvent.ACTION_UP,view.width/2f,view.height/2f-150,time,time+60,MotionEvent.TOOL_TYPE_FINGER)
+                assertEquals(before,view.pageViewportBounds("p0"))
+                it.surface.showDocument(pages[2],emptySet(),pages,true,"p2",1)
+                val target=checkNotNull(view.pageViewportBounds("p2"))
+                assertEquals(before.width(),target.width(),.01f)
+                assertTrue(target.top>=0 && target.top<100)
+            }
+        }
+    }
+}

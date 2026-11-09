@@ -54,8 +54,21 @@ internal object PagePreloadPolicy {
     fun estimate(page: NotePage): PagePreparationCost {
         var samples = 0L
         var strokes = 0L
+        var importedBytes=0L
+        var importedWork=0.0
+        (page.background as? PageBackground.XoppPaper)?.let { paper ->
+            val units=when(paper.style) {
+                com.andyvale.notetaking.core.document.XoppPaperStyle.DOTTED -> page.widthPoints.toDouble()*page.heightPoints/(14.17*14.17)
+                com.andyvale.notetaking.core.document.XoppPaperStyle.GRAPH -> (page.widthPoints+page.heightPoints)/14.17
+                com.andyvale.notetaking.core.document.XoppPaperStyle.LINED,com.andyvale.notetaking.core.document.XoppPaperStyle.RULED -> page.heightPoints/24.0
+                else -> 0.0
+            }
+            importedBytes+=2048L+(units*256).toLong();importedWork+=units*.001
+        }
         page.layers.forEach { layer -> layer.elements.forEach { element ->
             if (element is DocumentElement.InkStroke) { strokes++; samples += element.samples.size }
+            if(element is DocumentElement.NativeStroke) { importedBytes+=2048L+element.points.size*512L;importedWork+=element.points.size*.02 }
+            if(element is DocumentElement.NativeGraphic) { importedBytes+=16L*1024*1024;importedWork+=100.0 }
         } }
         val pdf = page.background as? PageBackground.Pdf
         val bitmap = pdf?.geometry?.let { geometry ->
@@ -63,8 +76,8 @@ internal object PagePreloadPolicy {
             (geometry.widthPoints * scale).toLong() * (geometry.heightPoints * scale).toLong() * 4
         } ?: 0L
         val fixed=8192L+bitmap+if(pdf!=null)262144L else 0L
-        return PagePreparationCost(fixed + samples * 256 + strokes * 2048,
-            maxOf(0.1, samples * .008 + strokes * .02) + if (pdf != null) 100.0 else 0.0,fixed)
+        return PagePreparationCost(fixed + importedBytes + samples * 256 + strokes * 2048,
+            importedWork + maxOf(0.1, samples * .008 + strokes * .02) + if (pdf != null) 100.0 else 0.0,fixed+importedBytes)
     }
 
     fun memoryBudget(memoryClassMiB: Int, lowRam: Boolean, availableHeadroom: Long): Long {

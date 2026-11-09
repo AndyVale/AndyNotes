@@ -21,9 +21,9 @@ internal fun DocumentElement.InkStroke.toSdkStroke(sdkBrush: Brush = brush.toSdk
                 sample.yPoints,
                 sample.elapsedTimeMillis,
                 StrokeInput.NO_STROKE_UNIT_LENGTH,
-                sample.pressure?.coerceIn(0f,1f) ?: StrokeInput.NO_PRESSURE,
-                sample.tiltRadians?.coerceIn(0f,(kotlin.math.PI/2).toFloat()) ?: StrokeInput.NO_TILT,
-                sample.orientationRadians?.let(::normalizedInkOrientation) ?: StrokeInput.NO_ORIENTATION,
+                sample.pressure ?: StrokeInput.NO_PRESSURE,
+                sample.tiltRadians ?: StrokeInput.NO_TILT,
+                sample.orientationRadians ?: StrokeInput.NO_ORIENTATION,
             )
         }
         return Stroke(sdkBrush, inputs)

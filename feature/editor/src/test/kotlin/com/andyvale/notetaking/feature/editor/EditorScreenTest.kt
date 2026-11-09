@@ -50,6 +50,77 @@ class EditorScreenTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    @Test fun textDraftKeepsToolbarBoundsAndShowsStableEditingStatus() {
+        val document=DocumentFactory.blankA4("doc","page","layer",0)
+        val state=mutableStateOf(EditorUiState(isLoading=false,document=document))
+        var done=0;var canceled=0
+        composeRule.setContent { MaterialTheme {
+            EditorScreen(state.value,onBack={},onSelectTool={},onSelectPenSize={},onSelectEraserSize={},
+                onStrokeCompleted={false},onStrokesErased={false},onPreviousPage={},onNextPage={},onAddPage={},
+                onDeletePage={},onConfirmPageDeletion={},onDismissPageDeletion={},onChangeBackground={},onUndo={},
+                onRetrySave={},showInkSurface=false,onCommitText={done++},onCancelText={canceled++})
+        } }
+        val before=composeRule.onNodeWithTag("pen_tool").fetchSemanticsNode().boundsInRoot
+        state.value=state.value.copy(selectedTool=InkTool.WRITING,
+            textDraft=com.andyvale.notetaking.core.document.TextDraft("doc","page","text","Draft",
+                com.andyvale.notetaking.core.document.TextStyle(),20f,30f))
+        for(tag in listOf("editor_title","pen_tool","eraser_tool","lasso_tool","writing_tool"))
+            composeRule.onNodeWithTag(tag).assertIsDisplayed()
+        composeRule.onNodeWithTag("text_tool").assertDoesNotExist()
+        composeRule.onNodeWithTag("text_draft_status",useUnmergedTree=true).assertIsDisplayed()
+        assertEquals(before,composeRule.onNodeWithTag("pen_tool").fetchSemanticsNode().boundsInRoot)
+        composeRule.onNodeWithTag("text_done").assertDoesNotExist();composeRule.onNodeWithTag("text_cancel").assertDoesNotExist()
+        assertEquals(0,done);assertEquals(0,canceled)
+    }
+
+    @Test fun writingSizeAcceptsFractionalEntryAndUsesOnePointButtonsWithoutColorChoices() {
+        val style=mutableStateOf(com.andyvale.notetaking.core.document.TextStyle())
+        composeRule.setContent { MaterialTheme { WritingMenu(style.value,{style.value=it}) } }
+        composeRule.onNodeWithTag("writing_size_input").performClick().performTextReplacement("18.5")
+        assertEquals(18.5f,style.value.sizePoints,0f)
+        composeRule.onNodeWithTag("writing_size_plus").performClick()
+        assertEquals(19.5f,style.value.sizePoints,0f)
+        composeRule.onNodeWithTag("writing_size_minus").performClick()
+        assertEquals(18.5f,style.value.sizePoints,0f)
+        composeRule.onNodeWithTag("writing_size_input").performTextReplacement("invalid")
+        assertEquals(18.5f,style.value.sizePoints,0f)
+        composeRule.onNodeWithTag("writing_color_000000").assertDoesNotExist()
+    }
+
+    @Test fun sizeStepsRemainAvailableForMixedSelectionsWhenTheFirstSizeIsAtALimit() {
+        var increases=0;var decreases=0
+        composeRule.setContent { MaterialTheme {
+            WritingMenu(com.andyvale.notetaking.core.document.TextStyle(sizePoints=512f),{},onSize={_,up -> if(up)increases++ else decreases++ })
+        } }
+        composeRule.onNodeWithTag("writing_size_plus").assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("writing_size_minus").assertIsEnabled().performClick()
+        assertEquals(1,increases);assertEquals(1,decreases)
+    }
+
+    @Test fun transparencyUsesAnAccessibleSelectedCheckerboardAction() {
+        var clicks=0
+        composeRule.setContent { MaterialTheme { TransparentBackgroundButton(true) { clicks++ } } }
+        composeRule.onNodeWithContentDescription("Transparent").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("text_background_transparent").assertIsSelected()
+        assertEquals(1,clicks)
+    }
+
+    @Test fun writingSettingsAnchorUnderTheToolbarAndKeepNumericEntry() {
+        val state=mutableStateOf(EditorUiState(isLoading=false,document=DocumentFactory.blankA4("doc","page","layer",0)))
+        composeRule.setContent { MaterialTheme {
+            EditorScreen(state.value,onBack={},onSelectTool={},onSelectPenSize={},onSelectEraserSize={},
+                onStrokeCompleted={false},onStrokesErased={false},onPreviousPage={},onNextPage={},onAddPage={},
+                onDeletePage={},onConfirmPageDeletion={},onDismissPageDeletion={},onChangeBackground={},onUndo={},
+                onRetrySave={},showInkSurface=false,onWritingStyle={state.value=state.value.copy(writingStyle=it)})
+        } }
+        composeRule.onNodeWithTag("writing_tool").performTouchInput { longClick() }
+        val toolbar=composeRule.onNodeWithTag("editor_toolbar").fetchSemanticsNode().boundsInRoot
+        val menu=composeRule.onNodeWithTag("tool_menu").fetchSemanticsNode().boundsInRoot
+        assertTrue("Writing menu must stay immediately below the toolbar",kotlin.math.abs(menu.top-toolbar.bottom)<2f)
+        composeRule.onNodeWithTag("writing_size_input").performClick().performTextReplacement("18.5")
+        assertEquals(18.5f,state.value.writingStyle.sizePoints,0f)
+    }
+
     @Test fun pinnedStripScrollsToEveryColorUses48DpTargetsAndTracksRecolorContext() {
         val colors=(1..12).map { 0xFF000000.toInt() or it }
         val state=mutableStateOf(PenColorState(PenColorPreferences(favorites=colors,recent=emptyList())))
@@ -333,14 +404,14 @@ class EditorScreenTest {
         composeRule.onNodeWithTag("pen_tool").assertIsSelected()
         composeRule.onNodeWithTag("pen_size_slider").assertDoesNotExist()
         composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
-        composeRule.onNodeWithText("Pen size: 21").assertIsDisplayed()
+        composeRule.onNodeWithText("Pen size: 10").assertIsDisplayed()
         composeRule.onNodeWithTag("pen_size_slider").performSemanticsAction(
             SemanticsActions.SetProgress,
         ) { setProgress -> setProgress(75f) }
         composeRule.onNodeWithTag("eraser_tool").performTouchInput { longClick() }
         composeRule.onNodeWithTag("eraser_size_slider").performSemanticsAction(
             SemanticsActions.SetProgress,
-        ) { setProgress -> setProgress(10f) }
+        ) { setProgress -> setProgress(27f) }
         composeRule.onNodeWithText("1/1").assertIsDisplayed()
         composeRule.onNodeWithTag("paper_settings").performClick()
         composeRule.onNodeWithText("Blank").assertIsSelected()
@@ -350,7 +421,7 @@ class EditorScreenTest {
 
         assertEquals(InkTool.STROKE_ERASER, selectedTool)
         assertEquals(PenSize(75), selectedPenSize)
-        assertEquals(EraserSize(10), selectedEraserSize)
+        assertEquals(EraserSize(27), selectedEraserSize)
         assertEquals(1, addPageCount)
         assertEquals(1, undoCount)
     }

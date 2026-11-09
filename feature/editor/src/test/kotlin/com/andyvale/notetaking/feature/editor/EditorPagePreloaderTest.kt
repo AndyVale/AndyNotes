@@ -20,6 +20,24 @@ class EditorPagePreloaderTest {
             prepareText={ null }, nowMillis={ scope.testScheduler.currentTime },windowChanged={ allowed=it })
         init { cache.setResources(PreloadResources(2L*1024*1024));cache.updateDocument(pages,pages.first().id);cache.currentReady(PreparedEditorPage(pages.first(),PreparedInkPage.empty())) }
     }
+    @Test fun visiblePagesAndOffscreenEditingOwnerShareOneBudgetAndEvictSpeculationFirst()=runTest {
+        val h=Harness(this,300,1)
+        h.cache.setResources(PreloadResources(64*1024));advanceUntilIdle()
+        val visible=h.pages.subList(100,103)
+        h.cache.setDemand(visible.mapTo(hashSetOf()) { it.id },h.pages[0].id)
+        h.cache.updateDocument(h.pages,visible[1].id)
+        visible.forEach { h.cache.foregroundReady(entry(it)) }
+        h.cache.currentReady(entry(visible[1]));advanceUntilIdle()
+        assertTrue(h.allowed.containsAll(visible.map { it.id }+h.pages[0].id))
+        assertNotNull(h.cache.ready(h.pages[0]))
+        assertTrue(h.cache.snapshot.cachedPages<20)
+        assertTrue(h.cache.snapshot.retainedBytes<=h.cache.snapshot.budgetBytes)
+        h.cache.setResources(PreloadResources(1))
+        assertEquals((visible.map { it.id }+h.pages[0].id).toSet(),h.allowed)
+        h.cache.setForeground(false)
+        assertEquals(1,h.cache.snapshot.cachedPages)
+        h.cache.close()
+    }
     @Test fun idleStartsProgressiveLoadingAndCanReachMoreThanOneHundredPages() = runTest {
         val h=Harness(this,125,1)
         advanceTimeBy(299);runCurrent();assertTrue(h.calls.isEmpty())

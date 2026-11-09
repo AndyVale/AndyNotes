@@ -13,6 +13,25 @@ import org.junit.Test
 
 /** All content is invented in the isolated Ink APK. No repository or production assets. */
 class TypedTextDeviceTest {
+    @Test fun draftBoundBeforeAttachmentShowsKeyboardOnceTheFieldIsReady() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            await(scenario) { it.isLaidOut }
+            scenario.onActivity { activity ->
+                val replacement=InkEditorView(activity)
+                replacement.setPage(DocumentFactory.blankA4("doc","page","layer",0).pages.single())
+                replacement.textDraft=TextDraft("doc","page","text","",TextStyle(),80f,80f)
+                activity.inkView=replacement
+                activity.setContentView(replacement)
+            }
+            await(scenario) { view -> view.textEditorForTesting.hasFocus() &&
+                androidx.core.view.ViewCompat.getRootWindowInsets(view)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true }
+            scenario.onActivity {
+                assertFalse(it.inkView.textEditorForTesting.isTextSelectable)
+                assertTrue(it.inkView.textEditorForTesting.onCheckIsTextEditor())
+                it.inkView.textDraft=null
+            }
+        }
+    }
     @Test fun typedBoundsRespectLassoBoundaryAndRefreshAfterMovement() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val worker=LassoWorker(context)
@@ -69,15 +88,15 @@ class TypedTextDeviceTest {
         while(SystemClock.elapsedRealtime()<until) { var ready=false;s.onActivity { ready=predicate(it.inkView) };if(ready)return;SystemClock.sleep(20) }
         fail("Synthetic text interaction did not settle")
     }
-    @Test fun writingTapCreatesOneRequestWithoutInkAndDragCancelDoesNotCreate() {
+    @Test fun writingRectangleCreatesOneRequestWithoutInkAndCancelDoesNotCreate() {
         ActivityScenario.launch(InkTestActivity::class.java).use { s ->
             await(s) { it.isLaidOut }
             s.onActivity {
                 val v=it.inkView;v.setPage(DocumentFactory.blankA4("doc","page","layer",0).pages.single());v.tool=InkTool.WRITING
-                var requests=0;var ink=0;v.onTextPlacementRequested={_,_->requests++};v.onStrokeCompleted={ink++;false}
+                var requests=0;var ink=0;v.onTextRectangleRequested={_,_,_,_->requests++};v.onStrokeCompleted={ink++;false}
                 val x=v.width/2f;val y=v.height/2f
-                tap(v,x,y);assertEquals(1,requests)
-                send(v,0,x,y);send(v,2,x+100,y);send(v,1,x+100,y);assertEquals(1,requests)
+                tap(v,x,y);assertEquals(0,requests)
+                send(v,0,x,y);send(v,2,x+100,y+100);send(v,1,x+100,y+100);assertEquals(1,requests)
                 send(v,0,x,y);send(v,3,x,y);assertEquals(1,requests);assertEquals(0,ink)
             }
         }

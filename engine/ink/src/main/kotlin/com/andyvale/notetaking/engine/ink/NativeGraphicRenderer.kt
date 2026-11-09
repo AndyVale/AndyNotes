@@ -1,0 +1,93 @@
+package com.andyvale.notetaking.engine.ink
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.ParcelFileDescriptor
+import com.andyvale.notetaking.core.document.DocumentElement
+import com.andyvale.notetaking.core.document.NativeGraphicKind
+import com.andyvale.notetaking.core.document.requireValid
+import com.andyvale.notetaking.engine.pdf.PdfBackend
+import com.andyvale.notetaking.engine.pdf.PdfOperation
+import java.io.DataInputStream
+import java.io.File
+import java.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** Derived appearance; only its owning editor's preload budget retains this handle. */
+class PreparedNativeGraphic internal constructor(internal val source:DocumentElement.NativeGraphic, private val bitmap:Bitmap,internal val previewPixels:Int=2048) {
+    private val bounds=RectF(source.xPoints,source.yPoints,source.xPoints+source.widthPoints,source.yPoints+source.heightPoints)
+    private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    val estimatedBytes:Long get()=bitmap.allocationByteCount.toLong()+256L
+    internal fun withSource(value:DocumentElement.NativeGraphic)=PreparedNativeGraphic(value,bitmap,previewPixels)
+    fun draw(canvas:Canvas)=canvas.drawBitmap(bitmap,null,bounds,paint)
+}
+
+/** No native PDF parsing in the host/input process. Imported TeX is never executed. */
+class NativeGraphicRenderer(context:Context) {
+    private val context=context.applicationContext
+    private val mutex=Mutex()
+    private val backend by lazy { PdfBackend(this.context) }
+    suspend fun prepare(source:DocumentElement.NativeGraphic,reuse:PreparedNativeGraphic?=null,pageExtent:Float=Float.MAX_VALUE):PreparedNativeGraphic = mutex.withLock {
+        val resolution=minOf(2048f,maxOf(source.widthPoints,source.heightPoints)*8,pageExtent*8).toInt().coerceAtLeast(1)
+        if(reuse!=null && reuse.source.kind==source.kind && reuse.source.encodedAsset==source.encodedAsset && (source.kind==NativeGraphicKind.PNG_IMAGE || reuse.previewPixels==resolution))
+            return@withLock reuse.withSource(source)
+        withContext(Dispatchers.IO) {
+            source.requireValid();currentCoroutineContext().ensureActive()
+            val bytes=Base64.getDecoder().decode(source.encodedAsset)
+            check(bytes.size in 1..12*1024*1024) { "The imported image exceeds the supported size." }
+            val bitmap=when(source.kind) {
+                NativeGraphicKind.PNG_IMAGE -> decodePng(bytes)
+                NativeGraphicKind.PDF_FORMULA -> renderPdf(bytes,resolution)
+            }
+            PreparedNativeGraphic(source,bitmap,resolution)
+        }
+    }
+    private suspend fun renderPdf(bytes:ByteArray,resolution:Int):Bitmap {
+        check(bytes.take(5).toByteArray().contentEquals("%PDF-".toByteArray()))
+        val input=File.createTempFile("xopp-cache-",".pdf",context.cacheDir)
+        val metadata=File.createTempFile("xopp-cache-",".metadata",context.cacheDir)
+        val image=File.createTempFile("xopp-cache-",".png",context.cacheDir)
+        try {
+            input.writeBytes(bytes)
+            suspend fun run(operation:PdfOperation,output:File,width:Int=1000,height:Int=1000) {
+                ParcelFileDescriptor.open(input,ParcelFileDescriptor.MODE_READ_ONLY).use { original ->
+                    ParcelFileDescriptor.open(output,ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_TRUNCATE).use { target ->
+                        check(backend.run(operation,original,target,width=width,height=height).status=="OK") { "The imported formula cache is unsafe or invalid." }
+                    }
+                }
+            }
+            run(PdfOperation.INSPECT_FORMULA,metadata)
+            val dimensions=DataInputStream(metadata.inputStream()).use { stream ->
+                check(stream.readInt()==14) { "A formula cache must contain exactly one PDF page." }
+                DoubleArray(14) { stream.readDouble() }
+            }
+            val width=dimensions[10];val height=dimensions[11]
+            check(width.isFinite() && height.isFinite() && width>0 && height>0)
+            val factor=resolution.toDouble()/maxOf(width,height)
+            run(PdfOperation.RENDER_TRANSPARENT,image,(width*factor).toInt().coerceAtLeast(1),(height*factor).toInt().coerceAtLeast(1))
+            return decodePng(image.readBytes())
+        } finally { input.delete();metadata.delete();image.delete() }
+    }
+    companion object {
+        /** Bounds are checked before pixel allocation. No JPEG/SVG or incidental decoder fallback. */
+        fun decodePng(bytes:ByteArray):Bitmap {
+            PngImagePolicy.inspect(bytes)
+            val signature=byteArrayOf(137.toByte(),80,78,71,13,10,26,10)
+            require(bytes.size>=signature.size && signature.indices.all { bytes[it]==signature[it] })
+            val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+            BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+            require(bounds.outMimeType=="image/png" && bounds.outWidth in 1..8192 && bounds.outHeight in 1..8192 && bounds.outWidth.toLong()*bounds.outHeight<=4*1024*1024) { "Image dimensions exceed the supported limit." }
+            val options=BitmapFactory.Options().apply { inPreferredConfig=Bitmap.Config.ARGB_8888;inScaled=false }
+            return requireNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)) { "The imported PNG is invalid." }
+        }
+    }
+}
