@@ -166,3 +166,11 @@ and [Fitzgibbon–Pilu–Fisher ellipse fitting](https://homepages.inf.ed.ac.uk/
 Our corner and cubic routines are fresh bounded implementations inspired by these
 approaches; ellipse refinement minimizes radial geometric residuals numerically.
 See [correction evidence](../testing/magic-pen/recognition-v2/README.md).
+
+## Thick patterned overlap — review correction, 9 November 2026
+
+Completed pressure-sensitive dash/dot contours could cancel at thick overlaps
+when appended into one filled path. Worker preparation now unions the painted
+regions, preserving highlighter opacity, vector PDF output and stored samples.
+Native spacing/phase is unchanged: large round caps may merge naturally without
+cutting holes. See [reproduction, checks and tablet trial](../testing/pen-styles/overlap-fix.md).

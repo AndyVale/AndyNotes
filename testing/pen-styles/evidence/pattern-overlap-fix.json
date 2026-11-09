@@ -1,0 +1,50 @@
+{
+  "date": "2026-11-09",
+  "scope": "milestone 2 review correction; milestone 3 not started",
+  "cause": "Concatenated prepared mark contours can cancel because of mixed winding/fill rules",
+  "fix": "Balanced geometric union of painted regions during background preparation; no input/storage/style changes",
+  "before": {
+    "tests": 4,
+    "failures": 3,
+    "missing_interior_pixels": {
+      "pressure_dashed": 54084,
+      "vector_pdf_dashed": 54117,
+      "separate_dashed_strokes": 30090
+    }
+  },
+  "after": {
+    "local_tests": 390,
+    "ink_tablet_tests": 17,
+    "editor_tablet_tests": 13,
+    "failures": 0,
+    "debug_lint": "passed",
+    "proof_debug_assembly": "passed",
+    "proof_tablet_cold_launch": "passed"
+  },
+  "coverage": [
+    "fixed-width and pressure-sensitive self-crossings",
+    "overlapping round caps",
+    "separate crossing strokes",
+    "dashed and dotted patterns",
+    "patterned highlighter opacity",
+    "vector PDF rasterization",
+    "curved arrow editing",
+    "live-input publication and stale recognition"
+  ],
+  "data_safety": {
+    "backed_up_files": 11,
+    "note_settings_changes": 0,
+    "derived_profile_flags_updated": 1
+  },
+  "production_accessed": false,
+  "limits": [
+    "Synthetic input does not establish physical-pen feel or sustained-load latency",
+    "Both full production PDF workflows were not rerun; shared adapter verified through PdfDocument/PdfRenderer",
+    "IDE sync not repeated; no Gradle/dependency changes",
+    "Very thick native-pattern marks may naturally merge"
+  ],
+  "source_sha256": {
+    "engine/ink/src/main/kotlin/com/andyvale/notetaking/engine/ink/NativeStrokeGeometry.kt": "3553dfe5fa4faef3b32b73ed36b91b40dbb1835ba89fad87a4dad1cdb307531e",
+    "engine/ink/src/androidTest/kotlin/com/andyvale/notetaking/engine/ink/PatternOverlapDeviceTest.kt": "1b71d0527fe6f4894dd5deecf3509610707e4110ff18d12347df5c3a23b1d532"
+  }
+}
