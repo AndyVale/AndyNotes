@@ -121,6 +121,7 @@ fun EditorRoute(
         onRenameDocument = viewModel::renameDocument,
         onSelectTool = viewModel::selectTool,
         onSelectPenSize = viewModel::selectPenSize,
+        onSelectLineStyle = viewModel::selectLineStyle,
         onSelectEraserSize = viewModel::selectEraserSize,
         onStrokeCompleted = viewModel::addStroke,
         onLassoSettings = viewModel::setLassoSettings,
@@ -181,6 +182,7 @@ fun EditorScreen(
     onStrokePartsErased: (Map<String, List<DocumentElement.InkStroke>>) -> Boolean = { false },
     onRenameDocument: (String) -> Unit = {},
     onSelectPenColor: (Int) -> Unit = {},
+    onSelectLineStyle: (com.andyvale.notetaking.core.document.LineStyle) -> Unit = {},
     onToggleFavoriteColor: (Int) -> Unit = {},
     onRetryColorPreferences: () -> Unit = {},
     onApplyPaperSettings: (com.andyvale.notetaking.core.document.PaperSettings, com.andyvale.notetaking.core.document.PaperSettingsTarget) -> Unit = { paper, _ -> onChangeBackground(paper.background) },
@@ -274,6 +276,7 @@ fun EditorScreen(
                 onLassoSettings = onLassoSettings,
                 onSelectTool = { tool -> if(tool==InkTool.WRITING && state.textDraft!=null)Unit else leaveText { onSelectTool(tool) } },
                 onSelectPenSize = { size -> leaveText { onSelectPenSize(size) } },
+                onSelectLineStyle = onSelectLineStyle,
                 onSelectEraserSize = { size -> leaveText { onSelectEraserSize(size) } },
                 onSelectPenColor = { color -> if(state.textDraft!=null || state.selectedTool==InkTool.WRITING)onSelectPenColor(color) else leaveText { onSelectPenColor(color) } },
                 onToggleFavoriteColor = onToggleFavoriteColor,
@@ -399,6 +402,7 @@ fun EditorScreen(
                             view.tool = state.selectedTool
                             view.manualToolToken=state.manualToolToken
                             view.restorePenLatch(state.penButtonLatch)
+                            view.lineStyle = state.penColors.lineStyle
                             view.penSize = state.penSize
                             view.penColorArgb = state.penColors.colors.selectedArgb
                             view.eraserSize = state.eraserSize

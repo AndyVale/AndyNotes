@@ -53,7 +53,7 @@ class FileDocumentStoreTest {
         val legacy=base.copy(id="legacy")
         store.write(legacy)
         val snapshot=java.io.File(root,"legacy/revisions").listFiles()!!.single { it.extension=="json" }
-        snapshot.writeText(snapshot.readText().replace("\"schemaVersion\":9","\"schemaVersion\":3"))
+        snapshot.writeText(snapshot.readText().replace("\"schemaVersion\":10","\"schemaVersion\":3"))
         assertEquals(legacy,store.load(legacy.id))
     }
 
@@ -249,7 +249,7 @@ class FileDocumentStoreTest {
 
         assertEquals(document, store.load(document.id))
         val encoded = root.resolve("document/revisions/00000000000000000001.json").readText()
-        assertTrue(encoded.contains("\"schemaVersion\":9"))
+        assertTrue(encoded.contains("\"schemaVersion\":10"))
     }
 
     @Test

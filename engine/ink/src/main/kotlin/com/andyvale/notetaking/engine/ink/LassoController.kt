@@ -227,7 +227,7 @@ internal class LassoController(
                         retainedFrame?.let { liveFrame=RectF(it).apply { editTransform.toMatrix().mapRect(this) } }
                     } else {
                         val resize=requireNotNull(current.resize)
-                        editTransform=resize.at(documentPoint(x,y),allowFlip=current.sources.all { it.source is DocumentElement.InkStroke }).let { constrainTextScale(it,current.sources) }
+                        editTransform=resize.at(documentPoint(x,y),allowFlip=current.sources.all { it.source.supportsInkTransforms }).let { constrainTextScale(it,current.sources) }
                         liveFrame=RectF(resize.frame).apply { editTransform.toMatrix().mapRect(this) }
                     }
                     if(current.action.isSide) requestSidePreview(current) else preview(ids,editTransform)
@@ -360,7 +360,7 @@ internal class LassoController(
                     val vertical=action==SelectionAction.RESIZE_T || action==SelectionAction.RESIZE_B
                     val x=if(vertical) 0f else (if(action==SelectionAction.SCALE_TL || action==SelectionAction.SCALE_BL || action==SelectionAction.RESIZE_L) -1 else 1)*frame.width()*0.1f
                     val y=if(horizontal) 0f else (if(action==SelectionAction.SCALE_TL || action==SelectionAction.SCALE_TR || action==SelectionAction.RESIZE_T) -1 else 1)*frame.height()*0.1f
-                    editTransform=constrainTextScale(resize.at(LassoPoint(x,y),allowFlip=entries.all { it.source is DocumentElement.InkStroke }),entries)
+                    editTransform=constrainTextScale(resize.at(LassoPoint(x,y),allowFlip=entries.all { it.source.supportsInkTransforms }),entries)
                     liveFrame=RectF(frame).apply { editTransform.toMatrix().mapRect(this) }
                 } else editTransform=StrokeTransform(bounds.centerX(),bounds.centerY(),
                     scale=if(action.name.startsWith("SCALE_")) 1.1f else 1f,
@@ -377,7 +377,7 @@ internal class LassoController(
     private fun duplicate() {
         val current=page ?: return
         val originals=selected(); if(originals.isEmpty()) return
-        var order=current.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.InkStroke>().maxOfOrNull { it.captureOrder } ?: -1
+        var order=current.layers.flatMap { it.elements }.mapNotNull { it.captureOrderOrNull }.maxOrNull() ?: -1
         val destinations=current.layers.associate { layer -> layer.id to layer.elements.filter { it.id in ids }.map { it.withIdentity(newIdentity(),++order) } }.filterValues { it.isNotEmpty() }
         val scale=FloatArray(9).also(transform::getValues)[Matrix.MSCALE_X]
         insert(current.id,originals.associate { it.source.id to it.source },destinations,12*density/scale,12*density/scale)
@@ -387,7 +387,7 @@ internal class LassoController(
         val snapshot=clipboard.snapshot ?: return
         val current=page ?: return
         val layer=current.layers.firstOrNull() ?: return
-        var order=current.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.InkStroke>().maxOfOrNull { it.captureOrder } ?: -1
+        var order=current.layers.flatMap { it.elements }.mapNotNull { it.captureOrderOrNull }.maxOrNull() ?: -1
         val copies=snapshot.strokes.map { it.withIdentity(newIdentity(),++order) }
         insert(current.id,emptyMap(),mapOf(layer.id to copies),point.x-snapshot.centerX,point.y-snapshot.centerY)
     }
@@ -454,7 +454,7 @@ internal class LassoController(
             if(!initialized) { box.set(r); initialized=true } else box.union(r)
         } }
         val frame=(liveFrame ?: retainedFrame)?.let { RectF(it).apply { transform.mapRect(this) } }
-        overlay.compatibleOnly=selected.any { it.source !is DocumentElement.InkStroke }
+        overlay.compatibleOnly=selected.any { !it.source.supportsInkTransforms }
         overlay.canEditText=selected.singleOrNull()?.source is DocumentElement.TextElement
         overlay.canConvertFormula=(selected.singleOrNull()?.source as? DocumentElement.NativeGraphic)?.kind==NativeGraphicKind.PDF_FORMULA
         overlay.update(if(initialized) box else null,transform,frame)

@@ -14,7 +14,7 @@ internal data class PageBlob(val sha256:String,val bytes:Long)
 /** Versioned application-owned page records; sample fields retain their original bits. */
 internal object PageBinaryCodec {
     private const val MAGIC=0x4E544950 // NTIP
-    private const val VERSION=5
+    private const val VERSION=6
     const val MAX_PAGE_BYTES=256L*1024*1024
 
     fun write(file:File,layers:List<NoteLayer>):PageBlob {
@@ -48,6 +48,13 @@ internal object PageBinaryCodec {
                         element.segmentWidths.forEach(output::writeFloat)
                         output.writeInt(element.points.size)
                         element.points.forEach { output.writeFloat(it.x);output.writeFloat(it.y) }
+                        output.writeInt(element.pattern.style.ordinal)
+                        output.writeFloat(element.pattern.markPoints);output.writeFloat(element.pattern.gapPoints);output.writeFloat(element.pattern.phasePoints)
+                        output.writeBoolean(element.sourceInk!=null)
+                        element.sourceInk?.let {
+                            val source=kotlinx.serialization.json.Json.encodeToString(it).encodeToByteArray()
+                            output.writeInt(source.size);output.write(source)
+                        }
                     }
                     is DocumentElement.InkStroke -> {
                         element.requireValid()
@@ -137,7 +144,16 @@ internal object PageBinaryCodec {
                     val widths=List(count) { buffer.float }
                     val points=buffer.int;check(points in 2..1000000 && points<=buffer.remaining()/8)
                     val positions=List(points) { NativePoint(buffer.float,buffer.float) }
-                    strokes+=DocumentElement.NativeStroke(strokeId,positions,base,widths,color,highlighter).requireValid()
+                    val pattern=if(version>=6) {
+                        val style=buffer.int;check(style in LineStyle.entries.indices)
+                        StrokePattern(LineStyle.entries[style],buffer.float,buffer.float,buffer.float)
+                    } else StrokePattern()
+                    val source=if(version>=6 && buffer.get().toInt()!=0) {
+                        val bytes=buffer.int;check(bytes in 1..MAX_PAGE_BYTES && bytes<=buffer.remaining())
+                        val encoded=ByteArray(bytes);buffer.get(encoded)
+                        kotlinx.serialization.json.Json.decodeFromString<DocumentElement.InkStroke>(encoded.decodeToString())
+                    } else null
+                    strokes+=DocumentElement.NativeStroke(strokeId,positions,base,widths,color,highlighter,pattern,source).requireValid()
                     return@repeat
                 }
                 if(tag==1 && version>=2) {

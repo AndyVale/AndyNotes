@@ -10,12 +10,16 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <set>
+#include <functional>
 #include <qpdf/QPDF.hh>
 #include <qpdf/QPDFExc.hh>
 #include <qpdf/QPDFPageDocumentHelper.hh>
 #include <qpdf/QPDFPageObjectHelper.hh>
 #include <qpdf/QPDFAnnotationObjectHelper.hh>
 #include <qpdf/QPDFWriter.hh>
+#include <qpdf/QPDFMatrix.hh>
+#include <qpdf/global.hh>
 #include <qpdf/Pipeline.hh>
 #include "fpdfview.h"
 #include "fpdf_text.h"
@@ -63,7 +67,8 @@ struct Source {
     QPDF pdf;
     std::vector<QPDFPageObjectHelper> pages;
     std::vector<PageInfo> metadata;
-    explicit Source(int fd) : bytes(readFile(fd, MaxInput)) {
+    explicit Source(int fd,size_t pageLimit=MaxPages) : Source(readFile(fd, MaxInput),pageLimit) {}
+    explicit Source(std::vector<char> input,size_t pageLimit=MaxPages) : bytes(std::move(input)) {
         pdf.setSuppressWarnings(true);
         pdf.setAttemptRecovery(false);
         pdf.setMaxWarnings(0);
@@ -76,7 +81,7 @@ struct Source {
         require(root.getKey("/OpenAction").isNull() && root.getKey("/AA").isNull() &&
             root.getKey("/Names").getKeyIfDict("/JavaScript").isNull(), "UNSUPPORTED");
         pages = QPDFPageDocumentHelper::get(pdf).getAllPages();
-        require(!pages.empty() && pages.size() <= MaxPages, "LIMIT");
+        require(!pages.empty() && pages.size() <= pageLimit, "LIMIT");
         for (auto& ph : pages) {
             auto page = ph.getObjectHandle();
             require(page.getKey("/AA").isNull(), "UNSUPPORTED");
@@ -123,6 +128,87 @@ struct Source {
         }
     }
 };
+// QPDF's pinned 12.4 limits also apply before lazy object/xref streams reach our visitor.
+namespace CachePolicy=qpdf::global::limits;
+struct CacheLimits {
+    uint32_t nesting=CachePolicy::parser_max_nesting(),container=CachePolicy::parser_max_container_size();
+    uint32_t filters=CachePolicy::max_stream_filters(),flate=CachePolicy::flate_max_memory(),png=CachePolicy::png_max_memory();
+    uint32_t runLength=CachePolicy::run_length_max_memory(),tiff=CachePolicy::tiff_max_memory(),dct=CachePolicy::dct_max_memory();
+    CacheLimits() {
+        CachePolicy::parser_max_nesting(64);CachePolicy::parser_max_container_size(100000);CachePolicy::max_stream_filters(8);
+        CachePolicy::flate_max_memory(16*1024*1024);CachePolicy::png_max_memory(16*1024*1024);
+        CachePolicy::run_length_max_memory(16*1024*1024);CachePolicy::tiff_max_memory(16*1024*1024);CachePolicy::dct_max_memory(16*1024*1024);
+    }
+    ~CacheLimits() {
+        CachePolicy::parser_max_nesting(nesting);CachePolicy::parser_max_container_size(container);CachePolicy::max_stream_filters(filters);
+        CachePolicy::flate_max_memory(flate);CachePolicy::png_max_memory(png);CachePolicy::run_length_max_memory(runLength);
+        CachePolicy::tiff_max_memory(tiff);CachePolicy::dct_max_memory(dct);
+    }
+};
+// Closed cache boundary: one passive page, no external references, bounded streamed decoding.
+void validateFormulaCache(Source& source,size_t& decodedBytes,size_t& imagePixels) {
+    require(source.pages.size()==1,"UNSUPPORTED");
+    auto annots=source.pages[0].getObjectHandle().getKey("/Annots");
+    require(annots.isNull() || (annots.isArray() && annots.getArrayNItems()==0),"UNSUPPORTED");
+    class Sink:public Pipeline {
+        size_t& total;
+    public:
+        explicit Sink(size_t& value):Pipeline("bounded formula validation",nullptr),total(value) {}
+        void write(unsigned char const*,size_t length) override {
+            require(length<=64*1024*1024-total,"LIMIT");total+=length;
+        }
+        void finish() override {}
+    } sink(decodedBytes);
+    std::set<QPDFObjGen> visited;size_t objects=0;
+    std::function<void(QPDFObjectHandle,int)> visit=[&](QPDFObjectHandle object,int depth) {
+        require(depth<=64 && ++objects<=100000,"LIMIT");
+        if(object.isIndirect() && !visited.insert(object.getObjGen()).second)return;
+        if(object.isArray()) {
+            require(object.getArrayNItems()<=100000,"LIMIT");
+            for(auto item:object.aitems())visit(item,depth+1);
+            return;
+        }
+        if(!object.isDictionary() && !object.isStream())return;
+        auto dictionary=object.isStream() ? object.getDict() : object;
+        for(auto key:{"/JS","/JavaScript","/AA","/OpenAction","/EmbeddedFiles","/EF","/Ref","/RichMediaContent"})require(dictionary.getKey(key).isNull(),"UNSUPPORTED");
+        require(!dictionary.getKey("/Type").isNameAndEquals("/Filespec") && !dictionary.getKey("/Type").isNameAndEquals("/EmbeddedFile"),"UNSUPPORTED");
+        require(!dictionary.getKey("/F").isString(),"UNSUPPORTED");
+        auto action=dictionary.getKey("/S");
+        for(auto name:{"/JavaScript","/Launch","/GoToR","/URI","/SubmitForm","/ImportData"})require(!action.isNameAndEquals(name),"UNSUPPORTED");
+        if(dictionary.getKey("/Subtype").isNameAndEquals("/Image")) {
+            auto w=dictionary.getKey("/Width");auto h=dictionary.getKey("/Height");
+            require(w.isInteger() && h.isInteger(),"INVALID");
+            auto width=w.getIntValue();auto height=h.getIntValue();
+            require(width>0 && width<=8192 && height>0 && height<=8192 && width*height<=4*1024*1024,"LIMIT");
+            imagePixels+=size_t(width*height);require(imagePixels<=16*1024*1024,"LIMIT");
+        }
+        if(dictionary.getKey("/Type").isNameAndEquals("/Font")) {
+            auto subtype=dictionary.getKey("/Subtype");
+            if(!subtype.isNameAndEquals("/Type0") && !subtype.isNameAndEquals("/Type3")) {
+                auto descriptor=dictionary.getKey("/FontDescriptor");
+                require(descriptor.isDictionary() &&
+                    (descriptor.getKey("/FontFile").isStream() || descriptor.getKey("/FontFile2").isStream() || descriptor.getKey("/FontFile3").isStream()),"UNSUPPORTED");
+            }
+        }
+        auto columns=dictionary.getKey("/Columns");auto colors=dictionary.getKey("/Colors");auto bits=dictionary.getKey("/BitsPerComponent");
+        require(columns.isNull() || (columns.isInteger() && columns.getIntValue()>0 && columns.getIntValue()<=8192),"LIMIT");
+        require(colors.isNull() || (colors.isInteger() && colors.getIntValue()>0 && colors.getIntValue()<=4),"LIMIT");
+        require(bits.isNull() || (bits.isInteger() && bits.getIntValue()>0 && bits.getIntValue()<=8),"LIMIT");
+        for(auto const& key:dictionary.getKeys())visit(dictionary.getKey(key),depth+1);
+        if(object.isStream()) {
+            require(dictionary.getKey("/F").isNull() && dictionary.getKey("/FFilter").isNull(),"UNSUPPORTED");
+            auto filter=dictionary.getKey("/Filter");
+            const std::set<std::string> allowed={"/FlateDecode","/ASCIIHexDecode","/ASCII85Decode","/RunLengthDecode","/LZWDecode"};
+            auto checkFilter=[&](QPDFObjectHandle f) { require(f.isName() && allowed.count(f.getName())>0,"UNSUPPORTED"); };
+            if(filter.isArray()) { require(filter.getArrayNItems()<=8,"LIMIT");for(auto item:filter.aitems())checkFilter(item); }
+            else if(!filter.isNull())checkFilter(filter);
+            bool filtering=false;require(object.pipeStreamData(&sink,&filtering,0,qpdf_dl_all),"INVALID");
+        }
+    };
+    auto all=source.pdf.getAllObjects();require(all.size()<=100000,"LIMIT");
+    for(auto object:all)visit(object,0);
+    require(!source.pdf.anyWarnings(),"INVALID");
+}
 struct Document {
     FPDF_DOCUMENT value;
     explicit Document(const std::vector<char>& b) {
@@ -260,6 +346,14 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_inspect(JNIEnv* env, jobject, 
     } catch (...) { throwJava(env); return nullptr; }
 }
 extern "C" JNIEXPORT jdoubleArray JNICALL
+Java_com_andyvale_notetaking_engine_pdf_PdfNative_inspectFormula(JNIEnv* env,jobject,jint fd) {
+    try {
+        CacheLimits limits;Source source(fd);size_t decoded=0,pixels=0;validateFormulaCache(source,decoded,pixels);
+        auto values=source.metadata[0].values;values.push_back(double(decoded));values.push_back(double(pixels));
+        return array(env,values);
+    } catch(...) { throwJava(env);return nullptr; }
+}
+extern "C" JNIEXPORT jdoubleArray JNICALL
 Java_com_andyvale_notetaking_engine_pdf_PdfNative_text(JNIEnv* env, jobject, jint fd, jint index) {
     try {
         Source src(fd); require(index >= 0 && size_t(index) < src.pages.size(), "INVALID");
@@ -279,8 +373,9 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_text(JNIEnv* env, jobject, jin
     } catch (...) { throwJava(env); return nullptr; }
 }
 extern "C" JNIEXPORT void JNICALL
-Java_com_andyvale_notetaking_engine_pdf_PdfNative_render(JNIEnv* env, jobject, jint fd, jint index, jobject bitmap) {
+Java_com_andyvale_notetaking_engine_pdf_PdfNative_render(JNIEnv* env, jobject, jint fd, jint index, jobject bitmap, jboolean transparent) {
     try {
+        std::unique_ptr<CacheLimits> limits;if(transparent)limits=std::make_unique<CacheLimits>();
         Source src(fd); require(index >= 0 && size_t(index) < src.pages.size(), "INVALID");
         Document doc(src.bytes); Page page(doc.value,index);
         AndroidBitmapInfo info{};
@@ -290,7 +385,7 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_render(JNIEnv* env, jobject, j
         require(AndroidBitmap_lockPixels(env,bitmap,&pixels) == ANDROID_BITMAP_RESULT_SUCCESS, "IO");
         auto target = FPDFBitmap_CreateEx(int(info.width),int(info.height),FPDFBitmap_BGRA,pixels,int(info.stride));
         if (!target) { AndroidBitmap_unlockPixels(env,bitmap); throw Failure("LIMIT"); }
-        FPDFBitmap_FillRect(target,0,0,int(info.width),int(info.height),0xffffffff);
+        FPDFBitmap_FillRect(target,0,0,int(info.width),int(info.height),transparent ? 0x00000000 : 0xffffffff);
         FPDF_RenderPageBitmap(target,page.value,0,0,int(info.width),int(info.height),0,FPDF_ANNOT|FPDF_REVERSE_BYTE_ORDER);
         FPDFBitmap_Destroy(target);
         AndroidBitmap_unlockPixels(env,bitmap);
@@ -437,4 +532,72 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_export(JNIEnv* env, jobject, j
         Output output(outputFd); QPDFWriter writer(result);
         writer.setOutputPipeline(&output); writer.write();
     } catch (...) { throwJava(env); }
+}
+
+// Bounded private overlay composition. Formula caches stay vector Form XObjects in visual order.
+extern "C" JNIEXPORT void JNICALL
+Java_com_andyvale_notetaking_engine_pdf_PdfNative_compose(JNIEnv* env, jobject, jint fd, jint requestFd, jint outputFd) {
+    try {
+        CacheLimits limits;
+        Source segments(fd,10000);
+        Request request(requestFd);
+        require(request.integer()==0x4e544f31,"INVALID");
+        auto count=request.integer();require(count>0 && count<=MaxPages,"LIMIT");
+        struct Part { uint32_t kind,index; float x,y,w,h; };
+        struct OverlayPage { float w,h;std::vector<Part> parts; };
+        std::vector<OverlayPage> descriptions;
+        size_t totalParts=0;
+        for(uint32_t i=0;i<count;++i) {
+            OverlayPage description;description.w=request.real();description.h=request.real();
+            require(description.w>0 && description.h>0,"INVALID");
+            auto partCount=request.integer();require(partCount>0 && partCount<=10000 && totalParts+partCount<=10000,"LIMIT");totalParts+=partCount;
+            for(uint32_t p=0;p<partCount;++p) {
+                Part part;part.kind=request.integer();part.index=request.integer();part.x=request.real();part.y=request.real();part.w=request.real();part.h=request.real();
+                require(part.kind<=1 && part.w>0 && part.h>0,"INVALID");
+                description.parts.push_back(part);
+            }
+            descriptions.push_back(std::move(description));
+        }
+        auto caches=request.integer();require(caches<=500,"LIMIT");
+        std::vector<std::unique_ptr<Source>> formulas;
+        size_t totalCacheBytes=0,decodedBytes=0,imagePixels=0;
+        for(uint32_t i=0;i<caches;++i) {
+            auto length=request.integer();require(length>0 && length<=12*1024*1024 && length<=request.bytes.size()-request.offset,"LIMIT");
+            totalCacheBytes+=length;require(totalCacheBytes<=48*1024*1024,"LIMIT");
+            std::vector<char> bytes(request.bytes.begin()+request.offset,request.bytes.begin()+request.offset+length);request.offset+=length;
+            auto source=std::make_unique<Source>(std::move(bytes));validateFormulaCache(*source,decodedBytes,imagePixels);
+            formulas.push_back(std::move(source));
+        }
+        require(request.offset==request.bytes.size(),"INVALID");
+        QPDF result;result.emptyPDF();
+        auto& destination=QPDFPageDocumentHelper::get(result);
+        for(auto& description:descriptions) {
+            auto pageObject=QPDFObjectHandle::newDictionary();
+            pageObject.replaceKey("/Type",QPDFObjectHandle::newName("/Page"));
+            pageObject.replaceKey("/MediaBox",QPDFObjectHandle::newArray(QPDFObjectHandle::Rectangle(0,0,description.w,description.h)));
+            auto resources=QPDFObjectHandle::parse("<< /XObject << >> >>");pageObject.replaceKey("/Resources",resources);
+            pageObject.replaceKey("/Contents",result.newStream(""));
+            pageObject=result.makeIndirectObject(pageObject);
+            QPDFPageObjectHelper page(pageObject);
+            destination.addPage(page,false);
+            for(auto& part:description.parts) {
+                require(part.kind==0 ? part.index<segments.pages.size() : part.index<formulas.size(),"INVALID");
+                auto& sourcePage=part.kind==0 ? segments.pages[part.index] : formulas[part.index]->pages[0];
+                auto form=result.copyForeignObject(sourcePage.getFormXObjectForPage());
+                auto dict=form.getDict();auto box=dict.getKey("/BBox").getArrayAsRectangle();
+                auto matrix=dict.getKey("/Matrix");
+                if(matrix.isArray())box=QPDFMatrix(matrix.getArrayAsMatrix()).transformRectangle(box);
+                require(std::isfinite(box.llx) && std::isfinite(box.lly) && box.urx>box.llx && box.ury>box.lly,"INVALID");
+                const double sx=part.w/(box.urx-box.llx),sy=part.h/(box.ury-box.lly);
+                const double bottom=description.h-part.y-part.h;
+                QPDFMatrix placement(sx,0,0,sy,part.x-sx*box.llx,bottom-sy*box.lly);
+                int suffix=1;auto name=resources.getUniqueResourceName("/NotePart",suffix);
+                resources.getKey("/XObject").replaceKey(name,form);
+                page.addPageContents(result.newStream("q\n"+placement.unparse()+" cm\n"+name+" Do\nQ\n"),false);
+            }
+        }
+        require(!result.anyWarnings(),"INVALID");
+        require(ftruncate(outputFd,0)==0 && lseek(outputFd,0,SEEK_SET)==0,"IO");
+        Output output(outputFd);QPDFWriter writer(result);writer.setOutputPipeline(&output);writer.write();
+    } catch(...) { throwJava(env); }
 }

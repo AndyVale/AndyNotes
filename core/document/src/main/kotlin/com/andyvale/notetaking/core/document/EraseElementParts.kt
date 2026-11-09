@@ -15,6 +15,11 @@ internal fun NoteDocument.eraseElementParts(command:DocumentCommand.EraseElement
                 require(source::class==piece::class && ids.add(piece.id))
                 piece.requireValidElement()
                 if(source is DocumentElement.InkStroke && piece is DocumentElement.InkStroke)require(source.captureOrder==piece.captureOrder)
+                if(source is DocumentElement.NativeStroke && piece is DocumentElement.NativeStroke) {
+                    require(piece.pattern.style==source.pattern.style && piece.pattern.markPoints==source.pattern.markPoints && piece.pattern.gapPoints==source.pattern.gapPoints)
+                    require(piece.colorArgb==source.colorArgb && piece.baseWidth==source.baseWidth && piece.highlighter==source.highlighter)
+                    require(piece.sourceInk?.copy(id=source.sourceInk?.id ?: piece.sourceInk.id)==source.sourceInk)
+                }
             }
         }
     } catch(_:IllegalArgumentException) { return CommandResult.Rejected("Invalid eraser fragments.") }

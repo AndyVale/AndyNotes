@@ -94,7 +94,7 @@ class XoppCodec(private val limits: XoppLimits = XoppLimits(), private val nanoT
                 "page" -> { if (parent != "xournal") reject(Reason.INVALID); setOf("width", "height") }
                 "background" -> { if (parent != "page") reject(Reason.INVALID); setOf("type", "color", "style", "domain", "filename", "pageno") }
                 "layer" -> { if (parent != "page") reject(Reason.INVALID); setOf("name") }
-                "stroke" -> { if (parent != "layer") reject(Reason.INVALID); setOf("tool", "color", "width", "capStyle") }
+                "stroke" -> { if (parent != "layer") reject(Reason.INVALID); setOf("tool", "color", "width", "capStyle", "style") }
                 "text" -> { if (parent != "layer") reject(Reason.INVALID); setOf("font", "size", "x", "y", "color") }
                 "image" -> { if (parent != "layer") reject(Reason.INVALID); setOf("left", "top", "right", "bottom") }
                 "teximage" -> { if (parent != "layer") reject(Reason.INVALID); setOf("left", "top", "right", "bottom", "text") }
@@ -195,6 +195,20 @@ class XoppCodec(private val limits: XoppLimits = XoppLimits(), private val nanoT
         private fun stroke(a: Map<String,String>, content: String): XoppElement.Stroke {
             val tool = a.required("tool")
             if (tool !in setOf("pen","highlighter") || (a["capStyle"] ?: "round") != "round") reject(Reason.UNSUPPORTED)
+            val dashes=when(val style=a["style"]) {
+                null -> emptyList()
+                "dash" -> listOf(6f,3f)
+                "dot" -> listOf(0.5f,3f)
+                else -> {
+                    if(!style.startsWith("cust: ") || style.length>128)reject(Reason.UNSUPPORTED)
+                    val values=numbers(style.removePrefix("cust: "),true)
+                    if(values.size!=2 || values.any { it>100000f } ||
+                        // The native writer rounds both custom intervals to two decimals.
+                        (kotlin.math.abs(values[0]-2f*values[1])>0.0151f && kotlin.math.abs(values[0]-values[1]/6f)>0.00585f))reject(Reason.UNSUPPORTED)
+                    values
+                }
+            }
+            if(tool=="highlighter" && dashes.isNotEmpty())reject(Reason.UNSUPPORTED)
             val rgba = color(a.required("color"))
             if (rgba.takeLast(2) != if (tool == "highlighter") "7f" else "ff") reject(Reason.UNSUPPORTED)
             val widths = numbers(a.required("width"),true)
@@ -204,7 +218,7 @@ class XoppCodec(private val limits: XoppLimits = XoppLimits(), private val nanoT
             sampleCount += count
             if (sampleCount > limits.samples) reject(Reason.LIMIT)
             if (widths.size != 1 && widths.size != count) reject(Reason.INVALID)
-            return XoppElement.Stroke(tool == "highlighter",rgba,widths.first(),widths.drop(1),coordinates.chunked(2).map { XoppPoint(it[0],it[1]) })
+            return XoppElement.Stroke(tool == "highlighter",rgba,widths.first(),widths.drop(1),coordinates.chunked(2).map { XoppPoint(it[0],it[1]) },dashes)
         }
         private fun numbers(content: String, positive: Boolean): List<Float> {
             val result = ArrayList<Float>()

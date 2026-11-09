@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
+import com.andyvale.notetaking.core.document.DocumentElement
 import com.andyvale.notetaking.core.document.NotePage
 import com.andyvale.notetaking.core.document.PageBackground
 import com.andyvale.notetaking.engine.ink.InkEditorView
@@ -32,6 +33,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     var onEditingPageChanged:(String)->Unit={}
     var beforeEditingPage:((()->Unit)->Unit)={it()}
     private var loading: Job? = null
+    private var loadingGeneration = 0L
     private var textLoading: Job? = null
     private var failedText:Pair<String,PageBackground.Pdf>?=null
     private var documentPages: List<NotePage> = emptyList()
@@ -39,6 +41,8 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private var latestSelection = emptySet<String>()
     private var loadingSource: NotePage? = null
     private var displayed: PreparedEditorPage? = null
+    /** Test gate for a deliberately slow worker; never runs on the input path. */
+    internal var beforePagePreparation: suspend (NotePage) -> Unit = {}
     var feedback: (String) -> Unit = {}
     var onDisplayedPagesChanged: (Set<String>) -> Unit = {}
     internal val preloadSnapshot get() = cache.snapshot
@@ -57,7 +61,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             }
         }
         ink.onActivatePage={ id -> activatePage(id) }
-        ink.onIsPageReady={ id -> documentPages.firstOrNull { it.id==id }?.let { cache.ready(it)!=null }==true }
+        ink.onIsPageReady={ id -> documentPages.firstOrNull { it.id==id }?.let { cache.ready(it)!=null || keepsDisplayedInk(it) }==true }
         ink.onDeferPageEdit={ id,continuation ->
             val target=documentPages.firstOrNull { it.id==id }
             if(target==null || cache.ready(target)==null)false
@@ -83,6 +87,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         visualReady={ if(scrollMode)refreshVisible() })
 
     private suspend fun prepare(page: NotePage, reuse: PreparedEditorPage?, speculative: Boolean): PreparedEditorPage = coroutineScope {
+        beforePagePreparation(page)
         val geometry = async { prepareInkPage(page, reuse?.ink, speculative, ink.textTypesetter,nativeGraphics) }
         val pdf = page.background as? PageBackground.Pdf
         val sameBackground = reuse?.source?.background == page.background
@@ -107,6 +112,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     }
     private fun activatePage(id:String):Boolean {
         val target=documentPages.firstOrNull { it.id==id } ?: return false
+        if(keepsDisplayedInk(target))return true
         val ready=cache.ready(target)
         if(ready==null) {
             visibleFailures.remove(id);loadVisible()
@@ -124,7 +130,9 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         latestPage?.let { active -> cache.ready(active)?.let { ready ->
             if(!activePageAvailable || displayed?.let { compatible(it.source,active) }!=true)publish(ready)
         } }
-        val entries=visibleIds.mapNotNull { id -> documentPages.firstOrNull { it.id==id }?.let(cache::ready) }
+        val entries=visibleIds.mapNotNull { id -> documentPages.firstOrNull { it.id==id }?.let { current ->
+            cache.ready(current) ?: displayed?.takeIf { keepsDisplayedInk(current) }
+        } }
         ink.showVisiblePreparedPages(entries.map { com.andyvale.notetaking.engine.ink.VisibleInkPage(it.source,it.ink,it.bitmap) },visibleFailures)
         val actual=entries.mapTo(hashSetOf()) { it.source.id }
         displayed?.takeIf { it.source.id in visibleIds && ink.visibility==VISIBLE && documentPages.any { p -> p.id==it.source.id && it.matches(p) } }?.let { actual+=it.source.id }
@@ -158,7 +166,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         latestPage = page; latestSelection = selection; documentPages = pages
         cache.updateDocument(pages, if(scrollMode)viewportSelected?.takeIf { id -> pages.any { it.id==id } } ?: page.id else page.id)
         if (moved) { textLoading?.cancel();textLoading=null;failedText=null;resources.refresh(recover = true) }
-        if (loading?.isActive == true && loadingSource?.let { compatible(it, page) } == true) return
+        if (loading?.isActive == true && loadingSource?.let { compatible(it, page) || (keepsDisplayedInk(page) && penAppend(it, page)) } == true) return
         val ready = cache.ready(page)
         if (ready != null) {
             loading?.cancel(); loadingSource = null
@@ -179,32 +187,49 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             publish(entry); cache.currentReady(entry); if(scrollMode)cache.foregroundReady(entry); ensureText(entry)
             return
         }
+        val keepInk = keepsDisplayedInk(page)
         loading?.cancel(); textLoading?.cancel(); cache.beginForegroundLoad(); loadingSource = page
-        if(scrollMode) { activePageAvailable=false;ink.setEditingPageAvailable(false) }
+        if(scrollMode && !keepInk) { activePageAvailable=false;ink.setEditingPageAvailable(false) }
         val reuse = cache.reusable(page) ?: old?.takeIf { it.source.id == page.id }
             ?: PreparedEditorPage(page,ink.preparationSnapshot(page))
         status.text = context.getString(if (paper) R.string.editor_ink_loading else R.string.editor_pdf_loading)
-        status.visibility = if(scrollMode)GONE else VISIBLE; ink.visibility = if(scrollMode)VISIBLE else INVISIBLE
-        if(!scrollMode)reportDisplayedPage(null)
+        status.visibility = if(scrollMode || keepInk)GONE else VISIBLE; ink.visibility = if(scrollMode || keepInk)VISIBLE else INVISIBLE
+        if(!scrollMode && !keepInk)reportDisplayedPage(null)
+        val generation = ++loadingGeneration
         loading = scope.launch {
             try {
-                val started=SystemClock.elapsedRealtime()
-                val entry = cache.awaitInFlight(page) ?: prepare(page, reuse, false)
-                val current = latestPage ?: return@launch
-                if (!compatible(entry.source, current)) return@launch
-                val latest = entry.copy(source = current)
-                publish(latest); cache.currentReady(latest,maxOf((SystemClock.elapsedRealtime()-started).toDouble(),entry.preparationWorkMillis)); if(scrollMode)cache.foregroundReady(latest); ensureText(latest)
+                var source = page
+                var previous = reuse
+                while (true) {
+                    val started=SystemClock.elapsedRealtime()
+                    val entry = cache.awaitInFlight(source) ?: prepare(source, previous, false)
+                    val current = latestPage ?: return@launch
+                    // Publish completed prefixes without cancelling the next contact or dropping
+                    // its wet preview. Destructive edits/page changes must never accept a prefix.
+                    if (!compatible(entry.source, current) && !(keepInk && penAppend(entry.source, current))) return@launch
+                    publish(entry)
+                    cache.currentReady(entry,maxOf((SystemClock.elapsedRealtime()-started).toDouble(),entry.preparationWorkMillis))
+                    if(scrollMode)cache.foregroundReady(entry)
+                    ensureText(entry)
+                    if (compatible(entry.source, current)) break
+                    source = current
+                    previous = entry
+                    loadingSource = source
+                    cache.beginForegroundLoad()
+                }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: OutOfMemoryError) {
                 resources.onLowMemory()
+                if(keepInk)feedback(context.getString(R.string.editor_ink_loading_failed))
                 if(scrollMode) { visibleFailures+=page.id;refreshVisible() }
                 status.text=context.getString(if(paper)R.string.editor_ink_loading_failed else R.string.editor_pdf_background_failed)
             }
             catch (_: Exception) {
+                if(keepInk)feedback(context.getString(R.string.editor_ink_loading_failed))
                 if(scrollMode) { visibleFailures+=page.id;refreshVisible() }
                 if (latestPage?.let { compatible(it, page) } == true)
                     status.text = context.getString(if (paper) R.string.editor_ink_loading_failed else R.string.editor_pdf_background_failed)
-            } finally { if (loadingSource === page) loadingSource = null }
+            } finally { if (loadingGeneration == generation) loadingSource = null }
         }
     }
     private fun publish(entry: PreparedEditorPage) {
@@ -262,6 +287,24 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         onDisplayedPagesChanged(if (pageId != null && isAttachedToWindow && isShown && windowVisibility == VISIBLE && ink.visibility == VISIBLE)
             setOf(pageId) else emptySet())
     }
+    /** Only captured pen appends may keep a displayed prefix editable during preparation. */
+    private fun penAppend(base: NotePage, next: NotePage): Boolean =
+        base.id == next.id && base.background == next.background &&
+            base.widthPoints == next.widthPoints && base.heightPoints == next.heightPoints &&
+            base.layers.size == next.layers.size && base.layers.indices.all { index ->
+                val old = base.layers[index]; val updated = next.layers[index]
+                old.id == updated.id && updated.elements.size >= old.elements.size &&
+                    old.elements.indices.all { old.elements[it] === updated.elements[it] } &&
+                    (old.elements.size until updated.elements.size).all { elementIndex ->
+                        val element = updated.elements[elementIndex]
+                        element is DocumentElement.InkStroke ||
+                            (element is DocumentElement.NativeStroke && element.sourceInk != null)
+                    }
+            }
+
+    private fun keepsDisplayedInk(next: NotePage): Boolean = activePageAvailable && ink.visibility == VISIBLE &&
+        latestPage?.id == next.id && displayed?.let { penAppend(it.source, next) } == true
+
     private fun compatible(a: NotePage, b: NotePage) = a.id == b.id && a.layers === b.layers &&
         a.background == b.background && a.widthPoints == b.widthPoints && a.heightPoints == b.heightPoints
 }

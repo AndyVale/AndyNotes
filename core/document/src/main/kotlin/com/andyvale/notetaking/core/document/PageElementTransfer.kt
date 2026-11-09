@@ -19,8 +19,7 @@ internal fun NoteDocument.moveElementsToPage(
     if (!command.dxPoints.isFinite() || !command.dyPoints.isFinite() || updatedAt < createdAtEpochMillis)
         return CommandResult.Rejected("Invalid selection movement.")
     val transferred = try {
-        var order = destination.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.InkStroke>()
-            .maxOfOrNull { it.captureOrder } ?: -1L
+        var order = destination.layers.flatMap { it.elements }.mapNotNull { it.captureOrderOrNull }.maxOrNull() ?: -1L
         val prepared=command.prepared ?: PreparedElementTranslation.prepare(command.expected,command.dxPoints,command.dyPoints)
         require(prepared.expected==command.expected && prepared.dx==command.dxPoints && prepared.dy==command.dyPoints)
         originals.filter { it.id in command.expected }.map { element ->
@@ -28,6 +27,9 @@ internal fun NoteDocument.moveElementsToPage(
             if (moved is DocumentElement.InkStroke) {
                 require(order < Long.MAX_VALUE)
                 moved.copy(captureOrder = ++order)
+            } else if(moved is DocumentElement.NativeStroke && moved.sourceInk!=null) {
+                require(order<Long.MAX_VALUE)
+                moved.copy(sourceInk=moved.sourceInk.copy(captureOrder=++order))
             } else moved
         }
     } catch (_: IllegalArgumentException) {

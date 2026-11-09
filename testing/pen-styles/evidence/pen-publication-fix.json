@@ -1,0 +1,143 @@
+{
+  "date": "2026-11-07",
+  "scope": "Milestone 1 pen-lift publication fix",
+  "cause": "New patterned captures entered the blocking page-loading path. I/O saving already runs on Dispatchers.IO.",
+  "fix": "Keep an unchanged displayed prefix and wet previews available for captured pen appends; finish prefixes and reuse their geometry while catching up; cancel incompatible publications. Generation ownership also handles synchronous preparation failures.",
+  "device_runs": [
+    {
+      "run": "after-emulator",
+      "tests": 5,
+      "failures": 0,
+      "failed_tests": []
+    },
+    {
+      "run": "after-tablet",
+      "tests": 6,
+      "failures": 0,
+      "failed_tests": []
+    },
+    {
+      "run": "before-pages",
+      "tests": 9,
+      "failures": 4,
+      "failed_tests": [
+        {
+          "name": "singleFingerCannotScrollAndExplicitNavigationDoesNotChangeZoom",
+          "assertion": "java.lang.AssertionError"
+        },
+        {
+          "name": "lassoDragTransfersTheGroupToANeighbourAndGapDropCancels",
+          "assertion": "java.lang.AssertionError: Continuous-page condition timed out"
+        },
+        {
+          "name": "holdingALassoGroupAtTheEdgeReachesADistantPageAndCommitsOnce",
+          "assertion": "java.lang.AssertionError: Continuous-page condition timed out"
+        },
+        {
+          "name": "scrollingRetainsTextDraftAndFailedApplyBlocksOtherPageEdits",
+          "assertion": "org.junit.ComparisonFailure: expected:<p[1]> but was:<p[2]>"
+        }
+      ]
+    },
+    {
+      "run": "before-patterns",
+      "tests": 6,
+      "failures": 4,
+      "failed_tests": [
+        {
+          "name": "dottedSinglePageKeepsAcceptingPenWhilePreparing",
+          "assertion": "java.lang.AssertionError: Pen lift must not hide the page expected:<0> but was:<4>"
+        },
+        {
+          "name": "dashedSinglePageKeepsAcceptingPenWhilePreparing",
+          "assertion": "java.lang.AssertionError: Pen lift must not hide the page expected:<0> but was:<4>"
+        },
+        {
+          "name": "dottedScrollPageKeepsAcceptingPenWhilePreparing",
+          "assertion": "java.lang.AssertionError: The editing page must stay ready"
+        },
+        {
+          "name": "dashedScrollPageKeepsAcceptingPenWhilePreparing",
+          "assertion": "java.lang.AssertionError: The editing page must stay ready"
+        }
+      ]
+    },
+    {
+      "run": "final-pages-tablet",
+      "tests": 9,
+      "failures": 0,
+      "failed_tests": []
+    },
+    {
+      "run": "final-patterns-emulator",
+      "tests": 6,
+      "failures": 0,
+      "failed_tests": []
+    },
+    {
+      "run": "lasso-emulator",
+      "tests": 6,
+      "failures": 0,
+      "failed_tests": []
+    },
+    {
+      "run": "pages-emulator",
+      "tests": 9,
+      "failures": 5,
+      "failed_tests": [
+        {
+          "name": "failedPdfPreparationBlocksEditsAndPenRetryCanRecoverTheActivePage",
+          "assertion": "java.lang.AssertionError: Continuous-page condition timed out"
+        },
+        {
+          "name": "singleFingerCannotScrollAndExplicitNavigationDoesNotChangeZoom",
+          "assertion": "java.lang.AssertionError"
+        },
+        {
+          "name": "lassoDragTransfersTheGroupToANeighbourAndGapDropCancels",
+          "assertion": "java.lang.AssertionError: Continuous-page condition timed out"
+        },
+        {
+          "name": "holdingALassoGroupAtTheEdgeReachesADistantPageAndCommitsOnce",
+          "assertion": "java.lang.AssertionError: Continuous-page condition timed out"
+        },
+        {
+          "name": "scrollingRetainsTextDraftAndFailedApplyBlocksOtherPageEdits",
+          "assertion": "org.junit.ComparisonFailure: expected:<p[1]> but was:<p[2]>"
+        }
+      ]
+    },
+    {
+      "run": "related-emulator",
+      "tests": 5,
+      "failures": 0,
+      "failed_tests": []
+    },
+    {
+      "run": "retry-emulator",
+      "tests": 1,
+      "failures": 0,
+      "failed_tests": []
+    }
+  ],
+  "unit_tests": {
+    "core_document": 82,
+    "feature_editor": 70,
+    "engine_ink": 69,
+    "data_library": 84,
+    "failures": 0
+  },
+  "checks": {
+    "app_lintDebug": "passed",
+    "proof_app_assembleDebug": "passed",
+    "android_studio_analysis": "No errors; tool-constructor/KTX/style suggestions remain. No Gradle configuration or dependencies changed."
+  },
+  "limits": [
+    "Synthetic MotionEvents; physical stylus feel and latency not measured.",
+    "Four continuous-page emulator navigation/gesture failures also occur on the captured pre-fix tree.",
+    "An intermediate PDF retry failure was fixed; its focused existing regression passed afterward."
+  ],
+  "production_library": "Not opened or modified; tests use separate packages.",
+  "commit_unit": "fix(ink): keep pen input active during patterned stroke publication",
+  "proof_apk_application_id": "com.andyvale.notetaking.xoppproof"
+}

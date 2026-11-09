@@ -5,7 +5,7 @@ import androidx.ink.brush.Brush
 import com.andyvale.notetaking.core.document.LassoSettings
 
 internal data class PenInputConfiguration(val tool:InkTool,val lasso:LassoSettings,val brush:Brush?,
-    val eraserRadius:Float,val nativeEraserRadius:Float,val shortcut:Boolean,val nativeEraser:Boolean)
+    val eraserRadius:Float,val nativeEraserRadius:Float,val shortcut:Boolean,val nativeEraser:Boolean, val pattern:com.andyvale.notetaking.core.document.StrokePattern = com.andyvale.notetaking.core.document.StrokePattern())
 
 /** Splits physical contacts at tool edges before ordered input buffering. Owns one latest sample. */
 internal class PenContactRouter(private val configuration:()->PenInputConfiguration,

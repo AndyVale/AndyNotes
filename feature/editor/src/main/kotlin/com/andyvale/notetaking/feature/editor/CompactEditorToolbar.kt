@@ -79,6 +79,7 @@ internal fun CompactEditorToolbar(
     onRetryColors: () -> Unit, onPreviousPage: () -> Unit, onNextPage: () -> Unit,
     onAddPage: () -> Unit, onDeletePage: () -> Unit, onPaper: () -> Unit, onUndo: () -> Unit,
     onLassoSettings: (LassoSettings) -> Unit,
+    onSelectLineStyle: (com.andyvale.notetaking.core.document.LineStyle)->Unit = {},
     onExportPdf: (PdfExportMode)->Unit = {},
     onRedo: () -> Unit = {},
 
@@ -148,6 +149,7 @@ internal fun CompactEditorToolbar(
                 selected = effectiveTool == InkTool.PEN, expanded = openTool == "pen",
                 onClick = { onSelectTool(InkTool.PEN); onOpenTool(null) },
                 onLongClick = { if(state.textDraft==null && effectiveTool!=InkTool.WRITING)onSelectTool(InkTool.PEN); onOpenTool("pen") }) {
+                PenLineStyleSelector(state.penColors.lineStyle,!state.penColors.isLoading,onSelectLineStyle)
                 ToolSizeSlider(state.penSize.value, stringResource(R.string.editor_pen_size_value, state.penSize.value),
                     "pen_size_slider") { onSelectPenSize(PenSize(it)) }
                 PenColorMenu(state.penColors, onSelectPenColor, onToggleFavoriteColor, onRetryColors,

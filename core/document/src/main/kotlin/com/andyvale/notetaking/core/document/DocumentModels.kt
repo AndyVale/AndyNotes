@@ -74,7 +74,7 @@ data class NoteLayer(
 sealed interface DocumentElement {
     val id: String
 
-    /** Physical imported geometry, separate from observed pressure-pen input. */
+    /** Physical vector geometry; optional observed input remains separate from imported data. */
     @Serializable
     @SerialName("native_stroke")
     data class NativeStroke(
@@ -84,6 +84,9 @@ sealed interface DocumentElement {
         val segmentWidths: List<Float>,
         val colorArgb: Long,
         val highlighter: Boolean,
+        val pattern: StrokePattern = StrokePattern(),
+        /** Observed input for app-created patterned ink; absent for imported physical geometry. */
+        val sourceInk: InkStroke? = null,
     ) : DocumentElement {
         @kotlinx.serialization.Transient
         @Volatile internal var geometryValidated: Boolean = false

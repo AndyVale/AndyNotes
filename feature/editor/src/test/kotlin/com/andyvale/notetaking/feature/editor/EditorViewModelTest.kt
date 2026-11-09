@@ -62,6 +62,44 @@ class EditorViewModelTest {
         Dispatchers.resetMain()
     }
 
+    @Test fun patternedCaptureKeepsItsFrozenStyleAndSourceThroughUndoRedo()=runTest(dispatcher.scheduler) {
+        val session=FakeDocumentSession(blankDocument())
+        val preferences=FakeColorPreferences()
+        val vm=EditorViewModel("document",FakeRepository(session),SequenceIds(),preferences)
+        runCurrent()
+        val source=stroke()
+        val pattern=com.andyvale.notetaking.core.document.StrokePattern(com.andyvale.notetaking.core.document.LineStyle.DASHED)
+        vm.selectLineStyle(com.andyvale.notetaking.core.document.LineStyle.DOTTED);runCurrent()
+        assertTrue(vm.addStroke(com.andyvale.notetaking.engine.ink.CapturedStroke(source.brush,source.samples,"page",pattern)))
+        runCurrent()
+        val saved=session.state.value.document.pages.single().layers.single().elements.single() as DocumentElement.NativeStroke
+        assertEquals(pattern,saved.pattern);assertEquals(source.samples,saved.sourceInk!!.samples)
+        assertEquals(com.andyvale.notetaking.core.document.LineStyle.DOTTED,vm.uiState.value.penColors.lineStyle)
+        vm.setVisiblePages(setOf("page"));vm.undo();runCurrent()
+        assertTrue(session.state.value.document.pages.single().layers.single().elements.isEmpty())
+        vm.redo();runCurrent()
+        assertEquals(saved,session.state.value.document.pages.single().layers.single().elements.single())
+    }
+
+    @Test fun erasingASecondPatternedStrokeKeepsItsCaptureOrder()=runTest(dispatcher.scheduler) {
+        val session=FakeDocumentSession(blankDocument())
+        val vm=EditorViewModel("document",FakeRepository(session),SequenceIds(),FakeColorPreferences());runCurrent()
+        val source=stroke().copy(samples=listOf(StrokeSample(0f,0f,0,0.5f),StrokeSample(30f,0f,40,0.8f)))
+        val pattern=com.andyvale.notetaking.core.document.StrokePattern(com.andyvale.notetaking.core.document.LineStyle.DASHED)
+        repeat(2) {
+            assertTrue(vm.addStroke(com.andyvale.notetaking.engine.ink.CapturedStroke(source.brush,source.samples,"page",pattern)));runCurrent()
+        }
+        val original=session.state.value.document.pages.single().layers.single().elements.last() as DocumentElement.NativeStroke
+        assertEquals(1L,original.sourceInk!!.captureOrder)
+        val fragment=original.copy(points=listOf(com.andyvale.notetaking.core.document.NativePoint(2f,0f),com.andyvale.notetaking.core.document.NativePoint(30f,0f)),pattern=pattern.advanced(2.0))
+        assertTrue(vm.eraseElements(com.andyvale.notetaking.engine.ink.ElementErase("page",mapOf(original.id to original),mapOf(original.id to listOf(fragment)))))
+        runCurrent()
+        val saved=session.state.value.document.pages.single().layers.single().elements.last() as DocumentElement.NativeStroke
+        val savedSource=checkNotNull(saved.sourceInk)
+        assertEquals(1L,savedSource.captureOrder)
+        assertEquals(fragment.pattern,saved.pattern);assertEquals(source.samples,savedSource.samples)
+    }
+
     @Test
     fun delayedStrokeTargetsItsSourcePageAndDoesNotFallbackWhenItWasDeleted() = runTest(dispatcher.scheduler) {
         val blank=blankDocument()
@@ -787,6 +825,7 @@ private class SequenceIds : IdentityGenerator {
 
 private class FakeColorPreferences : com.andyvale.notetaking.core.contracts.EditorPreferencesRepository {
     override val penColors = MutableStateFlow(com.andyvale.notetaking.core.contracts.PenColorState())
+    override fun selectLineStyle(style: com.andyvale.notetaking.core.document.LineStyle) { penColors.value=penColors.value.copy(lineStyle=style) }
     override fun selectPenColor(argb: Int) { penColors.value = penColors.value.copy(colors = penColors.value.colors.select(argb)) }
     override fun toggleFavoriteColor(argb: Int) { penColors.value = penColors.value.copy(colors = penColors.value.colors.toggleFavorite(argb)) }
     private val noteSizes = mutableMapOf<String, MutableStateFlow<com.andyvale.notetaking.core.contracts.ToolSizeState>>()

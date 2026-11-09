@@ -244,7 +244,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private var replayingInput=false
     private fun waitingForPen()=pendingPenCompletion.any { strokePages[it]==page?.id } || pendingPenPublication.any { it.first==page?.id }
     private fun pageContainsCapture(value:NotePage,samples:List<com.andyvale.notetaking.core.document.StrokeSample>)=value.layers.any { layer ->
-        layer.elements.any { it is DocumentElement.InkStroke && it.samples===samples }
+        layer.elements.any { (it is DocumentElement.InkStroke && it.samples===samples) ||
+            (it is DocumentElement.NativeStroke && it.sourceInk?.samples===samples) }
     }
     private var committingEraser = false
     private val eraserFrame = object : Runnable {
@@ -297,6 +298,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             field = value
             cancelPageEditHandoff()
             strokePages.clear()
+            patternedPen.clear();pendingPenPublication.clear()
             resetInputForWindowTransition(preserveUndoSequence = true)
         }
     /** Explicit non-gesture history changes reset tap sequences without coupling them to ink cancellation. */
@@ -369,6 +371,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         { writingPenTap.cancel();writingFingerTap.cancel();onMenuDismissRequested() },
         { x,y -> if(mapToDocument(x,y))onPdfFeedback(context.getString(R.string.ink_pdf_tap_text)) })
 
+    var lineStyle=com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS
+    private val patternedPen=PatternedPenView(context)
     private val inProgressView = InProgressStrokesView(context)
     private var liveInkWidth = 0
     private var liveInkHeight = 0
@@ -407,6 +411,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         failed = { onSelectionError() }, newIdentity = { newStrokeIdentity() })
     private val pasteHold = PenPasteHold(this,selection::canOfferPasteAt,
         activated = { x,y ->
+            patternedPen.cancel()
             activeStrokeId?.let { strokePages.remove(it); inProgressView.cancelStroke(it,null) }
             clearInteractionState()
             selection.cancel()
@@ -522,7 +527,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         return PenInputConfiguration(selected,override?.lasso ?: lassoSettings,penBrush,
             if(selected==InkTool.REGULAR_ERASER)regularEraserSize.radiusPoints else eraserSize.radiusPoints,
             if(eraserTool==InkTool.REGULAR_ERASER)regularEraserSize.radiusPoints else eraserSize.radiusPoints,
-            override!=null,override==null && !shortcutRouter.configuredHeldSignal && !shortcutRouter.eraserSignalConfigured)
+            override!=null,override==null && !shortcutRouter.configuredHeldSignal && !shortcutRouter.eraserSignalConfigured,
+            com.andyvale.notetaking.core.document.StrokePattern(lineStyle))
     }
     private fun publishShortcut() {
         if((shortcutRouter.effective?.tool ?: tool)!=InkTool.WRITING)textToolGesture.cancel()
@@ -637,6 +643,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             inProgressView,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
         )
+        addView(patternedPen,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
         addView(
             hoverPreviewView,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
@@ -718,6 +725,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         )
         if (!workerDetached) eraserWorker.prepare(page)
         committedView.setPage(page)
+        patternedPen.published(page)
         selection.setPage(page)
         updateTransforms(width, height)
         if (wasWaiting) resumeDeferredInput()
@@ -1061,6 +1069,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private var workerDetached = false
 
     override fun onDetachedFromWindow() {
+        patternedPen.clear()
         cancelPageEditHandoff();clearPassive();stopEdgeScroll()
         cancelTextLassoHandoff()
         textToolGesture.cancel();pdfText.cancel()
@@ -1148,6 +1157,13 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             true
         } else {
             activeMode = ActiveMode.PEN
+            if(config.pattern.style!=com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS) {
+                val brush=config.brush ?: penBrush
+                patternedPen.start(event,pointerIndex,com.andyvale.notetaking.core.document.InkBrush(
+                    com.andyvale.notetaking.core.document.InkBrushFamily.PRESSURE_PEN,brush.colorIntArgb.toLong() and 0xffffffffL,brush.size,brush.epsilon),
+                    config.pattern,requireNotNull(page).id,viewToDocument)
+                return true
+            }
             activeStrokeId = inProgressView.startStroke(
                 event,
                 activePointerId,
@@ -1168,6 +1184,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         }
         when (mode) {
             ActiveMode.PEN -> {
+                if(patternedPen.isCapturing) { patternedPen.append(event,pointerIndex);return true }
                 val strokeId = activeStrokeId ?: return true
                 val predicted = motionPredictor.predict()
                 try {
@@ -1188,9 +1205,21 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             return true
         }
         when (mode) {
-            ActiveMode.PEN -> activeStrokeId?.let { strokeId ->
-                pendingPenCompletion+=strokeId
-                inProgressView.finishStroke(event, activePointerId, strokeId)
+            ActiveMode.PEN -> {
+                if(patternedPen.isCapturing) {
+                    val index=event.findPointerIndex(activePointerId)
+                    if(index>=0)patternedPen.finish(event,index)?.let { captured ->
+                        val publication=requireNotNull(captured.pageId) to captured.samples
+                        pendingPenPublication+=publication
+                        val accepted=onStrokeCompleted(captured)
+                        if(!accepted)patternedPen.reject(captured.samples)
+                        if(!accepted || page?.let { it.id!=captured.pageId || pageContainsCapture(it,captured.samples) }==true)
+                            pendingPenPublication.removeAll { it.second===captured.samples }
+                    } else patternedPen.cancel()
+                } else activeStrokeId?.let { strokeId ->
+                    pendingPenCompletion+=strokeId
+                    inProgressView.finishStroke(event, activePointerId, strokeId)
+                }
             }
             ActiveMode.ERASER -> {
                 val pointerIndex = event.findPointerIndex(activePointerId)
@@ -1214,6 +1243,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
 
     private fun cancelInteraction(event: MotionEvent?) {
+        patternedPen.cancel()
         activeStrokeId?.let { strokeId ->
             strokePages.remove(strokeId)
             inProgressView.cancelStroke(strokeId, event)
@@ -1277,7 +1307,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             inProgressView.motionEventToViewTransform=Matrix()
             committedView.extendSelectionPreview=true
             committedView.setTransform(currentPage,documentToView)
-            selection.setTransform(documentToView);pdfText.setTransform(documentToView);writingOverlay.setTransform(documentToView)
+            selection.setTransform(documentToView);patternedPen.setTransform(documentToView);pdfText.setTransform(documentToView);writingOverlay.setTransform(documentToView)
             refreshHoverPreview();updateStackDrawing()
             return
         }
@@ -1314,6 +1344,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         inProgressView.motionEventToViewTransform = Matrix()
         committedView.setTransform(currentPage, documentToView)
         selection.setTransform(documentToView)
+        patternedPen.setTransform(documentToView)
         pdfText.setTransform(documentToView)
         writingOverlay.setTransform(documentToView)
         refreshHoverPreview()

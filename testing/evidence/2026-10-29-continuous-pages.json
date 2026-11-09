@@ -1,0 +1,163 @@
+{
+  "date": "2026-10-29",
+  "status": "review_candidate",
+  "device": "TCL 9469X, Android 16",
+  "local": {
+    "tests": 303,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "deviceSuites": {
+    "engine/ink": {
+      "tests": 87,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "suites": [
+        {
+          "name": "com.andyvale.notetaking.engine.ink.ClipboardPerformanceTest",
+          "tests": 1,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.EraserPerformanceTest",
+          "tests": 1,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.InkEditorViewDeviceTest",
+          "tests": 20,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.InkIntersectionDeviceTest",
+          "tests": 2,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.LassoClipboardDeviceTest",
+          "tests": 14,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.LassoDeviceTest",
+          "tests": 9,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.LassoPerformanceTest",
+          "tests": 1,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.MarkdownEditingDeviceTest",
+          "tests": 3,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.PageLoadPerformanceTest",
+          "tests": 1,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.PageRenderCacheDeviceTest",
+          "tests": 3,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.PageSwitchPerformanceTest",
+          "tests": 1,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.PenShortcutsDeviceTest",
+          "tests": 4,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.PreparedOutlineDrawingDeviceTest",
+          "tests": 1,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.RectangularTextDeviceTest",
+          "tests": 8,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.TextFieldReviewDeviceTest",
+          "tests": 7,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.TextToolConsistencyDeviceTest",
+          "tests": 4,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.TransformPerformanceTest",
+          "tests": 1,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.engine.ink.TypedTextDeviceTest",
+          "tests": 6,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
+    },
+    "feature/editor": {
+      "tests": 16,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "suites": [
+        {
+          "name": "com.andyvale.notetaking.feature.editor.AdaptivePagePreloadDeviceTest",
+          "tests": 7,
+          "failures": 0,
+          "skipped": 0
+        },
+        {
+          "name": "com.andyvale.notetaking.feature.editor.ContinuousPagesDeviceTest",
+          "tests": 9,
+          "failures": 0,
+          "skipped": 0
+        }
+      ]
+    }
+  },
+  "checks": {
+    "lintDebug": "passed",
+    "assembleDebug": "passed",
+    "gitDiffCheck": "passed",
+    "androidStudioSync": "passed (2026.2.1, Gradle sync finished in IDE log)"
+  },
+  "rendering": "Yellow synthetic PDF neighbour checked in committed screenshot pixels and visually reviewed",
+  "screenshot": "2026-10-29-continuous-pages.png",
+  "limitations": [
+    "Physical stylus/palm comfort not manually accepted",
+    "No new release performance, thermal or battery claims",
+    "Production app not installed or existing library modified",
+    "Existing user changes and staging preserved; feature changes left uncommitted"
+  ]
+}

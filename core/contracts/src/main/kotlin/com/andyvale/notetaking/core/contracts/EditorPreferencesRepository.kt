@@ -51,11 +51,13 @@ data class PenColorState(
     val colors: PenColorPreferences = PenColorPreferences(),
     val isLoading: Boolean = false,
     val saveFailed: Boolean = false,
+    val lineStyle: com.andyvale.notetaking.core.document.LineStyle = com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS,
 )
 
 /** Global colors and per-note sizes; writes outlive editors without changing note revisions. */
 interface EditorPreferencesRepository {
     val penColors: StateFlow<PenColorState>
+    fun selectLineStyle(style: com.andyvale.notetaking.core.document.LineStyle)
     fun selectPenColor(argb: Int)
     fun toggleFavoriteColor(argb: Int)
     fun toolSizes(documentId: String): StateFlow<ToolSizeState>

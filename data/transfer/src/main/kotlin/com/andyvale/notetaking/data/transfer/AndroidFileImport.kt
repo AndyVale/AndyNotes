@@ -137,7 +137,10 @@ class AndroidFileImport @Inject constructor(
                             when(element) {
                                 is XoppElement.Stroke -> {
                                     charge(2048L+element.points.size*512L)
-                                    DocumentElement.NativeStroke(id,element.points.map { NativePoint(it.x,it.y) },element.baseWidth,element.segmentWidths,argb(element.rgba),element.highlighter)
+                                    DocumentElement.NativeStroke(id,element.points.map { NativePoint(it.x,it.y) },element.baseWidth,element.segmentWidths,argb(element.rgba),element.highlighter,
+                                        if(element.dashes.isEmpty())StrokePattern() else StrokePattern(
+                                            if(element.dashes[0]/element.dashes[1]>=1f)LineStyle.DASHED else LineStyle.DOTTED,
+                                            element.dashes[0],element.dashes[1]))
                                 }
                                 is XoppElement.Text -> {
                                     // Reserve before layout, including the worst case of a line per character.

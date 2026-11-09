@@ -25,6 +25,8 @@ import com.andyvale.notetaking.core.contracts.IdentityGenerator
 import com.andyvale.notetaking.core.contracts.OpenDocumentOutcome
 import com.andyvale.notetaking.core.contracts.SaveStatus
 import com.andyvale.notetaking.core.document.DocumentCommand
+import com.andyvale.notetaking.core.document.captureOrderOrNull
+import com.andyvale.notetaking.core.document.patterned
 import com.andyvale.notetaking.core.document.DocumentElement
 import com.andyvale.notetaking.core.document.NoteDocument
 import com.andyvale.notetaking.core.document.NoteLayer
@@ -541,6 +543,8 @@ class EditorViewModel @AssistedInject constructor(
         if (mutableUiState.value.toolSizes.saveFailed) preferences.retryToolSizes(documentId)
     }
 
+    fun selectLineStyle(style:com.andyvale.notetaking.core.document.LineStyle) = preferences.selectLineStyle(style)
+
     fun selectPenSize(size: PenSize) {
         if (preferences.toolSizes(documentId).value.isLoading) return
         preferences.selectPenSize(documentId, size.value)
@@ -566,7 +570,7 @@ class EditorViewModel @AssistedInject constructor(
     fun eraseElements(edit:com.andyvale.notetaking.engine.ink.ElementErase):Boolean {
         val current=session ?: return reject("The note is not ready yet.")
         val replacements=edit.replacements.mapValues { (_,pieces) -> pieces.map { source ->
-            source.withIdentity(identityGenerator.nextIdentity(),(source as? DocumentElement.InkStroke)?.captureOrder ?: 0L)
+            source.withIdentity(identityGenerator.nextIdentity(),source.captureOrderOrNull ?: 0L)
         } }
         return submit(current,DocumentCommand.EraseElementParts(identityGenerator.nextIdentity(),edit.pageId,edit.expected,replacements))
     }
@@ -592,8 +596,8 @@ class EditorViewModel @AssistedInject constructor(
         val nextCaptureOrder = page.layers
             .asSequence()
             .flatMap { it.elements.asSequence() }
-            .filterIsInstance<DocumentElement.InkStroke>()
-            .maxOfOrNull { it.captureOrder }
+            .mapNotNull { it.captureOrderOrNull }
+            .maxOrNull()
             ?.plus(1)
             ?: 0
         val stroke = DocumentElement.InkStroke(
@@ -602,6 +606,10 @@ class EditorViewModel @AssistedInject constructor(
             samples = capturedStroke.samples,
             captureOrder = nextCaptureOrder,
         )
+        if(capturedStroke.pattern.style!=com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS) {
+            return submit(currentSession,DocumentCommand.EditElements(identityGenerator.nextIdentity(),page.id,
+                emptyMap(),emptyMap(),mapOf(layer.id to listOf(stroke.patterned(capturedStroke.pattern)))))
+        }
         return submit(
             currentSession,
             DocumentCommand.AddStroke(

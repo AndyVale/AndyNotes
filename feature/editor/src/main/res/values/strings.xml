@@ -140,4 +140,7 @@
     <string name="editor_text_preferences_retry">Text format preference could not be saved. Retry</string>
     <string name="editor_page_edit_retry">Preparing the page. Lift the pen and try again.</string>
     <string name="editor_history_transfer_confirm">%1$s moves objects between pages %2$s, including content outside the current view. Apply this action?</string>
+    <string name="editor_line_continuous">Continuous line</string>
+    <string name="editor_line_dashed">Dashed line</string>
+    <string name="editor_line_dotted">Dotted line</string>
 </resources>

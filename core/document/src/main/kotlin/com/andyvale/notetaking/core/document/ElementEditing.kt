@@ -26,7 +26,7 @@ fun DocumentElement.requireValidElement(): DocumentElement = apply {
 
 fun DocumentElement.withIdentity(identity: String, captureOrder: Long): DocumentElement = when (this) {
     is DocumentElement.NativeGraphic -> copy(id = identity)
-    is DocumentElement.NativeStroke -> copy(id = identity).also { it.geometryValidated=geometryValidated }
+    is DocumentElement.NativeStroke -> copy(id = identity, sourceInk=sourceInk?.copy(id=identity,captureOrder=captureOrder)).also { it.geometryValidated=geometryValidated }
     is DocumentElement.InkStroke -> copy(id = identity, captureOrder = captureOrder)
     is DocumentElement.TextElement -> copy(id = identity)
 }

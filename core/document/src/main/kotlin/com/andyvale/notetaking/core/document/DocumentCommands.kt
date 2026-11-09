@@ -128,20 +128,20 @@ fun NoteDocument.applyCommand(
         if (updatedAtEpochMillis < createdAtEpochMillis) return CommandResult.Rejected("Invalid edit time.")
         try {
             val identities = pages.flatMap { it.layers }.flatMap { it.elements }.mapTo(HashSet()) { it.id }
-            val lastOrder = page.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.InkStroke>().maxOfOrNull { it.captureOrder } ?: -1L
+            val lastOrder = page.layers.flatMap { it.elements }.mapNotNull { it.captureOrderOrNull }.maxOrNull() ?: -1L
             val orders = hashSetOf<Long>()
             command.insertions.values.flatten().forEach { element ->
                 element.requireValidElement()
                 require(identities.add(element.id)) { "Copies require new identities." }
-                if (element is DocumentElement.InkStroke)
-                    require(element.captureOrder > lastOrder && orders.add(element.captureOrder)) { "Copies require new capture order." }
+                element.captureOrderOrNull?.let { order ->
+                    require(order > lastOrder && orders.add(order)) { "Copies require new capture order." }
+                }
             }
             command.replacements.forEach { (id, element) -> element?.let {
                 require(it.id == id); it.requireValidElement()
                 val source = originals.getValue(id)
                 require(source::class == it::class) { "An edit cannot change object type." }
-                if (source is DocumentElement.InkStroke && it is DocumentElement.InkStroke)
-                    require(source.captureOrder == it.captureOrder)
+                require(source.captureOrderOrNull == it.captureOrderOrNull)
             } }
         } catch (failure: IllegalArgumentException) {
             return CommandResult.Rejected(failure.message ?: "Invalid object edit.")
