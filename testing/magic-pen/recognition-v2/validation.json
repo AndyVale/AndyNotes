@@ -1,0 +1,150 @@
+{
+  "date": "2026-11-09",
+  "milestone": "2 review correction; milestone 3 not started",
+  "recognition_version": 2,
+  "records": {
+    "document": 12,
+    "page": 8,
+    "draft": 6,
+    "preferences": 4,
+    "legacy_readers_retained": true
+  },
+  "local_tests_by_module": {
+    "app": {
+      "tests": 3,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "core/contracts": {
+      "tests": 3,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "core/document": {
+      "tests": 94,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "data/library": {
+      "tests": 91,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "engine/ink": {
+      "tests": 71,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "engine/recognition": {
+      "tests": 9,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "engine/text": {
+      "tests": 6,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/settings": {
+      "tests": 5,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/library": {
+      "tests": 22,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/editor": {
+      "tests": 71,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "format/xopp": {
+      "tests": 15,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "local_total": 390,
+  "device": "TCL 9469X, physical tablet, synthetic stylus input",
+  "device_groups": {
+    "device-final": {
+      "passed": 5,
+      "failures": 0
+    },
+    "editor-device": {
+      "passed": 13,
+      "failures": 0
+    },
+    "ink-device": {
+      "passed": 11,
+      "failures": 0
+    },
+    "curved-device": {
+      "passed": 1,
+      "failures": 0
+    }
+  },
+  "device_total": 30,
+  "local_build": "test testDebugUnitTest lintDebug assembleDebug with -PxoppProof=true; BUILD SUCCESSFUL; unchanged tasks reused",
+  "ide": "Android Studio Rabbit 1 / 2026.2.1: actual Gradle sync finished successfully; proof APK cold-launched on TCL and library layout verified",
+  "desktop": "Official Xournal++ 1.3.8 / 938bdb8d, fresh CLI process with controlled fonts/XDG directories",
+  "pdf_and_native": {
+    "vector_paints": {
+      "magic-v2-VIEWING_PRINTING.pdf": 8,
+      "magic-v2-WITH_ANNOTATIONS.pdf": 8,
+      "magic-v2-native.pdf": 29
+    },
+    "android_modes_pixel_identical": true,
+    "native_coverage_with_one_pixel_tolerance": [
+      1.0,
+      1.0
+    ],
+    "editable_native_strokes": 28
+  },
+  "private_data": {
+    "production_accessed": false,
+    "backup_location": "private temporary directory outside Git",
+    "restoration": "Verified binary-safe exec-in restore; initial shell-piped transfer failed and was retried from intact backup",
+    "original_files_backed_up_and_restored_byte_for_byte": 11,
+    "note_and_preference_files_unchanged_after_cold_launch": 10,
+    "derived_androidx_profile_flag_updated_after_launch": 1
+  },
+  "regression_findings": [
+    "Exact RDP vertex count and strict angle/edge gates excluded natural polygons",
+    "Whole-stroke simplification lost short arrowheads",
+    "Sparse tablet flick exposed a too-tight local head-angle cutoff; dedicated shallow-flick and near-collinear negatives added",
+    "Synthetic tablet input initially landed outside centered paper; fixture repositioned",
+    "Cubic endpoint floating-point interpolation corrected to retain exact canonical endpoints"
+  ],
+  "limits": [
+    "No physical-pen feel/accuracy or palm acceptance claimed",
+    "No release-like latency benchmark claimed",
+    "Native GUI edit/save/reimport remains milestone 3 acceptance",
+    "No production XOPP export UI or companion metadata added",
+    "New records cannot be read by older builds; code rollback is not a data downgrade"
+  ],
+  "sha256": {
+    "README.md": "8a53b72437f012638e9fa8ff2f3cd72483ad2af5b6f97ba307473193ad29f943",
+    "annotations.png": "fe0425623935339b51b536ef77bd217170766fb970f2f449eecf45ed04a5505e",
+    "magic-v2-VIEWING_PRINTING.pdf": "54523835f0eb9da04382c488765775e94de4f15c0fd068f9683dd6a9a6095744",
+    "magic-v2-WITH_ANNOTATIONS.pdf": "89e488bb32db1ec858563b0fcceabd010247b9e8b831418cf7a3c7a53a506466",
+    "magic-v2-native.pdf": "08ee29a2b938ecaf6cb8b09d62415ee84c83c41cffc3f2e9ab5d18839dfbc827",
+    "magic-v2-projections.xopp": "3675ed228687b9cda6515061bb550f06ad5e54aa4aa338d2b558720113e1a412",
+    "native.png": "d012d8c39edcf4e38e3f177237c871d098fd1eadf71377f68a2d7a968d9242b3",
+    "verify_evidence.py": "19cd87411848cfa97b5c7eee707a99bd0e9b120b4de9638b1f9f38d7a454a83b",
+    "viewing.png": "fe0425623935339b51b536ef77bd217170766fb970f2f449eecf45ed04a5505e"
+  }
+}

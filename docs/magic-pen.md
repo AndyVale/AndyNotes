@@ -14,19 +14,34 @@ Supported fits are lines, circles, ellipses, rectangles, triangles and open-head
 arrows. Fits retain orientation and remain unfilled. Uncertain input, exceptions,
 queue overflow and expired history candidates remain freehand.
 
-For an arrow, keep the pen down: tail → tip → first wing → tip → second wing.
-Reverse and other equivalent traversals of the same open-head graph are accepted.
-Separate contacts are independent candidates; they are never merged into an arrow.
-Closed triangle heads and unsupported doodles stay freehand.
+New arrows accept a straight or curved shaft and a clear backward head flick, or
+an open two-wing head. Keep the pen down throughout; separate contacts are never
+joined. Reverse and equivalent retraced traversals remain supported. New heads
+are symmetric open Vs with a 60° opening; the drawn head determines their size,
+and the shaft's terminal tangent determines direction. A smooth hook, an almost
+collinear retrace, or a curve with no head evidence stays freehand. Curved shafts
+are gently fitted, not forced into circular arcs. Closed triangle heads remain
+unsupported. Previously saved arrows keep their original heads and geometry.
 
-The replaceable `ShapeRecognizer` contract receives completed immutable observed
-samples. Its implemented provider, in `engine:recognition`, uses bounded geometric
-resampling, contour simplification, radial/turn checks and an arrow junction graph.
-There is no model, network service or external recognition dependency. The current
-conservative gates require 5–100,000 samples and a span of at least 12 document
-points and four nominal pen widths. Tests cover rotations, reverse capture order,
-open contours, self crossings, scribbles and a Y that must not become an arrow.
-These synthetic fixtures do not establish real handwriting accuracy.
+The replaceable `ShapeRecognizer` receives completed immutable observed samples.
+Version **2** uses circular straw corner proposals and whole-contour fitting,
+rather than requiring RDP to produce exactly three/four corners. Rectangle fits
+constrain orthogonal sides and search orientation using all contour samples;
+triangle proposals are refitted against three supported sides. Closure, edge
+coverage, traversal length, residual error and competing candidates control
+fallback. Rounded corners, small gaps/overshoots and narrow shapes have explicit
+regressions. Ellipses use bounded geometric refinement from an oriented initial
+fit, checked for winding, coverage and residual error. This is not a direct port
+of IStraw or the Fitzgibbon algebraic ellipse fitter.
+
+Arrow head evidence is extracted separately with a physically capped simplification
+tolerance, before whole-stroke uniform resampling can erase a short head. Three
+observed samples suffice for a sparse shaft/tip/flick candidate. Large captures
+retain a bounded combination of uniform observations and local turn observations.
+There is no model, network service or external recognition dependency. The existing
+12-document-point/four-pen-width minimum span and 100,000-sample maximum remain.
+The published papers motivate the approach; synthetic fixtures do not establish
+real-user recognition accuracy or guarantee every handwriting style will match.
 
 One worker lane handles at most eight waiting candidates. Geometry preparation
 also runs on that lane. Publication waits for live editor interaction to finish;
@@ -36,9 +51,12 @@ replacement commands, preserving the existing canvas and wet-to-dry handoff.
 ## Representation, editing and history
 
 `ShapeGeometry` stores explicit document-space anchors and the fitted family.
-Ellipses use a center and two axis endpoints; arrows use a tail, tip and two wings.
+Ellipses use a center and two axis endpoints. Arrows retain tail, tip and two
+explicit wings, with an optional shaft of at most 32 cubic Bézier pieces.
 Rendering and interchange use a checked vector projection. Elliptic projections
-use 64–4096 segments with a sub-point approximation target. A fork has explicit
+use 64–4096 segments. Cubic shafts use adaptive subdivision with a 0.1-point
+flatness target and a bounded subdivision depth. The head break is derived from
+the current shaft projection, including after scaling/stretching. A fork has explicit
 path breaks so a retraced source edge is painted only once. Pattern phase advances
 by path length and skips breaks. Current canonical shape anchors are transformed
 with the existing selection operations; an ellipse may result from stretching a
@@ -71,9 +89,9 @@ average recorded pressure; Regular pressure variation is unchanged.
 
 ## Persistence and exchange
 
-New writes use document schema **11**, page record **7**, draft record **5** and
-editor preferences **4**. Existing document schemas 1–10, page records 1–6,
-drafts 1–4 and preference records 1–3 remain readable. Old elements have no
+New writes use document schema **12**, page record **8**, draft record **6** and
+editor preferences **4**. Existing document schemas 1–11, page records 1–7,
+drafts 1–5 and preference records 1–3 remain readable. Old elements have no
 recognition metadata and mode defaults to Regular. Migration/recovery keeps the
 previous verified revision. Previous builds cannot read these new document or
 draft records; reverting code does not downgrade saved data.
@@ -134,3 +152,17 @@ signed-angle source, and invoke the native renderer with signed/boundary angles 
 raw sensor limits. The legacy reopen regression reproduces the original exception
 against the pre-fix adapter. The proof application's existing private data is backed
 up outside Git before device test runs and restored for the corrected-build trial.
+
+## Natural-shape review correction — 9 November 2026
+
+The previous hard vertex-count/angle/edge-length checks and four-node straight-arrow
+graph rejected natural articulations. Version 2 separates fitting from acceptance
+and head detection from shaft smoothing. Recognition version is independent from
+storage version. Existing saved fits are never re-recognized on open or Redo.
+
+Research sources: [IStraw, Xiong and LaViola](https://www.cs.ucf.edu/~jjl/pubs/final_paper.pdf),
+[Schneider's cubic curve fitting](https://lhf.impa.br/cursos/tmg/Schneider-1990.pdf),
+and [Fitzgibbon–Pilu–Fisher ellipse fitting](https://homepages.inf.ed.ac.uk/rbf/CVonline/LOCAL_COPIES/FITZGIBBON/ELLIPSE/).
+Our corner and cubic routines are fresh bounded implementations inspired by these
+approaches; ellipse refinement minimizes radial geometric residuals numerically.
+See [correction evidence](../testing/magic-pen/recognition-v2/README.md).
