@@ -38,8 +38,10 @@ class NativeStrokeGeometry private constructor(
             source.requireValid()
             if(source.pattern.style!=LineStyle.CONTINUOUS || source.pathBreaks.isNotEmpty()) {
                 val parts=(if(source.pattern.style!=LineStyle.CONTINUOUS)source.visibleMarks() else source.vectorPaths()).map(::prepare)
-                val outline=Path()
-                parts.forEach { outline.addPath(it.path) }
+                // Prepared marks may contain opposite winding directions and even-odd outlines
+                // from Path.op. Appending their contours can cancel thick overlaps. Union the
+                // painted regions instead; also paints a highlighter's self-overlap only once.
+                val outline=union(parts.map { it.path })
                 val bounds=RectF();outline.computeBounds(bounds,true)
                 return NativeStrokeGeometry(source,outline,bounds,2048L+parts.sumOf { it.estimatedBytes })
             }
@@ -54,7 +56,7 @@ class NativeStrokeGeometry private constructor(
                 val bounds=RectF();outline.computeBounds(bounds,true)
                 return NativeStrokeGeometry(source,outline,bounds,2048L+source.points.size*512L)
             }
-            var pieces=ArrayList<Path>()
+            val pieces=ArrayList<Path>()
             for (i in 0 until source.points.lastIndex) {
                 if (i % 256 == 0 && Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException()
                 val a=source.points[i];val b=source.points[i+1]
@@ -63,7 +65,13 @@ class NativeStrokeGeometry private constructor(
                 val filled=Path();paint.getFillPath(segment,filled)
                 pieces.add(filled)
             }
-            // Balanced unions avoid repeatedly unioning every new segment with the full long path.
+            outline.set(union(pieces))
+            val bounds=RectF();outline.computeBounds(bounds,true)
+            return NativeStrokeGeometry(source,outline,bounds,2048L+source.points.size*512L)
+        }
+        /** Worker-owned paths only. Balanced unions avoid repeated work against the full stroke. */
+        private fun union(paths:List<Path>):Path {
+            var pieces=paths
             while(pieces.size>1) {
                 val next=ArrayList<Path>((pieces.size+1)/2)
                 var i=0
@@ -75,9 +83,7 @@ class NativeStrokeGeometry private constructor(
                 }
                 pieces=next
             }
-            outline.set(pieces.single())
-            val bounds=RectF();outline.computeBounds(bounds,true)
-            return NativeStrokeGeometry(source,outline,bounds,2048L+source.points.size*512L)
+            return pieces.singleOrNull() ?: Path()
         }
     }
 }
