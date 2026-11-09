@@ -91,6 +91,49 @@ class MagicPenUiTest {
             if(visit==0)compose.onNodeWithText("Back").performClick()
         }
     }
+    @Test fun sparseBackwardFlickAndCurvedArrowRecognizeThroughRealStylusInputAndReopen():Unit=runBlocking {
+        val title="Synthetic natural Magic regression ${System.nanoTime()}"
+        val id=(repository.createBlankDocument(title) as CreateDocumentOutcome.Created).documentId
+        val session=(repository.openDocument(id) as OpenDocumentOutcome.Opened).session
+        compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Open note $title").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Open note $title").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("pen_tool").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("pen_tool").performTouchInput { longClick() }
+        compose.onNodeWithText("Magic").performClick()
+        compose.onNodeWithContentDescription("Dashed line").performClick()
+        compose.onNodeWithTag("pen_tool").performClick()
+        var captured:com.andyvale.notetaking.engine.ink.CapturedStroke?=null
+        var metrics=""
+        compose.runOnIdle {
+            val ink=checkNotNull(findInk(compose.activity.window.decorView))
+            metrics="${ink.width}x${ink.height} page=${ink.editingPageId!=null} stack=${ink.continuousMode}"
+            val complete=ink.onStrokeCompleted
+            ink.onStrokeCompleted={ value->captured=value;complete(value) }
+            draw(ink,listOf(.40f to .40f,.60f to .40f,.565f to .42f).map { it.first*ink.width to it.second*ink.height })
+        }
+        try {
+            compose.waitUntil(15000) { (session.state.value.document.pages.single().layers.single().elements.singleOrNull() as? DocumentElement.NativeStroke)?.recognition?.geometry?.kind==ShapeKind.ARROW }
+        } catch(error:ComposeTimeoutException) {
+            throw AssertionError("Synthetic input: $metrics capturedSamples=${captured?.samples?.size} mode=${captured?.penMode} count=${session.state.value.document.pages.single().layers.single().elements.size}",error)
+        }
+        compose.runOnIdle {
+            val ink=checkNotNull(findInk(compose.activity.window.decorView))
+            val shaft=List(35) { i -> val t=i/34.0;(.40+ .2*t).toFloat()*ink.width to (.50+.05*sin(PI*t)).toFloat()*ink.height }
+            val tip=shaft.last()
+            draw(ink,shaft+listOf(tip.first-.015f*ink.width to tip.second+.035f*ink.height,tip,tip.first-.05f*ink.width to tip.second))
+        }
+        compose.waitUntil(15000) { (session.state.value.document.pages.single().layers.single().elements.lastOrNull() as? DocumentElement.NativeStroke)?.recognition?.geometry?.arrowShaft?.isNotEmpty()==true }
+        val durable=checkNotNull(repository.durableSnapshot(id));val shapes=durable.pages.single().layers.single().elements.map { it as DocumentElement.NativeStroke }
+        assertEquals(2,shapes.size)
+        assertTrue(shapes.all { it.pattern.style==LineStyle.DASHED && it.recognition?.recognitionVersion==2 })
+        assertEquals(3,shapes.first().recognition!!.original.samples.size)
+        compose.onNodeWithText("Back").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Open note $title").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Open note $title").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("pen_tool").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        assertEquals(durable,repository.durableSnapshot(id))
+    }
     private fun findInk(view:View):InkEditorView? {
         if(view is InkEditorView)return view
         if(view is ViewGroup)for(i in 0 until view.childCount)findInk(view.getChildAt(i))?.let { return it }

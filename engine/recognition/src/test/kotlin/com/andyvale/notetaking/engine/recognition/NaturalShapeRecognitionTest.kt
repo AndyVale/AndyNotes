@@ -1,0 +1,87 @@
+package com.andyvale.notetaking.engine.recognition
+
+import com.andyvale.notetaking.core.document.*
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.*
+
+/** Synthetic articulation regressions, not a claim of measured user recognition accuracy. */
+class NaturalShapeRecognitionTest {
+    private val recognizer=GeometricShapeRecognizer()
+    private fun stroke(p:List<NativePoint>)=DocumentElement.InkStroke("test",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff000000,1f,.01f),p.mapIndexed { i,v->StrokeSample(v.x,v.y,i*4L,.5f) },1)
+    private fun path(vararg v:Pair<Int,Int>,steps:Int=8)=v.toList().zipWithNext().flatMap { (a,b)->List(steps) { i->mix(NativePoint(a.first.toFloat(),a.second.toFloat()),NativePoint(b.first.toFloat(),b.second.toFloat()),i.toDouble()/steps) } }+NativePoint(v.last().first.toFloat(),v.last().second.toFloat())
+    private fun expect(kind:ShapeKind,p:List<NativePoint>,label:String=""):ShapeGeometry {
+        val result=recognizer.recognize(stroke(p));assertEquals(label,kind,result?.kind);return checkNotNull(result)
+    }
+    @Test fun closedShapesAcceptEveryContourSeamWindingAndRotation() {
+        val fixtures=listOf(ShapeKind.RECTANGLE to path(0 to 0,160 to 0,160 to 80,0 to 80,0 to 0),ShapeKind.TRIANGLE to path(0 to 100,80 to 0,170 to 100,0 to 100))
+        fixtures.forEach { (kind,closed)->
+            val ring=closed.dropLast(1)
+            for(seam in ring.indices step 3)for(reverse in listOf(false,true))for(angle in listOf(0.0,.43,1.4)) {
+                val ordered=ring.drop(seam)+ring.take(seam)
+                val input=(if(reverse)ordered.reversed() else ordered).let { it+it.first() }.map { NativePoint((300+it.x*cos(angle)-it.y*sin(angle)).toFloat(),(300+it.x*sin(angle)+it.y*cos(angle)).toFloat()) }
+                expect(kind,input,"$kind seam=$seam reverse=$reverse angle=$angle")
+            }
+        }
+    }
+    @Test fun polygonsAcceptImperfectAnglesNarrowSidesGapsAndRoundedCorners() {
+        val rectangles=listOf(
+            path(0 to 0,160 to 3,178 to 100,-3 to 96,0 to 0),
+            path(0 to 0,240 to 0,240 to 30,0 to 30,0 to 0),
+            path(70 to 0,152 to 2,160 to 10,159 to 88,150 to 96,8 to 94,0 to 86,1 to 10,9 to 0,64 to 0),
+            path(0 to 0,160 to 0,160 to 90,0 to 90,0 to -8),
+        )
+        rectangles.forEachIndexed { i,p->expect(ShapeKind.RECTANGLE,p,"rectangle $i") }
+        val triangles=listOf(path(0 to 0,240 to 0,100 to 25,0 to 0),path(0 to 95,70 to 3,78 to 0,86 to 6,155 to 98,148 to 103,7 to 101,0 to 95),path(40 to 100,0 to 100,80 to 0,170 to 100,45 to 100))
+        triangles.forEachIndexed { i,p->expect(ShapeKind.TRIANGLE,p,"triangle $i") }
+    }
+    @Test fun fastSmallAsymmetricAndOneFlickHeadsBecomeFixedSymmetricHeads() {
+        val arrows=listOf(
+            path(0 to 0,200 to 0,186 to 9,200 to 0,183 to -6,steps=1),
+            path(0 to 0,200 to 0,170 to 19,steps=1),
+            path(0 to 0,200 to 0,165 to 8,steps=1), // Fast shallow flick; still visibly distinct from retracing.
+            path(170 to -19,200 to 0,0 to 0,200 to 0,171 to 26,steps=2),
+            path(0 to 0,200 to 0,166 to 28,200 to 0,180 to -15,steps=2),
+        )
+        arrows.forEachIndexed { i,p->
+            val geometry=expect(ShapeKind.ARROW,p,"arrow $i");val tip=geometry.anchors[1];val a=geometry.anchors[2];val b=geometry.anchors[3]
+            assertEquals(distance(tip,a),distance(tip,b),.001)
+            val dot=((a.x-tip.x)*(b.x-tip.x)+(a.y-tip.y)*(b.y-tip.y))/(distance(tip,a)*distance(tip,b))
+            assertEquals(.5,dot,.001)
+        }
+    }
+    @Test fun curvedShaftIsPreservedAndHeadFollowsItsTerminalTangent() {
+        val shaft=List(35) { i->val t=i/34.0;NativePoint((200*t).toFloat(),(65*sin(PI*t)).toFloat()) }
+        val input=shaft+path(200 to 0,185 to 37,200 to 0,160 to 5).drop(1)
+        val headFirst=listOf(NativePoint(185f,37f))+shaft.reversed()+shaft.drop(1)+NativePoint(160f,5f)
+        for(p in listOf(input,input.reversed(),headFirst)) {
+            val shape=expect(ShapeKind.ARROW,p)
+            assertTrue(shape.arrowShaft.isNotEmpty())
+            assertTrue(shape.outline().maxOf { it.y }>50)
+            val curve=shape.arrowShaft.last();val tip=shape.anchors[1]
+            val headMiddle=mix(shape.anchors[2],shape.anchors[3],.5)
+            val axis=NativePoint(tip.x-curve.control2.x,tip.y-curve.control2.y)
+            val back=NativePoint(tip.x-headMiddle.x,tip.y-headMiddle.y)
+            assertEquals(0.0,(axis.x*back.y-axis.y*back.x).toDouble(),.02)
+        }
+    }
+    @Test fun ordinaryCurvesHooksHandwritingAndCrossedPolygonsRemainFreehand() {
+        val negatives=listOf(
+            List(45) { i->val t=PI*1.5*i/44;NativePoint((70*cos(t)).toFloat(),(70*sin(t)).toFloat()) },
+            List(45) { i->val t=PI*i/44;NativePoint((100*sin(t)).toFloat(),(80*(1-cos(t))).toFloat()) },
+            path(0 to 0,80 to 0,120 to -30,80 to 0,120 to 30),
+            path(0 to 0,100 to 100,0 to 100,100 to 0,0 to 0),
+            path(0 to 100,40 to 0,80 to 100,0 to 35,80 to 35,0 to 100),
+            path(0 to 0,25 to 50,55 to -20,85 to 40,130 to 0),
+            path(0 to 0,200 to 0,190 to 1),
+            path(0 to 0,200 to 0,180 to 2),
+        )
+        negatives.forEachIndexed { i,p->assertNull("negative $i",recognizer.recognize(stroke(p))) }
+    }
+    @Test fun circlesAndEllipsesTolerateWobbleAndSmallClosureGaps() {
+        for(ratio in listOf(1.0,2.0)) {
+            val p=List(80) { i->val angle=2*PI*i/83;val noise=1+.045*sin(i*1.7);NativePoint((60*ratio*cos(angle)*noise).toFloat(),(60*sin(angle)*noise).toFloat()) }
+            expect(if(ratio==1.0)ShapeKind.CIRCLE else ShapeKind.ELLIPSE,p)
+        }
+    }
+}

@@ -14,7 +14,7 @@ internal data class PageBlob(val sha256:String,val bytes:Long)
 /** Versioned application-owned page records; sample fields retain their original bits. */
 internal object PageBinaryCodec {
     private const val MAGIC=0x4E544950 // NTIP
-    private const val VERSION=7
+    private const val VERSION=8
     const val MAX_PAGE_BYTES=256L*1024*1024
 
     fun write(file:File,layers:List<NoteLayer>):PageBlob {

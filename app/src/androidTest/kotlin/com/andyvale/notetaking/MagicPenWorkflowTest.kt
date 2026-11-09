@@ -37,7 +37,7 @@ class MagicPenWorkflowTest {
         val id=(repository.createBlankDocument("Synthetic Magic pen proof") as CreateDocumentOutcome.Created).documentId
         val owner=ViewModelStore();val calls=AtomicInteger()
         val vm=withContext(Dispatchers.Main) {
-            EditorViewModel(id,repository,identities,preferences,shapeRecognizer=ShapeRecognizer { calls.incrementAndGet();recognizer.recognize(it) }).also { owner.put("proof",it) }
+            EditorViewModel(id,repository,identities,preferences,shapeRecognizer=object:ShapeRecognizer { override val version get()=recognizer.version;override fun recognize(source:DocumentElement.InkStroke):ShapeGeometry? { calls.incrementAndGet();return recognizer.recognize(source) } }).also { owner.put("proof",it) }
         }
         try {
             await { vm.uiState.value.document!=null }
@@ -49,6 +49,9 @@ class MagicPenWorkflowTest {
                 ShapeKind.RECTANGLE to path(0f to 0f,140f to 0f,140f to 80f,0f to 80f,0f to 0f),
                 ShapeKind.TRIANGLE to path(0f to 90f,65f to 0f,140f to 90f,0f to 90f),
                 ShapeKind.ARROW to path(0f to 40f,150f to 40f,110f to 10f,150f to 40f,110f to 70f),
+                ShapeKind.ARROW to (List(35) { i -> val t=i/34.0;NativePoint((200*t).toFloat(),(65*sin(PI*t)).toFloat()) }+
+                    path(200f to 0f,185f to 37f,200f to 0f,160f to 5f).drop(1)),
+                ShapeKind.ARROW to listOf(NativePoint(0f,40f),NativePoint(150f,40f),NativePoint(125f,60f)),
             )
             val brush=InkBrush(InkBrushFamily.PRESSURE_PEN,0xff123456,1.4f,.01f)
             for((index,fixture) in fixtures.withIndex()) {
@@ -62,26 +65,28 @@ class MagicPenWorkflowTest {
                 val shape=withContext(Dispatchers.Main) { vm.uiState.value.document!!.pages.single().layers.single().elements.last() as DocumentElement.NativeStroke }
                 assertEquals(fixture.first,shape.recognition!!.geometry.kind)
                 assertEquals(samples,shape.recognition!!.original.samples)
-                if(index==0) {
+                assertEquals(2,shape.recognition!!.recognitionVersion)
+                if(index==6)assertTrue(shape.recognition!!.geometry.arrowShaft.isNotEmpty())
+                if(index==0 || index==6) {
                     val count=calls.get()
                     withContext(Dispatchers.Main) { vm.setVisiblePages(setOf(pageId));vm.undo() }
-                    await { vm.uiState.value.document!!.pages.single().layers.single().elements.single() is DocumentElement.InkStroke }
+                    await { vm.uiState.value.document!!.pages.single().layers.single().elements.last() is DocumentElement.InkStroke }
                     withContext(Dispatchers.Main) { vm.undo() }
-                    await { vm.uiState.value.document!!.pages.single().layers.single().elements.isEmpty() }
+                    await { vm.uiState.value.document!!.pages.single().layers.single().elements.size==index }
                     withContext(Dispatchers.Main) { vm.redo();vm.redo() }
-                    await { (vm.uiState.value.document!!.pages.single().layers.single().elements.single() as? DocumentElement.NativeStroke)?.recognition!=null }
+                    await { (vm.uiState.value.document!!.pages.single().layers.single().elements.last() as? DocumentElement.NativeStroke)?.recognition!=null }
                     assertEquals(count,calls.get())
-                    assertEquals(shape,withContext(Dispatchers.Main) { vm.uiState.value.document!!.pages.single().layers.single().elements.single() })
+                    assertEquals(shape,withContext(Dispatchers.Main) { vm.uiState.value.document!!.pages.single().layers.single().elements.last() })
                 }
             }
             val durable=checkNotNull(repository.durableSnapshot(id))
-            assertEquals(6,durable.pages.single().layers.single().elements.size)
+            assertEquals(8,durable.pages.single().layers.single().elements.size)
             for(mode in PdfExportMode.entries) {
-                val uri=destination("magic-${mode.name}.pdf","application/pdf")
+                val uri=destination("magic-v2-${mode.name}.pdf","application/pdf")
                 assertEquals(PdfExportOutcome.Exported,pdf.exportPdf(id,uri.toString(),mode) {})
             }
             // Test-only exchange fixture, built from the same durable geometry. Production export is milestone 3.
-            val uri=destination("magic-projections.xopp","application/x-xopp")
+            val uri=destination("magic-v2-projections.xopp","application/x-xopp")
             context.contentResolver.openOutputStream(uri)!!.use { raw -> GZIPOutputStream(raw).use { gzip ->
                 val xml=android.util.Xml.newSerializer();xml.setOutput(gzip,"UTF-8");xml.startDocument("UTF-8",true)
                 xml.startTag(null,"xournal").attribute(null,"fileversion","4")

@@ -27,7 +27,7 @@ fun DocumentElement.NativeStroke.requireValid(): DocumentElement.NativeStroke = 
             kotlin.math.abs(a.x-b.x)<=maxOf(.001f,a.x.ulp*2) &&
                 kotlin.math.abs(a.y-b.y)<=maxOf(.001f,a.y.ulp*2)
         }) { "Shape projection differs from its explicit geometry." }
-        require(pathBreaks==if(metadata.geometry.kind==ShapeKind.ARROW)listOf(3) else emptyList<Int>())
+        require(pathBreaks==metadata.geometry.pathBreaks())
     }
     geometryValidated=true
     }
@@ -44,6 +44,7 @@ fun StrokeTransform.apply(stroke: DocumentElement.NativeStroke): DocumentElement
         pattern = stroke.pattern.scaled(scale),
         sourceInk = stroke.sourceInk?.let(::apply),
         recognition = recognition,
+        pathBreaks = recognition?.geometry?.pathBreaks() ?: stroke.pathBreaks,
         baseWidth = stroke.baseWidth * scale,
         segmentWidths = stroke.segmentWidths.map { it * scale },
     ).requireValid()
