@@ -14,7 +14,7 @@ internal class RichFontSpan(private val face:Typeface,private val size:Float,pri
     override fun updateMeasureState(paint:TextPaint) { paint.typeface=face;paint.textSize=size }
     override fun updateDrawState(paint:TextPaint) { updateMeasureState(paint);paint.isUnderlineText=underline }
 }
-internal class FormulaSpan(val formula:PreparedFormula,private val size:Float):ReplacementSpan() {
+internal class FormulaSpan(val formula:PreparedFormula,val size:Float,val source:String=""):ReplacementSpan() {
     override fun getSize(paint:Paint,text:CharSequence,start:Int,end:Int,fm:Paint.FontMetricsInt?):Int {
         fm?.let { metrics ->
             metrics.ascent=minOf(metrics.ascent,floor(-formula.baselineEm*size).toInt())

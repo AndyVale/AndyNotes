@@ -57,7 +57,7 @@ class AndroidFileImport @Inject constructor(
             var published=false
             var staging:File?=null
             try {
-                require(sourceTokens.size in 1..2 && sourceTokens.distinct().size==sourceTokens.size) { "Select one XOPP document and its required PDF, or one PDF document." }
+                require(sourceTokens.size in 1..3 && sourceTokens.distinct().size==sourceTokens.size) { "Select one XOPP document, its PDF dependency and optional companion metadata, or one PDF document." }
                 val selected=sourceTokens.map { token ->
                     checkActive()
                     inputs.inspect(token)
@@ -86,7 +86,8 @@ class AndroidFileImport @Inject constructor(
                 val formulaCount=parsed.pages.sumOf { p -> p.layers.sumOf { l -> l.elements.count { it is XoppElement.Formula } } }
                 require(parsed.pages.size+formulaCount*2<=10000) { "The XOPP exceeds the supported formula composition limit." }
                 val requests=parsed.pages.mapNotNull { it.background as? XoppBackground.Pdf }.distinctBy { it.filename to it.attached }
-                val dependencies=staged.filter { it!==original }
+                val companionInput=staged.singleOrNull { it!==original && it.selected.name?.endsWith(".xopp.ntmeta.json",ignoreCase=true)==true }
+                val dependencies=staged.filter { it!==original && it!==companionInput }
                 var pdfReference:PdfAssetReference?=null
                 var pdfMetadata:List<List<Double>> = emptyList()
                 if(requests.isNotEmpty()) {
@@ -135,6 +136,10 @@ class AndroidFileImport @Inject constructor(
                             checkActive()
                             val id=identity(documentId,"$pageIndex/$layerIndex/$elementIndex")
                             when(element) {
+                                is XoppElement.Rectangle -> {
+                                    val b=element.bounds;charge(512)
+                                    DocumentElement.NativeGraphic(id,b.left,b.top,b.right-b.left,b.bottom-b.top,NativeGraphicKind.FILLED_RECTANGLE,"",rectangle=NativeRectangleStyle(argb(element.rgba),element.fillOpacity,element.strokeWidth))
+                                }
                                 is XoppElement.Stroke -> {
                                     charge(2048L+element.points.size*512L)
                                     DocumentElement.NativeStroke(id,element.points.map { NativePoint(it.x,it.y) },element.baseWidth,element.segmentWidths,argb(element.rgba),element.highlighter,
@@ -176,10 +181,68 @@ class AndroidFileImport @Inject constructor(
                 val now=System.currentTimeMillis()
                 val title=original.selected.name?.replace(Regex("(?i)\\.xopp$"),"")?.take(200)?.let { runCatching { normalizeLibraryName(it) }.getOrNull() } ?: "Imported Xournal++ note"
                 val source=ImportedSource(UUID.randomUUID().toString(),original.sha256)
-                val document=NoteDocument(documentId,title,0,now,now,pages,importedSource=source).requireValid()
+                val warnings=ArrayList<String>()
+                var restoredPages=pages
+                val companionSource=companionInput?.let { ImportedSource(UUID.randomUUID().toString(),it.sha256) }
+                if(companionInput!=null) {
+                    try {
+                        require(companionInput.file.length()<=minOf(32L*1024*1024,Runtime.getRuntime().maxMemory()/16))
+                        val metadata=kotlinx.serialization.json.Json.decodeFromString<XoppCompanion>(companionInput.file.readText())
+                        require(metadata.version==1 && metadata.pages.size==parsed.pages.size && metadata.revision>=0)
+                        val fingerprint=parsed.pages.map { projectionFingerprint(it,pdfReference?.sha256) }
+                        val nativeDuplicates=fingerprint.groupingBy { it }.eachCount()
+                        val metadataDuplicates=metadata.pages.groupingBy { it.fingerprint }.eachCount()
+                        var samples=0L
+                        val candidates=pages.mapIndexed { index,native ->
+                            val saved=metadata.pages[index]
+                            if(saved.fingerprint==fingerprint[index] && nativeDuplicates[saved.fingerprint]==1 && metadataDuplicates[saved.fingerprint]==1) {
+                                val restored=saved.source.copy(background=if(saved.source.background is PageBackground.Pdf)native.background else saved.source.background)
+                                require(restored.widthPoints==native.widthPoints && restored.heightPoints==native.heightPoints)
+                                when(val paper=restored.background) {
+                                    is PageBackground.Ruled->require(restored.heightPoints/paper.spacingPoints<=10000)
+                                    is PageBackground.SquareGrid->require((restored.widthPoints+restored.heightPoints)/paper.spacingPoints<=10000)
+                                    is PageBackground.XoppPaper->if(paper.style==XoppPaperStyle.DOTTED)require((restored.widthPoints/14.17)*(restored.heightPoints/14.17)<=200000)
+                                    else->Unit
+                                }
+                                var restoredPreparation=8192L
+                                restored.layers.forEach { layer->layer.elements.forEach { value->
+                                    checkActive();value.requireValidElement()
+                                    when(value) {
+                                        is DocumentElement.InkStroke->{samples+=value.samples.size;restoredPreparation+=2048L+value.samples.size*256L}
+                                        is DocumentElement.NativeStroke->{ samples+=value.points.size+(value.sourceInk?.samples?.size ?: 0)+(value.recognition?.original?.samples?.size ?: 0);restoredPreparation+=2048L+value.points.size*512L }
+                                        is DocumentElement.TextElement->{restoredPreparation+=2048L+value.text.length*80L;typesetter.prepare(value)}
+                                        is DocumentElement.NativeGraphic-> {
+                                            restoredPreparation+=if(value.kind==NativeGraphicKind.PNG_IMAGE) {
+                                                val bitmap=NativeGraphicRenderer.decodePng(Base64.getDecoder().decode(value.encodedAsset))
+                                                try { bitmap.allocationByteCount.toLong()+2048 } finally { bitmap.recycle() }
+                                            } else if(value.kind==NativeGraphicKind.PDF_FORMULA)16L*1024*1024 else 512
+                                            // Companion graphics must use cache bytes admitted from the actual projection.
+                                            if(value.kind!=NativeGraphicKind.FILLED_RECTANGLE) {
+                                                val digest=sha256(Base64.getDecoder().decode(value.encodedAsset))
+                                                val admitted=parsed.pages[index].layers.flatMap { it.elements }.any { e -> when(e) {
+                                                    is XoppElement.Image->digest==sha256(e.encoded)
+                                                    is XoppElement.Formula->digest==sha256(e.encoded)
+                                                    else->false
+                                                } }
+                                                require(admitted)
+                                            }
+                                        }
+                                    }
+                                    require(samples<=1000000 && restoredPreparation<=64L*1024*1024)
+                                } }
+                                restored
+                            } else { warnings+="Some companion metadata did not match the desktop projection. Current native objects were imported.";native }
+                        }
+                        NoteDocument(documentId,title,0,now,now,candidates).requireValid()
+                        restoredPages=candidates
+                    } catch(cancelled:CancellationException) { throw cancelled }
+                    catch(_:Exception) { warnings+="Companion metadata was invalid or unsupported. Current native objects were imported." }
+                }
+                val document=NoteDocument(documentId,title,0,now,now,restoredPages,importedSource=source,importedCompanion=companionSource,importWarnings=warnings.distinct()).requireValid()
                 checkActive();progress(PdfProgress("Saving validated XOPP note…",canCancel=false))
                 original.file.inputStream().use { assets.putOriginal(documentId,source,it) }
                 pdfReference?.let { reference -> dependencies.single().file.inputStream().use { assets.putPdf(reference,it) } }
+                if(companionSource!=null && companionInput!=null)companionInput.file.inputStream().use { assets.putOriginal(documentId,companionSource,it) }
                 when(val outcome=repository.importDocument(document,parentFolderId)) {
                     is CreateDocumentOutcome.Created -> { published=true;PdfImportOutcome.Imported(outcome.documentId) }
                     is CreateDocumentOutcome.Failed -> PdfImportOutcome.Failed(outcome.message)

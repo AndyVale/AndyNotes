@@ -25,7 +25,13 @@ android {
     buildTypes {
         debug {
             // Synthetic XOPP acceptance installs alongside the production app and cannot open its files.
-            if (providers.gradleProperty("xoppProof").orNull == "true") {
+            if (providers.gradleProperty("xoppExportProof").orNull == "true") {
+                applicationIdSuffix = ".xoppexportproof"
+                manifestPlaceholders["applicationLabel"]="NoteTaking XOPP export proof"
+            } else if (providers.gradleProperty("xoppImportProof").orNull == "true") {
+                applicationIdSuffix = ".xoppimportproof"
+                manifestPlaceholders["applicationLabel"]="NoteTaking XOPP import proof"
+            } else if (providers.gradleProperty("xoppProof").orNull == "true") {
                 applicationIdSuffix = ".xoppproof"
                 manifestPlaceholders["applicationLabel"]="NoteTaking XOPP proof"
             }
@@ -167,4 +173,5 @@ dependencies {
 androidComponents.onVariants { variant ->
     variant.androidTest?.sources?.assets?.addStaticSourceDirectory(rootProject.file("testing/pdf/fixtures").absolutePath)
     variant.androidTest?.sources?.assets?.addStaticSourceDirectory(rootProject.file("testing/xopp/fixtures").absolutePath)
+    variant.androidTest?.sources?.assets?.addStaticSourceDirectory(rootProject.file("testing/xopp/export-fixtures").absolutePath)
 }

@@ -14,7 +14,7 @@ internal data class PageBlob(val sha256:String,val bytes:Long)
 /** Versioned application-owned page records; sample fields retain their original bits. */
 internal object PageBinaryCodec {
     private const val MAGIC=0x4E544950 // NTIP
-    private const val VERSION=8
+    private const val VERSION=9
     const val MAX_PAGE_BYTES=256L*1024*1024
 
     fun write(file:File,layers:List<NoteLayer>):PageBlob {
@@ -36,7 +36,7 @@ internal object PageBinaryCodec {
                         output.writeFloat(element.xPoints);output.writeFloat(element.yPoints)
                         output.writeFloat(element.widthPoints);output.writeFloat(element.heightPoints)
                         output.writeInt(element.kind.ordinal)
-                        val asset=element.encodedAsset.encodeToByteArray();output.writeInt(asset.size);output.write(asset)
+                        val asset=(element.rectangle?.let { kotlinx.serialization.json.Json.encodeToString(it) } ?: element.encodedAsset).encodeToByteArray();output.writeInt(asset.size);output.write(asset)
                         output.writeBoolean(element.source!=null)
                         element.source?.let { val text=it.encodeToByteArray();output.writeInt(text.size);output.write(text) }
                     }
@@ -141,7 +141,10 @@ internal object PageBinaryCodec {
                     }
                     val asset=field(16*1024*1024)
                     val source=if(buffer.get().toInt()!=0)field(65536*4) else null
-                    strokes+=DocumentElement.NativeGraphic(strokeId,x,y,width,height,NativeGraphicKind.entries[kind],asset,source).requireValid()
+                    val rectangle=if(NativeGraphicKind.entries[kind]==NativeGraphicKind.FILLED_RECTANGLE) {
+                        check(version>=9);kotlinx.serialization.json.Json.decodeFromString<NativeRectangleStyle>(asset)
+                    } else null
+                    strokes+=DocumentElement.NativeGraphic(strokeId,x,y,width,height,NativeGraphicKind.entries[kind],if(rectangle==null)asset else "",source,rectangle).requireValid()
                     return@repeat
                 }
                 if(tag==2 && version>=5) {

@@ -25,6 +25,7 @@ internal object PdfNative {
     external fun render(fd: Int, page: Int, bitmap: Bitmap, transparent: Boolean = false)
     external fun export(fd: Int, request: Int, output: Int)
     external fun compose(fd: Int, request: Int, output: Int)
+    external fun mergeBackgrounds(request:Int,output:Int)
 }
 
 abstract class PdfWorkerService : Service() {
@@ -66,7 +67,7 @@ abstract class PdfWorkerService : Service() {
                 }
                 main.postDelayed(watchdog, 30_000)
                 try {
-                    if ((operation == PdfOperation.EXPORT.code || operation == PdfOperation.COMPOSE.code) != writer) return report("INVALID", 0)
+                    if ((operation == PdfOperation.EXPORT.code || operation == PdfOperation.COMPOSE.code || operation == PdfOperation.MERGE_BACKGROUNDS.code) != writer) return report("INVALID", 0)
                     val job = worker.submit<String> {
                         try {
                             check(Looper.myLooper() != Looper.getMainLooper())
@@ -84,6 +85,9 @@ abstract class PdfWorkerService : Service() {
                                             it.flush()
                                         }
                                     } finally { bitmap.recycle() }
+                                }
+                                PdfOperation.MERGE_BACKGROUNDS.code -> {
+                                    PdfNative.mergeBackgrounds(requireNotNull(overlay).fd,destination.fd)
                                 }
                                 PdfOperation.COMPOSE.code -> {
                                     requireNotNull(overlay) { "INVALID" }

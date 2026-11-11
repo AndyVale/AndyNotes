@@ -2,13 +2,15 @@
 
 Implementation review, 29 October 2026. The compatibility baseline remains
 Xournal++ 1.3.8; see the [desktop matrix and evidence](xopp-compatibility.md).
-This milestone adds import and editable integration. XOPP export and companion
-application metadata restoration belong to the following milestones.
+This document records the import baseline. [Single-note XOPP export](xopp-export.md)
+now adds companion restoration and the narrowly tested native filled-rectangle
+subset as a separate milestone 3 review candidate.
 
 ## Try it
 
 Use the library's existing **Import file** button. Select one ordinary gzip/XML
 `.xopp`. If it references a PDF, select both files in the same picker operation.
+An optional `.xopp.ntmeta.json` companion can be selected in the same operation.
 A relative PDF reference must match the selected PDF's display name. An attached
 `bg.pdf` reference requires a selected `<document>.xopp.bg.pdf`. References grant
 no filesystem or network access. Missing dependencies leave the library unchanged.
@@ -67,7 +69,8 @@ rather than normalized; this is a deliberately narrow image subset.
 
 Application-only wrapped frames, backgrounds, character sizing and Markdown have
 the approved future mapping to editable native fragments plus companion metadata.
-This importer does not restore that companion metadata yet. Imported fragments
+The milestone 3 importer restores matching page metadata conservatively; see
+[matching rules and notices](xopp-export.md#companion-safety-and-limits). Imported fragments
 remain native text. No stale Markdown, formula or recognition metadata can
 overwrite changed desktop content. Formula conversion additionally checks the
 current native element fingerprint before applying a recovered draft.

@@ -80,6 +80,30 @@ fun EditorRoute(
         title={Text(stringResource(R.string.editor_text_overflow_title))},text={Text(stringResource(R.string.editor_text_overflow_export))},
         confirmButton={TextButton(onClick={exportOverflow=null;launchExport(mode)},modifier=Modifier.testTag("confirm_text_overflow_export")) { Text(stringResource(R.string.editor_export_anyway)) }},
         dismissButton={TextButton(onClick={exportOverflow=null}) { Text(stringResource(R.string.editor_cancel_action)) }}) }
+    var xoppPickerPending by rememberSaveable { mutableStateOf(false) }
+    var standaloneWarning by rememberSaveable { mutableStateOf(false) }
+    val xoppFolderPicker=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        xoppPickerPending=false
+        if(uri==null)viewModel.discardXopp() else viewModel.exportXopp(com.andyvale.notetaking.core.contracts.XoppDestination.Directory(uri.toString()))
+    }
+    val xoppFilePicker=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/x-xopp")) { uri ->
+        xoppPickerPending=false
+        if(uri==null)viewModel.discardXopp() else viewModel.exportXopp(com.andyvale.notetaking.core.contracts.XoppDestination.Standalone(uri.toString(),true))
+    }
+    if(state.importWarning!=null)AlertDialog(onDismissRequest=viewModel::dismissImportWarning,
+        title={Text(stringResource(R.string.editor_import_notice))},text={Text(state.importWarning.orEmpty())},confirmButton={TextButton(onClick=viewModel::dismissImportWarning) { Text(stringResource(R.string.editor_ok)) }})
+    if(state.xoppExportTitle!=null && !xoppPickerPending && !standaloneWarning)AlertDialog(onDismissRequest=viewModel::discardXopp,
+        title={Text(stringResource(R.string.editor_export_xopp))},
+        text={Column {
+            Text(stringResource(R.string.editor_xopp_folder_detail))
+            if(state.xoppSupportsStandalone)TextButton(onClick={standaloneWarning=true},modifier=Modifier.testTag("xopp_standalone")) { Text(stringResource(R.string.editor_xopp_standalone)) }
+        }},
+        confirmButton={TextButton(onClick={xoppPickerPending=true;xoppFolderPicker.launch(null)},modifier=Modifier.testTag("xopp_directory")) { Text(stringResource(R.string.editor_xopp_directory)) }},
+        dismissButton={TextButton(onClick=viewModel::discardXopp) { Text(stringResource(R.string.editor_cancel_action)) }})
+    if(standaloneWarning)AlertDialog(onDismissRequest={standaloneWarning=false},
+        title={Text(stringResource(R.string.editor_xopp_standalone))},text={Text(stringResource(R.string.editor_xopp_metadata_warning))},
+        confirmButton={TextButton(onClick={standaloneWarning=false;xoppPickerPending=true;xoppFilePicker.launch((state.xoppExportTitle ?: "Note")+".xopp")},modifier=Modifier.testTag("confirm_xopp_standalone")) { Text(stringResource(R.string.editor_export_anyway)) }},
+        dismissButton={TextButton(onClick={standaloneWarning=false}) { Text(stringResource(R.string.editor_cancel_action)) }})
     EditorScreen(
         state = state,
         pdfPages=pdfPages,
@@ -89,6 +113,7 @@ fun EditorRoute(
             if(document?.pages?.any { p -> p.layers.any { l -> l.elements.filterIsInstance<DocumentElement.TextElement>().any { it.overflows(p) } } }==true)
                 exportOverflow=mode else launchExport(mode)
         },
+        onExportXopp=viewModel::prepareXopp,
         onCancelPdf=viewModel::cancelPdf,
         onPdfFeedback=viewModel::pdfFeedback,
         onBack = onBack,
@@ -200,6 +225,7 @@ fun EditorScreen(
     onSelectionError: () -> Unit = {},
     pdfPages: com.andyvale.notetaking.engine.pdf.PdfPageProvider? = null,
     onExportPdf: (PdfExportMode) -> Unit = {},
+    onExportXopp:()->Unit = {},
     onCancelPdf: () -> Unit = {},
     onPdfFeedback: (String)->Unit = {},
     onRedo: () -> Unit = {},
@@ -271,6 +297,7 @@ fun EditorScreen(
         Column(Modifier.fillMaxSize().padding(innerPadding)) {
             CompactEditorToolbar(
                 onExportPdf={ mode -> leaveText { onExportPdf(mode) } },
+                onExportXopp={leaveText { onExportXopp() }},
                 state = state, onWritingStyle=onWritingStyle,
                 onWritingAnchorPlaced={writingAnchor.coordinates=it}, pageIndex = currentPageIndex, openTool = openTool,
                 onCommitText=onCommitText,onCancelText=onCancelText,onRetryTextDraft=onRetryTextDraft,
@@ -453,7 +480,7 @@ fun EditorScreen(
 
     state.pdfProgress?.let { progress ->
         AlertDialog(onDismissRequest={ if(progress.canCancel)onCancelPdf() },
-            title={ Text(stringResource(R.string.editor_export_pdf)) },
+            title={ Text(stringResource(if(state.xoppWorking)R.string.editor_export_xopp else R.string.editor_export_pdf)) },
             text={ Column { Text(progress.message);CircularProgressIndicator() } },
             confirmButton={},dismissButton={ if(progress.canCancel) TextButton(onClick=onCancelPdf) { Text(stringResource(R.string.editor_cancel_action)) } })
     }

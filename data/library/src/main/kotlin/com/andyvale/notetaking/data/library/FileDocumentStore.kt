@@ -346,7 +346,7 @@ internal class FileDocumentStore(
     )
 
     private companion object {
-        const val CURRENT_SCHEMA_VERSION = 12
+        const val CURRENT_SCHEMA_VERSION = 13
         val SUPPORTED_SCHEMA_VERSIONS = 1..CURRENT_SCHEMA_VERSION
         const val MAX_MANIFEST_BYTES = 16 * 1024 * 1024
         const val MAX_LEGACY_BYTES = 128L * 1024 * 1024

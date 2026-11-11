@@ -18,6 +18,8 @@ import com.andyvale.notetaking.format.xopp.XoppRejected.Reason
  * Unknown content is refused as a whole, never silently flattened or discarded.
  */
 class XoppCodec(private val limits: XoppLimits = XoppLimits(), private val nanoTime: () -> Long = System::nanoTime) {
+    fun write(document:XoppDocument,output:java.io.OutputStream,checkCancellation:()->Unit = {}) = XoppWriter(limits).write(document,output,checkCancellation)
+
     fun read(input: InputStream, checkCancellation: () -> Unit = {}): XoppDocument {
         val started = nanoTime()
         fun active() {
@@ -94,7 +96,7 @@ class XoppCodec(private val limits: XoppLimits = XoppLimits(), private val nanoT
                 "page" -> { if (parent != "xournal") reject(Reason.INVALID); setOf("width", "height") }
                 "background" -> { if (parent != "page") reject(Reason.INVALID); setOf("type", "color", "style", "domain", "filename", "pageno") }
                 "layer" -> { if (parent != "page") reject(Reason.INVALID); setOf("name") }
-                "stroke" -> { if (parent != "layer") reject(Reason.INVALID); setOf("tool", "color", "width", "capStyle", "style") }
+                "stroke" -> { if (parent != "layer") reject(Reason.INVALID); setOf("tool", "color", "width", "capStyle", "style", "fill") }
                 "text" -> { if (parent != "layer") reject(Reason.INVALID); setOf("font", "size", "x", "y", "color") }
                 "image" -> { if (parent != "layer") reject(Reason.INVALID); setOf("left", "top", "right", "bottom") }
                 "teximage" -> { if (parent != "layer") reject(Reason.INVALID); setOf("left", "top", "right", "bottom", "text") }
@@ -192,7 +194,18 @@ class XoppCodec(private val limits: XoppLimits = XoppLimits(), private val nanoT
             }
             else -> reject(Reason.UNSUPPORTED)
         }
-        private fun stroke(a: Map<String,String>, content: String): XoppElement.Stroke {
+        private fun stroke(a: Map<String,String>, content: String): XoppElement {
+            if(a["fill"]!=null) {
+                if(a["tool"]!="pen" || a["style"]!=null || (a["capStyle"] ?: "round")!="round")reject(Reason.UNSUPPORTED)
+                val fill=a.required("fill").toIntOrNull() ?: reject(Reason.INVALID);if(fill !in 0..255)reject(Reason.INVALID)
+                val width=a.required("width").toFloatOrNull() ?: reject(Reason.INVALID);if(!width.isFinite() || width !in 0f..100000f)reject(Reason.INVALID)
+                val p=numbers(content,false);if(p.size!=10 || p[0]!=p[8] || p[1]!=p[9])reject(Reason.UNSUPPORTED)
+                val xs=p.filterIndexed { i,_->i%2==0 }.distinct();val ys=p.filterIndexed { i,_->i%2==1 }.distinct()
+                if(xs.size!=2 || ys.size!=2 || p.chunked(2).take(4).distinct().size!=4 || (0..3).any { i->val j=(i+1)%4;p[i*2]!=p[j*2] && p[i*2+1]!=p[j*2+1] })reject(Reason.UNSUPPORTED)
+                sampleCount+=5;if(sampleCount>limits.samples)reject(Reason.LIMIT)
+                val rgba=color(a.required("color"));if(!rgba.endsWith("ff"))reject(Reason.UNSUPPORTED)
+                return XoppElement.Rectangle(XoppBounds(xs.min(),ys.min(),xs.max(),ys.max()),rgba,fill,width)
+            }
             val tool = a.required("tool")
             if (tool !in setOf("pen","highlighter") || (a["capStyle"] ?: "round") != "round") reject(Reason.UNSUPPORTED)
             val dashes=when(val style=a["style"]) {

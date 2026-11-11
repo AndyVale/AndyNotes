@@ -82,6 +82,7 @@ internal fun CompactEditorToolbar(
     onSelectPenMode: (com.andyvale.notetaking.core.document.PenMode)->Unit = {},
     onSelectLineStyle: (com.andyvale.notetaking.core.document.LineStyle)->Unit = {},
     onExportPdf: (PdfExportMode)->Unit = {},
+    onExportXopp:()->Unit = {},
     onRedo: () -> Unit = {},
 
     onWritingStyle:(com.andyvale.notetaking.core.document.TextStyle)->Unit = {},
@@ -126,6 +127,9 @@ internal fun CompactEditorToolbar(
                     Icon(painterResource(R.drawable.ic_more),stringResource(R.string.editor_more_actions))
                 }
                 androidx.compose.material3.DropdownMenu(expanded=overflow,onDismissRequest={overflow=false}) {
+                    androidx.compose.material3.DropdownMenuItem(text={Text(stringResource(R.string.editor_export_xopp))},
+                        onClick={overflow=false;onExportXopp()},enabled=state.document!=null && state.pdfProgress==null,
+                        modifier=Modifier.testTag("export_xopp"))
                     androidx.compose.material3.DropdownMenuItem(
                         text={ Column {
                             Text(stringResource(R.string.editor_export_pdf_print))

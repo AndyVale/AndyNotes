@@ -1370,3 +1370,22 @@ original folders and placements remain present. Study/Tokenizer are preserved; t
 own synthetic notes only. Android Studio sync was not separately exercised in
 this milestone. Floating keyboards, physical pen/palm comfort and broader IME
 candidate behavior still need user/device acceptance.
+
+## XOPP export milestone 3 review
+
+Use `-PxoppExportProof=true` for the separate `com.andyvale.notetaking.xoppexportproof`
+application. `XoppExportWorkflowTest` exercises real durable storage, staged export,
+a disposable DocumentsProvider, cancellation/failure cleanup, immutable revision
+capture, companion matching and native-corpus round trips. `XoppExportUiTest` checks
+the standalone warning and cancellation of the real system directory picker.
+
+`XoppExportWorkflowTest#desktopEditedProjectReimportsInFreshLibrary` runs separately
+with `-PxoppImportProof=true` and asserts an initially empty library. Its synthetic
+[desktop fixtures](../testing/xopp/export-fixtures/README.md) cover a native desktop
+edit invalidating metadata and a relocated project with merged PDF dependencies.
+Do not clear an existing library to rerun the fresh-library assertion.
+
+Focused JVM tests cover writer/reader semantics, filled-rectangle persistence,
+version-12/version-8 migration with recovery retention and normalized projection
+fingerprints. Independent native rendering/edit/save/reopen and both app PDFs
+complement self-import; see [evidence and limits](xopp-export.md#validation-and-remaining-limits).

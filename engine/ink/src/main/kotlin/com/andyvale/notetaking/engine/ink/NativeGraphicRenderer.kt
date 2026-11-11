@@ -23,12 +23,19 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Derived appearance; only its owning editor's preload budget retains this handle. */
-class PreparedNativeGraphic internal constructor(internal val source:DocumentElement.NativeGraphic, private val bitmap:Bitmap,internal val previewPixels:Int=2048) {
+class PreparedNativeGraphic internal constructor(internal val source:DocumentElement.NativeGraphic, private val bitmap:Bitmap?,internal val previewPixels:Int=2048) {
     private val bounds=RectF(source.xPoints,source.yPoints,source.xPoints+source.widthPoints,source.yPoints+source.heightPoints)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    val estimatedBytes:Long get()=bitmap.allocationByteCount.toLong()+256L
+    val estimatedBytes:Long get()=(bitmap?.allocationByteCount?.toLong() ?: 0L)+256L
     internal fun withSource(value:DocumentElement.NativeGraphic)=PreparedNativeGraphic(value,bitmap,previewPixels)
-    fun draw(canvas:Canvas)=canvas.drawBitmap(bitmap,null,bounds,paint)
+    fun draw(canvas:Canvas) {
+        source.rectangle?.let { rectangle ->
+            paint.style=Paint.Style.FILL;paint.color=((rectangle.colorArgb and 0xffffff) or (rectangle.fillOpacity.toLong() shl 24)).toInt();canvas.drawRect(bounds,paint)
+            if(rectangle.strokeWidthPoints>0) { paint.style=Paint.Style.STROKE;paint.color=rectangle.colorArgb.toInt();paint.strokeWidth=rectangle.strokeWidthPoints;canvas.drawRect(bounds,paint) }
+            return
+        }
+        canvas.drawBitmap(requireNotNull(bitmap),null,bounds,paint)
+    }
 }
 
 /** No native PDF parsing in the host/input process. Imported TeX is never executed. */
@@ -37,6 +44,7 @@ class NativeGraphicRenderer(context:Context) {
     private val mutex=Mutex()
     private val backend by lazy { PdfBackend(this.context) }
     suspend fun prepare(source:DocumentElement.NativeGraphic,reuse:PreparedNativeGraphic?=null,pageExtent:Float=Float.MAX_VALUE):PreparedNativeGraphic = mutex.withLock {
+        if(source.kind==NativeGraphicKind.FILLED_RECTANGLE) { source.requireValid();return@withLock PreparedNativeGraphic(source,null) }
         val resolution=minOf(2048f,maxOf(source.widthPoints,source.heightPoints)*8,pageExtent*8).toInt().coerceAtLeast(1)
         if(reuse!=null && reuse.source.kind==source.kind && reuse.source.encodedAsset==source.encodedAsset && (source.kind==NativeGraphicKind.PNG_IMAGE || reuse.previewPixels==resolution))
             return@withLock reuse.withSource(source)
@@ -47,6 +55,7 @@ class NativeGraphicRenderer(context:Context) {
             val bitmap=when(source.kind) {
                 NativeGraphicKind.PNG_IMAGE -> decodePng(bytes)
                 NativeGraphicKind.PDF_FORMULA -> renderPdf(bytes,resolution)
+                NativeGraphicKind.FILLED_RECTANGLE -> error("Rectangle has no image bytes")
             }
             PreparedNativeGraphic(source,bitmap,resolution)
         }

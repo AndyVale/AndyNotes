@@ -19,6 +19,8 @@ data class NoteDocument(
     val pages: List<NotePage>,
     val newPagePreset: PaperSettings? = null,
     val importedSource: ImportedSource? = null,
+    val importedCompanion:ImportedSource? = null,
+    val importWarnings:List<String> = emptyList(),
 )
 
 @Serializable
@@ -108,6 +110,7 @@ sealed interface DocumentElement {
         val kind: NativeGraphicKind,
         val encodedAsset: String,
         val source: String? = null,
+        val rectangle:NativeRectangleStyle? = null,
     ) : DocumentElement
 
     /** Source text plus measured layout bounds; no platform layout/renderer objects are stored. */
@@ -197,6 +200,8 @@ fun NoteDocument.requireValid(): NoteDocument = apply {
         require(it.sha256.matches(Regex("[a-f0-9]{64}")))
         require(it.mappingVersion == 1)
     }
+    require(importWarnings.size<=10 && importWarnings.all { it.length<=1024 })
+    importedCompanion?.let { require(it.assetId.matches(Regex("[A-Za-z0-9_-]{1,100}")) && it.sha256.matches(Regex("[a-f0-9]{64}")) && it.mappingVersion==1) }
     require(id.isNotBlank()) { "Document identity must not be blank." }
     require(normalizeLibraryName(title) == title) { "Document title is invalid." }
     require(revision >= 0) { "Document revision must not be negative." }

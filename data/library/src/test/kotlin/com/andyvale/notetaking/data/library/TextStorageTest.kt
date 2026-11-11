@@ -83,13 +83,13 @@ class TextStorageTest {
         val digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         val prior=File(blob.parentFile,"$digest.page").apply { writeBytes(bytes) }
         val manifest=File(root,"doc/revisions/00000000000000000000.json")
-        val old=manifest.readText().replace("\"schemaVersion\":12","\"schemaVersion\":5").replace(blob.nameWithoutExtension,prior.nameWithoutExtension)
+        val old=manifest.readText().replace("\"schemaVersion\":13","\"schemaVersion\":5").replace(blob.nameWithoutExtension,prior.nameWithoutExtension)
             .replace("\"bytes\":${blob.length()}","\"bytes\":${prior.length()}")
         manifest.writeText(old)
         val reopened=FileDocumentStore(root,StandardTestDispatcher(testScheduler),{})
         val loaded=checkNotNull(reopened.load("doc"));assertEquals(doc,loaded)
         reopened.write(loaded);assertEquals(doc,reopened.load("doc"))
         assertEquals(old,File(manifest.parentFile,"00000000000000000000.legacy.json").readText())
-        assertTrue(manifest.readText().contains("\"schemaVersion\":12"))
+        assertTrue(manifest.readText().contains("\"schemaVersion\":13"))
     }
 }

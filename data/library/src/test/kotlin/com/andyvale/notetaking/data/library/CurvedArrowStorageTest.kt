@@ -28,7 +28,7 @@ class CurvedArrowStorageTest {
         store.write(document)
         assertEquals(document,FileDocumentStore(root,dispatcher,{}).load("doc"))
         val manifest=File(root,"doc/revisions/00000000000000000001.json")
-        assertTrue(manifest.readText().contains("\"schemaVersion\":12"))
+        assertTrue(manifest.readText().contains("\"schemaVersion\":13"))
         manifest.writeText("interrupted")
         assertEquals(blank,FileDocumentStore(root,dispatcher,{}).load("doc"))
     }
@@ -45,7 +45,7 @@ class CurvedArrowStorageTest {
         val bytes=page.readBytes();java.nio.ByteBuffer.wrap(bytes).putInt(4,7)
         val sha=java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         File(page.parentFile,"$sha.page").writeBytes(bytes)
-        val prior=manifest.readText().replace("\"schemaVersion\":12","\"schemaVersion\":11").replace(page.nameWithoutExtension,sha)
+        val prior=manifest.readText().replace("\"schemaVersion\":13","\"schemaVersion\":11").replace(page.nameWithoutExtension,sha)
         manifest.writeText(prior)
         val reopened=checkNotNull(FileDocumentStore(root,dispatcher,{}).load("old"))
         assertEquals(document,reopened)

@@ -146,4 +146,11 @@
     <string name="editor_pen_mode">Pen mode</string>
     <string name="editor_pen_regular">Regular</string>
     <string name="editor_pen_magic">Magic</string>
+    <string name="editor_export_xopp">Export Xournal++ project</string>
+    <string name="editor_xopp_directory">Choose directory</string>
+    <string name="editor_xopp_folder_detail">Export the XOPP file, required PDFs, original pen samples and app formatting together. Xournal++ may smooth continuous handwriting differently.</string>
+    <string name="editor_xopp_standalone">Standalone XOPP file</string>
+    <string name="editor_xopp_metadata_warning">The shapes and text remain editable in Xournal++, but this file omits original pen samples, Magic shape information and the original Markdown/text-field structure. Use directory export to preserve that companion data.</string>
+    <string name="editor_import_notice">Import notice</string>
+    <string name="editor_ok">OK</string>
 </resources>

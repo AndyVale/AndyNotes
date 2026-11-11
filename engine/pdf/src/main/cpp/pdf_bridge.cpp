@@ -601,3 +601,28 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_compose(JNIEnv* env, jobject, 
         Output output(outputFd);QPDFWriter writer(result);writer.setOutputPipeline(&output);writer.write();
     } catch(...) { throwJava(env); }
 }
+
+// Portable single-background dependency assembled without rasterization or lost page objects.
+extern "C" JNIEXPORT void JNICALL
+Java_com_andyvale_notetaking_engine_pdf_PdfNative_mergeBackgrounds(JNIEnv* env,jobject,jint requestFd,jint outputFd) {
+    try {
+        Request request(requestFd);require(request.integer()==0x4e544231,"INVALID");
+        auto count=request.integer();require(count>0 && count<=500,"LIMIT");
+        std::vector<std::unique_ptr<Source>> inputs;
+        for(uint32_t i=0;i<count;++i) {
+            auto length=request.integer();require(length>0 && length<=MaxInput && length<=request.bytes.size()-request.offset,"LIMIT");
+            std::vector<char> bytes(request.bytes.begin()+request.offset,request.bytes.begin()+request.offset+length);request.offset+=length;
+            inputs.push_back(std::make_unique<Source>(std::move(bytes)));
+        }
+        auto pages=request.integer();require(pages>0 && pages<=MaxPages,"LIMIT");
+        QPDF result;result.emptyPDF();auto& destination=QPDFPageDocumentHelper::get(result);
+        for(uint32_t i=0;i<pages;++i) {
+            auto asset=request.integer();auto page=request.integer();
+            require(asset<inputs.size() && page<inputs[asset]->pages.size(),"INVALID");
+            destination.addPage(inputs[asset]->pages[page],false);
+        }
+        require(request.offset==request.bytes.size(),"INVALID");
+        require(ftruncate(outputFd,0)==0 && lseek(outputFd,0,SEEK_SET)==0,"IO");
+        Output output(outputFd);QPDFWriter writer(result);writer.setOutputPipeline(&output);writer.write();
+    } catch(...) { throwJava(env); }
+}

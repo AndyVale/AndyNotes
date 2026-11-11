@@ -111,7 +111,7 @@ class TextTypesetter(context: Context) {
                     require(vectors<=8*1024*1024) { "Formulas are too complex. Split this field into smaller fields." }
                     if(run.display && builder.isNotEmpty() && builder.last()!='\n')builder.append('\n')
                     val start=builder.length;builder.append('\uFFFC')
-                    builder.setSpan(FormulaSpan(prepared,fontSizeAt(style.sizePoints,fontSizes,run.source)*TEXT_LAYOUT_SCALE),start,builder.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    builder.setSpan(FormulaSpan(prepared,fontSizeAt(style.sizePoints,fontSizes,run.source)*TEXT_LAYOUT_SCALE,run.text),start,builder.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     if(run.display)builder.append('\n')
                 } else {
                     requireGlyphs(run.text,runStyle)

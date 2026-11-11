@@ -36,7 +36,7 @@ internal suspend fun writeAppOverlay(context: Context, document: NoteDocument, o
                 currentCoroutineContext().ensureActive()
                 when(element) {
                     is DocumentElement.NativeGraphic -> {
-                        check(element.kind==NativeGraphicKind.PNG_IMAGE) { "Vector formula cache export is not available yet." }
+                        check(element.kind!=NativeGraphicKind.PDF_FORMULA) { "Vector formula cache export is not available yet." }
                         nativeGraphics.prepare(element).draw(canvas)
                     }
                     is DocumentElement.NativeStroke -> com.andyvale.notetaking.engine.ink.NativeStrokeGeometry.prepare(element).draw(canvas)

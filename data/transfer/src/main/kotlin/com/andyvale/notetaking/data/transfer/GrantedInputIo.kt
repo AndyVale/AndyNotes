@@ -24,7 +24,7 @@ internal class GrantedInputIo(context:Context) {
     private val worker=ThreadPoolExecutor(1,1,30,TimeUnit.SECONDS,ArrayBlockingQueue(1),{ task ->
         Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);task.run() },"xopp-input").apply { isDaemon=true }
     }).apply { allowCoreThreadTimeOut(true) }
-    private suspend fun <T> run(operation:(CancellationSignal,()->Unit,(Closeable)->Unit)->T):T = withTimeout(60000) {
+    internal suspend fun <T> run(operation:(CancellationSignal,()->Unit,(Closeable)->Unit)->T):T = withTimeout(60000) {
         suspendCancellableCoroutine { continuation ->
             val cancellation=CancellationSignal()
             val resources=ArrayList<Closeable>()

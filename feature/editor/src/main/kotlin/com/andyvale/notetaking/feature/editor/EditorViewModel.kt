@@ -100,6 +100,10 @@ data class EditorUiState(
     val toolSizes: com.andyvale.notetaking.core.contracts.ToolSizeState = com.andyvale.notetaking.core.contracts.ToolSizeState(),
     val pendingPaperChange: PaperChangeConfirmation? = null,
     val pdfProgress: com.andyvale.notetaking.core.contracts.PdfProgress? = null,
+    val xoppExportTitle:String? = null,
+    val xoppSupportsStandalone:Boolean = false,
+    val xoppWorking:Boolean = false,
+    val importWarning:String? = null,
 )
 
 data class HistoryNotice(val direction: HistoryDirection, val summary: HistorySummary, val hiddenPageId: String? = null)
@@ -128,6 +132,7 @@ class EditorViewModel @AssistedInject constructor(
     private val visualizationPreferences: com.andyvale.notetaking.core.contracts.PageVisualizationPreferences? = null,
     private val shapeRecognizer: com.andyvale.notetaking.core.contracts.ShapeRecognizer? = null,
     private val textMeasurer: com.andyvale.notetaking.core.contracts.TextMeasurer? = null,
+    private val xoppTransfer:com.andyvale.notetaking.core.contracts.XoppTransfer? = null,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = mutableUiState.asStateFlow()
@@ -146,6 +151,38 @@ class EditorViewModel @AssistedInject constructor(
     fun setVisiblePages(pageIds: Set<String>) { visiblePageIds = pageIds.toSet() }
 
     private var exportJob:kotlinx.coroutines.Job?=null
+    private var preparedXopp:com.andyvale.notetaking.core.contracts.PreparedXoppExport?=null
+    fun dismissImportWarning() { mutableUiState.update { it.copy(importWarning=null) } }
+    fun prepareXopp() {
+        if(exportJob?.isActive==true)return
+        discardXopp()
+        exportJob=viewModelScope.launch {
+            try {
+                mutableUiState.update { it.copy(xoppWorking=true,pdfProgress=com.andyvale.notetaking.core.contracts.PdfProgress("Preparing XOPP export…")) }
+                val prepared=checkNotNull(xoppTransfer).prepare(documentId) { p->mutableUiState.update { it.copy(pdfProgress=com.andyvale.notetaking.core.contracts.PdfProgress(p.message,p.fraction,p.canCancel)) } }
+                preparedXopp=prepared
+                mutableUiState.update { it.copy(xoppExportTitle=prepared.title,xoppSupportsStandalone=prepared.supportsStandalone) }
+            } catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch(error:Exception) { pdfFeedback(error.message ?: "XOPP export preparation failed.") }
+            finally { mutableUiState.update { it.copy(pdfProgress=null,xoppWorking=false) } }
+        }
+    }
+    fun discardXopp() { preparedXopp?.close();preparedXopp=null;mutableUiState.update { it.copy(xoppExportTitle=null) } }
+    fun exportXopp(destination:com.andyvale.notetaking.core.contracts.XoppDestination) {
+        val prepared=preparedXopp ?: return pdfFeedback("Prepare the XOPP export again.")
+        preparedXopp=null
+        mutableUiState.update { it.copy(xoppExportTitle=null,xoppWorking=true) }
+        exportJob=viewModelScope.launch {
+            try {
+                when(val outcome=prepared.publish(destination) { p->mutableUiState.update { it.copy(pdfProgress=com.andyvale.notetaking.core.contracts.PdfProgress(p.message,p.fraction,p.canCancel)) } }) {
+                    is com.andyvale.notetaking.core.contracts.XoppExportOutcome.Exported->pdfFeedback("XOPP export completed: ${outcome.files} files written.")
+                    is com.andyvale.notetaking.core.contracts.XoppExportOutcome.Failed->pdfFeedback(outcome.message)
+                }
+            } catch(cancelled:kotlinx.coroutines.CancellationException) { pdfFeedback(if((cancelled as? com.andyvale.notetaking.core.contracts.XoppExportCancellation)?.incompleteFilesRemain==true) "XOPP export canceled. Some incomplete files could not be removed from the selected directory." else "XOPP export canceled.");throw cancelled }
+            catch(_:Exception) { pdfFeedback("XOPP export failed. Check the selected destination.") }
+            finally { prepared.close();mutableUiState.update { it.copy(pdfProgress=null,xoppWorking=false) } }
+        }.also { job->job.invokeOnCompletion { prepared.close() } }
+    }
     fun exportPdf(destination:String,mode:com.andyvale.notetaking.core.contracts.PdfExportMode = com.andyvale.notetaking.core.contracts.PdfExportMode.VIEWING_PRINTING) {
         if(exportJob?.isActive==true)return
         exportJob=viewModelScope.launch {
@@ -200,6 +237,7 @@ class EditorViewModel @AssistedInject constructor(
                             current.copy(
                                 isLoading = false,
                                 document = state.document,
+                                importWarning=if(current.document==null)state.document.importWarnings.takeIf { it.isNotEmpty() }?.joinToString(" ") else current.importWarning,
                                 editingPageId=current.editingPageId?.takeIf { id -> state.document.pages.any { it.id==id } }
                                     ?: current.currentPageId?.takeIf { id -> state.document.pages.any { it.id==id } } ?: state.document.pages.first().id,
                                 durableRevision = state.durableRevision,
@@ -461,7 +499,7 @@ class EditorViewModel @AssistedInject constructor(
         }
     }
 
-    override fun onCleared() { recognition?.close();penDevices?.stop() }
+    override fun onCleared() { discardXopp();recognition?.close();penDevices?.stop() }
     fun observePenButtons(report:com.andyvale.notetaking.core.contracts.PenButtonReport) { penDevices?.observe(report) }
     fun penLatchChanged(latch:com.andyvale.notetaking.core.contracts.PenButtonLatch?) {
         mutableUiState.update { if(it.penButtonLatch==latch)it else it.copy(penButtonLatch=latch) }

@@ -19,6 +19,11 @@ for the resource-sized window and prepared-navigation measurements.
 
 ## Implemented now
 
+- **Review candidate:** single-note editable **Export XOPP**, targeting Xournal++
+  1.3.8, with a complete directory, PDF dependencies, fingerprint-checked companion
+  metadata, and optional standalone output. See [trial steps and compatibility
+  limits](docs/xopp-export.md).
+
 - A single-activity Compose app with Navigation 3, screen ViewModels, Hilt, and
   edge-to-edge system-bar handling. “NoteTaking” is a provisional display/project
   name; the application ID is `com.andyvale.notetaking`.

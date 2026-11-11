@@ -12,6 +12,7 @@ data class XoppLayer(val name: String?, val elements: List<XoppElement>)
 data class XoppPoint(val x: Float, val y: Float)
 data class XoppBounds(val left: Float, val top: Float, val right: Float, val bottom: Float)
 sealed interface XoppElement {
+    data class Rectangle(val bounds:XoppBounds,val rgba:String,val fillOpacity:Int,val strokeWidth:Float) : XoppElement
     data class Stroke(val highlighter: Boolean, val rgba: String, val baseWidth: Float,
         val segmentWidths: List<Float>, val points: List<XoppPoint>, val dashes: List<Float> = emptyList()) : XoppElement
     data class Text(val text: String, val font: String, val size: Float, val x: Float, val y: Float, val rgba: String) : XoppElement
