@@ -36,6 +36,7 @@ class LibrarySelectionScreenTest {
     private val state = mutableStateOf(initial)
     private var opens = 0
     private var confirms = 0
+    private val moves = mutableListOf<Pair<LibrarySelection, String?>>()
 
     @Test fun holdSelectsBeforeReleaseAndTapsToggleInsteadOfOpeningRenamingOrDeleting() {
         screen()
@@ -76,6 +77,36 @@ class LibrarySelectionScreenTest {
         rule.runOnIdle { assertEquals(setOf(a, b), state.value.selectedItems) }
         rule.onNodeWithTag("library_grid").performTouchInput { down(start); moveTo(end, 100); cancel() }
         rule.runOnIdle { assertEquals(setOf(a, b), state.value.selectedItems) }
+    }
+
+    @Test fun selectedGroupHasAnAccessibleMovePickerWithWholeGroupValidation() {
+        screen(narrow = true)
+        rule.onNodeWithTag("folder_a").performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(700)
+        rule.onNodeWithTag("folder_a").performTouchInput { up() }
+        rule.onNodeWithTag("title_note_n1").performClick()
+        rule.onNodeWithTag("move_selected").assertIsDisplayed().performClick()
+        rule.onNode(hasText("A") and hasAnyAncestor(isDialog())).assertIsNotEnabled()
+        rule.onNode(hasText("Notes (root)") and hasAnyAncestor(isDialog())).assertIsNotEnabled()
+        rule.onNode(hasText("Cancel") and hasAnyAncestor(isDialog())).performClick()
+        rule.onNodeWithText("2 selected").assertIsDisplayed()
+        rule.onNodeWithTag("move_selected").performClick()
+        rule.onNode(hasText("B") and hasAnyAncestor(isDialog())).assertIsEnabled().performClick()
+        assertEquals(listOf(LibrarySelection(null, setOf("a"), setOf("n1")) to "b"), moves)
+        rule.onNode(isDialog()).assertDoesNotExist()
+    }
+
+    @Test fun holdingSelectedIconBeforeMovingDoesNotTurnIntoRangeSelection() {
+        state.value = initial.copy(isSelecting = true, selectedItems = setOf(a, n1))
+        screen()
+        val grid = rule.onNodeWithTag("library_grid").fetchSemanticsNode().boundsInRoot
+        val start = rule.onNodeWithTag("folder_a").fetchSemanticsNode().boundsInRoot.center - grid.topLeft
+        val end = rule.onNodeWithTag("note_n2").fetchSemanticsNode().boundsInRoot.center - grid.topLeft
+        rule.onNodeWithTag("library_grid").performTouchInput { down(start) }
+        rule.mainClock.advanceTimeBy(700)
+        rule.onNodeWithTag("library_grid").performTouchInput { moveTo(end, 100); up() }
+        rule.runOnIdle { assertEquals(setOf(a, n1), state.value.selectedItems) }
+        rule.onNodeWithText("2 selected").assertIsDisplayed()
     }
 
     @Test fun cancelingBeforeHoldAndMovingBeforeTimeoutDoNotSelectOrOpen() {
@@ -140,6 +171,7 @@ class LibrarySelectionScreenTest {
                 onMoveDocument = { _, _ -> }, onDeleteDocument = {}, onConfirmDocumentDeletion = {},
                 onDismissDocumentDeletion = {}, onDeleteFolder = {}, onConfirmFolderDeletion = {},
                 onDismissFolderDeletion = {}, onRetry = {}, onAbout = {},
+                onMoveItems = { group, target -> moves += group to target },
                 onSelectAll = { state.value = state.value.copy(selectedItems = state.value.visibleItemKeys().toSet()) },
                 onSelectItem = { state.value = state.value.copy(isSelecting = true, selectedItems = state.value.selectedItems + it) },
                 onToggleSelection = { key -> state.value = state.value.copy(selectedItems =

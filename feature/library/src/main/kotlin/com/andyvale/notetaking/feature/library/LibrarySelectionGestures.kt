@@ -108,10 +108,13 @@ internal fun Modifier.libraryRangeGesture(
     state: LibraryUiState, grid: LazyGridState,
     onToggle: (LibraryItemKey) -> Unit,
     onRange: (LibraryItemKey, LibraryItemKey?, Set<LibraryItemKey>) -> Unit,
+    onDrag: (LibraryItemKey) -> Unit,
 ): Modifier {
     val latest by rememberUpdatedState(state)
     val toggle by rememberUpdatedState(onToggle)
     val range by rememberUpdatedState(onRange)
+    val drag by rememberUpdatedState(onDrag)
+    val haptic = LocalHapticFeedback.current
     return pointerInput(state.isSelecting, state.isWorking, state.currentFolderId, grid) {
         if (!state.isSelecting || state.isWorking) return@pointerInput
         val edge = 48.dp.toPx()
@@ -166,18 +169,41 @@ internal fun Modifier.libraryRangeGesture(
                     lastEnd = null
                     down.consume()
                     var completed = false
+                    var held = false
+                    val mayMove = start in baseline
+                    val holdDeadline = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
                     try {
                         while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val event = if (mayMove && !dragging && !held) {
+                                withTimeoutOrNull((holdDeadline - currentEvent.changes.first().uptimeMillis).coerceAtLeast(1)) {
+                                    awaitPointerEvent(PointerEventPass.Initial)
+                                }
+                            } else awaitPointerEvent(PointerEventPass.Initial)
+                            if (event == null) {
+                                held = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                continue
+                            }
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (event.changes.count { it.pressed } > 1 || change.isConsumed ||
                                 event.isCanceledContact()) break
                             position = change.position
-                            if ((position - down.position).getDistance() > viewConfiguration.touchSlop) dragging = true
+                            if (mayMove && !dragging && !held && change.uptimeMillis >= holdDeadline) {
+                                held = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                            val moved = (position - down.position).getDistance() > viewConfiguration.touchSlop
+                            if (held && moved && change.pressed) {
+                                change.consume()
+                                drag(start)
+                                completed = true
+                                break
+                            }
+                            if (moved && !held) dragging = true
                             event.changes.forEach { it.consume() }
                             if (dragging) { updateRange(start); startAutoScroll(start) }
                             if (!change.pressed) {
-                                if (!dragging) toggle(start)
+                                if (!dragging && !held) toggle(start)
                                 completed = true
                                 break
                             }

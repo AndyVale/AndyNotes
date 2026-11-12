@@ -33,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -83,6 +84,7 @@ fun LibraryScreen(
     onImportPdf: ()->Unit = {},
     onCancelPdf: ()->Unit = {},
     onSettings: () -> Unit = {},
+    onMoveItems: (com.andyvale.notetaking.core.contracts.LibrarySelection, String?) -> Unit = { _, _ -> },
 ) {
     state.pdfProgress?.let { progress ->
         AlertDialog(onDismissRequest={if(progress.canCancel)onCancelPdf()},
@@ -95,6 +97,21 @@ fun LibraryScreen(
     var renameFolderId by rememberSaveable { mutableStateOf<String?>(null) }
     var moveFolderId by rememberSaveable { mutableStateOf<String?>(null) }
     var moveDocumentId by rememberSaveable { mutableStateOf<String?>(null) }
+    val latestState by rememberUpdatedState(state)
+    // Save only typed identities across recreation; the repository validates this frozen group again.
+    var moveSelectionParent by rememberSaveable { mutableStateOf<String?>(null) }
+    var moveSelectionFolders by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    var moveSelectionNotes by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val moveSelection = moveSelectionFolders?.let { com.andyvale.notetaking.core.contracts.LibrarySelection(
+        moveSelectionParent, it.toSet(), moveSelectionNotes.toSet()) }
+    fun chooseGroupDestination() {
+        val current = latestState
+        current.selectedItems.firstOrNull()?.let(current::dragSelection)?.let { group ->
+            moveSelectionParent = group.parentFolderId
+            moveSelectionFolders = group.folderIds.toList()
+            moveSelectionNotes = group.documentIds.toList()
+        }
+    }
     val currentFolder = state.folders.firstOrNull { it.id == state.currentFolderId }
     val visibleFolders = state.folders.filter { it.parentId == state.currentFolderId }
     val visibleDocuments = state.documents.filter { it.folderId == state.currentFolderId }
@@ -123,11 +140,14 @@ fun LibraryScreen(
                                 style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("selection_count"))
                             Text(stringResource(R.string.library_selection_hint), style = MaterialTheme.typography.labelSmall)
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        FlowRow(verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = onSelectAll, enabled = !state.isWorking,
                                 modifier = Modifier.testTag("select_all")) { Text(stringResource(R.string.library_select_all_action)) }
                             TextButton(onClick = onClearSelection, enabled = !state.isWorking,
                                 modifier = Modifier.testTag("cancel_selection")) { Text(stringResource(R.string.library_cancel_action)) }
+                            TextButton(onClick = ::chooseGroupDestination,
+                                enabled = !state.isWorking && state.selectedItems.isNotEmpty(),
+                                modifier = Modifier.testTag("move_selected")) { Text(stringResource(R.string.library_move_action)) }
                             IconButton(onClick = onDeleteSelected, enabled = !state.isWorking && state.selectedItems.isNotEmpty(),
                                 modifier = Modifier.testTag("delete_selected")) {
                                 Icon(painterResource(R.drawable.ic_bin), stringResource(R.string.library_delete_selected_action),
@@ -244,11 +264,9 @@ fun LibraryScreen(
                     onRenameFolder = { renameFolderId = it },
                     onChooseNoteDestination = { moveDocumentId = it },
                     onChooseFolderDestination = { moveFolderId = it },
-                    onMoveDocument = onMoveDocument,
-                    onMoveFolder = onMoveFolder,
                     onDeleteDocument = onDeleteDocument,
                     onSelectItem = onSelectItem,
-                    onStartMove = onClearSelection,
+                    onMoveItems = onMoveItems,
                     onToggleSelection = onToggleSelection,
                     onSelectRange = onSelectRange,
                 )
@@ -315,6 +333,18 @@ fun LibraryScreen(
                 onRenameFolder(renameFolder.id, name)
             },
             onDismiss = { renameFolderId = null },
+        )
+    }
+
+    moveSelection?.let { group ->
+        MoveItemDialog(
+            title = pluralStringResource(R.plurals.library_selected_item_count, group.itemCount, group.itemCount),
+            currentFolderId = group.parentFolderId,
+            folders = state.folders,
+            canChooseRoot = state.canDrop(group, null),
+            canChooseFolder = { state.canDrop(group, it) },
+            onMove = { destination -> moveSelectionFolders = null; onMoveItems(group, destination) },
+            onDismiss = { moveSelectionFolders = null },
         )
     }
 
@@ -515,6 +545,7 @@ private fun MoveItemDialog(
     onMove: (String?) -> Unit,
     onDismiss: () -> Unit,
     canChooseFolder: (String) -> Boolean = { true },
+    canChooseRoot: Boolean = true,
 ) {
     val destinations = folderDestinations(folders)
     AlertDialog(
@@ -529,7 +560,7 @@ private fun MoveItemDialog(
             ) {
                 TextButton(
                     onClick = { onMove(null) },
-                    enabled = currentFolderId != null,
+                    enabled = currentFolderId != null && canChooseRoot,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.library_root_destination))

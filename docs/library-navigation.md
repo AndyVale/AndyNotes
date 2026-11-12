@@ -62,8 +62,9 @@ A drop elsewhere or canceled gesture leaves the item in place.
 
 One recognizer owns tap, immediate long-press selection, and hold/move dragging.
 A recognized long press selects before release. Continuing that initiating contact
-beyond touch slop clears its selection and starts the Android drag; subsequent
-contacts in selection mode select ranges instead. Movement before the timeout
+beyond touch slop starts an Android drag. In selection mode, quick swipes select
+ranges; holding a selected icon before moving starts a group drag. See
+[batch moves](library-batch-moves.md) for the current contract. Movement before the timeout
 leaves scrolling available. The initiating recognizer survives selection reflow
 and uses screen coordinates so header movement cannot start a drag. Compose drop targets receive native drags. The shared
 recognizer prevents tap handling from consuming the drag's initial pointer event. The drag carries only an internal typed
@@ -149,7 +150,8 @@ leaving the directory; a subsequent Back follows ordinary parent navigation.
 Cancel clears selection. Items removed or moved out by a library update are
 pruned. Mode and selection survive ordinary activity recreation through the
 ViewModel but are not persisted across process death. Moving via hold-and-drag
-remains available when selection is inactive; selected groups are not move payloads.
+remains available when selection is inactive. Selected groups can now be moved
+with a held drag or the selection toolbar's Move action; see [batch moves](library-batch-moves.md).
 
 Bulk deletion always asks for confirmation, including empty folders or a single
 selected item. The message counts all notes and folders that will be deleted,

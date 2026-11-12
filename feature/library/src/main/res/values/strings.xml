@@ -48,7 +48,7 @@
     <string name="library_select_named_item">Select %1$s</string>
     <string name="library_deselect_named_item">Deselect %1$s</string>
     <string name="library_selected_count">%1$d selected</string>
-    <string name="library_selection_hint">Swipe across items to select a range</string>
+    <string name="library_selection_hint">Swipe to select; hold a selected icon and drag to move the group</string>
     <string name="library_delete_selected_action">Delete selected items</string>
     <string name="library_delete_selected_title">Delete selected items?</string>
     <string name="library_delete_selected_message">Delete %1$s, including %2$s and %3$s? Folder contents are included. This cannot be undone.</string>

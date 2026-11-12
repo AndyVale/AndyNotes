@@ -19,6 +19,9 @@ for the resource-sized window and prepared-navigation measurements.
 
 ## Implemented now
 
+- Home-page multi-selection supports dragging notes and folders together, or
+  choosing **Move** from the selection toolbar. See [batch moves](docs/library-batch-moves.md).
+
 - **Review candidate:** single-note editable **Export XOPP**, targeting Xournal++
   1.3.8, with a complete directory, PDF dependencies, fingerprint-checked companion
   metadata, and optional standalone output. See [trial steps and compatibility

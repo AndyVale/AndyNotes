@@ -359,6 +359,54 @@ internal class DefaultDocumentRepository @Inject constructor(
         }
     }
 
+    override suspend fun moveLibraryItems(
+        selection: LibrarySelection,
+        targetFolderId: String?,
+    ): LibraryMutationOutcome = repositoryMutex.withLock {
+        val validParent = selection.parentFolderId == null || index.folders.any { it.id == selection.parentFolderId }
+        val directFolders = index.folders.filter { it.parentId == selection.parentFolderId }.mapTo(mutableSetOf()) { it.id }
+        val directDocuments = index.placements.filter { it.folderId == selection.parentFolderId }
+            .mapTo(mutableSetOf()) { it.documentId }
+        if (!validParent || selection.itemCount == 0 || !directFolders.containsAll(selection.folderIds) ||
+            !directDocuments.containsAll(selection.documentIds) || !summaries.keys.containsAll(selection.documentIds)) {
+            return@withLock LibraryMutationOutcome.Failed("The selection changed. Select items in the current folder again.")
+        }
+        if (targetFolderId != null && index.folders.none { it.id == targetFolderId }) {
+            return@withLock LibraryMutationOutcome.Failed("The destination folder no longer exists.")
+        }
+        if (targetFolderId != null && selection.folderIds.isNotEmpty()) {
+            // Traverse the union once, so large selections do not repeat subtree walks.
+            val children = index.folders.groupBy { it.parentId }
+            val excluded = selection.folderIds.toMutableSet()
+            val pending = ArrayDeque(selection.folderIds)
+            while (pending.isNotEmpty()) {
+                for (child in children[pending.removeFirst()].orEmpty()) {
+                    if (excluded.add(child.id)) pending.addLast(child.id)
+                }
+            }
+            if (targetFolderId in excluded) {
+                return@withLock LibraryMutationOutcome.Failed("Choose a destination outside every selected folder and its subfolders.")
+            }
+        }
+        if (targetFolderId == selection.parentFolderId) return@withLock LibraryMutationOutcome.Completed
+        try {
+            persistIndex { current -> current.copy(
+                folders = current.folders.map { folder ->
+                    if (folder.id in selection.folderIds) folder.copy(parentId = targetFolderId) else folder
+                },
+                placements = current.placements.map { placement ->
+                    if (placement.documentId in selection.documentIds) placement.copy(folderId = targetFolderId) else placement
+                },
+            ) }
+            publishLibrary()
+            LibraryMutationOutcome.Completed
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            LibraryMutationOutcome.Failed("Nothing was moved because the library change could not be saved.")
+        }
+    }
+
     override suspend fun deleteItems(
         selection: LibrarySelection,
         confirmedSummary: LibraryDeletionSummary?,

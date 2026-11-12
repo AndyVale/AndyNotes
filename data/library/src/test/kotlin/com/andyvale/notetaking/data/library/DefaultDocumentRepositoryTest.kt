@@ -537,6 +537,127 @@ class DefaultDocumentRepositoryTest {
     }
 
     @Test
+    fun batchMovePublishesMixedSelectionInOneRevisionAndPreservesSubtreesAcrossReopen() = runTest {
+        val store = FakeDocumentStore(blankDocument())
+        store.write(blankDocument().copy(id = "nested"))
+        store.write(blankDocument().copy(id = "keep"))
+        val scope = testApplicationScope()
+        val indexStore = bulkIndex()
+        val repo = repository(store, scope, indexStore)
+        advanceUntilIdle()
+        val before = indexStore.index
+        val documentWrites = store.writeCount
+        val indexWrites = indexStore.writeCount
+        val nestedSession = (repo.openDocument("nested") as OpenDocumentOutcome.Opened).session
+        val nestedContents = nestedSession.state.value.document
+        val selection = LibrarySelection(null, setOf("a", "empty"), setOf("document"))
+
+        assertEquals(LibraryMutationOutcome.Completed, repo.moveLibraryItems(selection, "keeper"))
+
+        assertEquals(indexWrites + 1, indexStore.writeCount)
+        assertEquals(before.revision + 1, indexStore.index.revision)
+        assertEquals("keeper", indexStore.index.folders.first { it.id == "a" }.parentId)
+        assertEquals("keeper", indexStore.index.folders.first { it.id == "empty" }.parentId)
+        assertEquals("a", indexStore.index.folders.first { it.id == "b" }.parentId)
+        assertEquals("keeper", indexStore.index.placements.first { it.documentId == "document" }.folderId)
+        assertEquals("b", indexStore.index.placements.first { it.documentId == "nested" }.folderId)
+        assertEquals(before.deletedDocumentIds, indexStore.index.deletedDocumentIds)
+        assertEquals(documentWrites, store.writeCount)
+        assertTrue(store.deletedDocumentIds.isEmpty())
+        assertEquals(nestedContents, nestedSession.state.value.document)
+        val reopened = repository(store, scope, indexStore)
+        advanceUntilIdle()
+        assertEquals(repo.libraryState.value, reopened.libraryState.value)
+
+        assertEquals(LibraryMutationOutcome.Completed,
+            reopened.moveLibraryItems(selection.copy(parentFolderId = "keeper"), null))
+        assertEquals(before.folders, indexStore.index.folders)
+        assertEquals(before.placements, indexStore.index.placements)
+        assertEquals(documentWrites, store.writeCount)
+        scope.cancel()
+    }
+
+    @Test
+    fun batchMoveRejectsInvalidMembershipAndAnyUnsafeDestinationWithoutPartialChanges() = runTest {
+        val store = FakeDocumentStore(blankDocument())
+        store.write(blankDocument().copy(id = "nested"))
+        store.write(blankDocument().copy(id = "keep"))
+        val scope = testApplicationScope()
+        val indexStore = bulkIndex()
+        val repo = repository(store, scope, indexStore)
+        advanceUntilIdle()
+        val before = indexStore.index
+        val visible = repo.libraryState.value
+        val writes = indexStore.writeCount
+        val selection = LibrarySelection(null, setOf("a", "empty"), setOf("document"))
+        val invalid = listOf(
+            selection to "missing",
+            selection to "a",
+            selection to "b",
+            selection to "empty",
+            selection.copy(parentFolderId = "missing") to "keeper",
+            selection.copy(documentIds = setOf("document", "missing")) to "keeper",
+            selection.copy(folderIds = setOf("a", "b")) to "keeper",
+            LibrarySelection("a", setOf("b"), setOf("document")) to "keeper",
+            LibrarySelection(null) to "keeper",
+            LibrarySelection(null, documentIds = setOf("missing")) to null,
+        )
+        for ((selected, target) in invalid) {
+            assertTrue(repo.moveLibraryItems(selected, target) is LibraryMutationOutcome.Failed)
+            assertEquals(before, indexStore.index)
+            assertEquals(visible, repo.libraryState.value)
+        }
+        assertEquals(writes, indexStore.writeCount)
+        assertTrue(store.deletedDocumentIds.isEmpty())
+        scope.cancel()
+    }
+
+    @Test
+    fun batchMoveWriteFailureAndStaleSelectionLeaveEveryRemainingItemInPlace() = runTest {
+        val store = FakeDocumentStore(blankDocument())
+        store.write(blankDocument().copy(id = "nested"))
+        store.write(blankDocument().copy(id = "keep"))
+        val scope = testApplicationScope()
+        val indexStore = bulkIndex()
+        val repo = repository(store, scope, indexStore)
+        advanceUntilIdle()
+        val selection = LibrarySelection(null, setOf("a", "empty"), setOf("document"))
+        val before = indexStore.index
+        val visible = repo.libraryState.value
+        indexStore.failWrites = true
+        assertTrue(repo.moveLibraryItems(selection, "keeper") is LibraryMutationOutcome.Failed)
+        assertEquals(before, indexStore.index)
+        assertEquals(visible, repo.libraryState.value)
+        indexStore.failWrites = false
+        assertEquals(LibraryMutationOutcome.Completed, repo.moveDocument("document", "keeper"))
+        val changed = indexStore.index
+        assertTrue(repo.moveLibraryItems(selection, "keeper") is LibraryMutationOutcome.Failed)
+        assertEquals(changed, indexStore.index)
+        assertEquals(LibraryMutationOutcome.Completed, repo.moveFolder("a", "keeper"))
+        val folderChanged = indexStore.index
+        assertTrue(repo.moveLibraryItems(selection.copy(documentIds = emptySet()), "keeper") is LibraryMutationOutcome.Failed)
+        assertEquals(folderChanged, indexStore.index)
+        assertNull(indexStore.index.folders.first { it.id == "empty" }.parentId)
+        scope.cancel()
+    }
+
+    @Test
+    fun batchMoveToSourceDirectoryValidatesThenCompletesWithoutWriting() = runTest {
+        val scope = testApplicationScope()
+        val indexStore = bulkIndex()
+        val repo = repository(FakeDocumentStore(blankDocument()), scope, indexStore)
+        advanceUntilIdle()
+        val before = indexStore.index
+        val writes = indexStore.writeCount
+        assertEquals(LibraryMutationOutcome.Completed,
+            repo.moveLibraryItems(LibrarySelection(null, setOf("a", "empty"), setOf("document")), null))
+        assertTrue(repo.moveLibraryItems(LibrarySelection(null, setOf("missing")), null) is LibraryMutationOutcome.Failed)
+        assertEquals(before, indexStore.index)
+        assertEquals(writes, indexStore.writeCount)
+        scope.cancel()
+    }
+
+    @Test
     fun bulkDeletionConfirmsExactClosureAndRemovesMixedItemsAtomicallyAcrossReopen() = runTest {
         val store = FakeDocumentStore(blankDocument())
         store.write(blankDocument().copy(id = "nested"))
@@ -696,10 +817,13 @@ private class FakeLibraryIndexStore(
     var index: LibraryIndex = LibraryIndex(),
     var failWrites: Boolean = false,
 ) : LibraryIndexStore {
+    var writeCount = 0
+        private set
     override suspend fun load(): LibraryIndex = index
 
     override suspend fun write(index: LibraryIndex) {
         if (failWrites) error("metadata unavailable")
+        writeCount++
         this.index = index
     }
 }
@@ -712,6 +836,8 @@ private class FakeDocumentStore(
 ) : DocumentStore {
     private val documents = mutableMapOf<String, NoteDocument>()
     val deletedDocumentIds = mutableListOf<String>()
+    var writeCount = 0
+        private set
     var failDeletes: Set<String> = emptySet()
 
     init {
@@ -735,6 +861,7 @@ private class FakeDocumentStore(
 
     override suspend fun write(document: NoteDocument) {
         if (failWrites) error("disk full")
+        writeCount++
         documents[document.id] = document
     }
 

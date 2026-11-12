@@ -156,6 +156,17 @@ interface DocumentRepository {
     suspend fun moveDocument(documentId: String, targetFolderId: String?): LibraryMutationOutcome
 
     /**
+     * Moves selected direct children and whole selected folder subtrees together.
+     * Revalidates source membership and every destination under the repository lock;
+     * one durable index update publishes the entire move or failure changes nothing.
+     * A valid move to the source directory is a no-op. Note contents/assets are unchanged.
+     */
+    suspend fun moveLibraryItems(
+        selection: LibrarySelection,
+        targetFolderId: String?,
+    ): LibraryMutationOutcome = LibraryMutationOutcome.Failed("Moving selected items is unavailable.")
+
+    /**
      * Always confirms first. Revalidates direct-child membership and the entire deletion
      * closure under the repository lock. Publishes all removals in one durable index update;
      * physical cleanup failures retain tombstones and return an explicit warning.

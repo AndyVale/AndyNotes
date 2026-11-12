@@ -224,6 +224,16 @@ class LibraryViewModel @Inject constructor(
         runMutation { repository.moveFolder(folderId, targetFolderId) }
     }
 
+    fun moveItems(selection: LibrarySelection, destination: String?) {
+        if (!mutableUiState.value.canDrop(selection, destination) || !beginOperation()) return
+        viewModelScope.launch {
+            when (val outcome = repository.moveLibraryItems(selection, destination)) {
+                LibraryMutationOutcome.Completed -> { finishOperation(); clearSelection() }
+                is LibraryMutationOutcome.Failed -> finishOperation(outcome.message)
+            }
+        }
+    }
+
     fun renameDocument(documentId: String, title: String) {
         runMutation { repository.renameDocument(documentId, title) }
     }

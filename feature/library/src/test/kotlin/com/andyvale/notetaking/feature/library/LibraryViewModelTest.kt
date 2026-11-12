@@ -44,6 +44,43 @@ class LibraryViewModelTest {
         Dispatchers.resetMain()
     }
 
+    @Test fun moveFreezesWholeSelectionAndClearsItOnlyAfterSuccess() = runTest(dispatcher.scheduler) {
+        val folder = LibraryItemKey("source", true)
+        val note = LibraryItemKey("note", false)
+        val repo = FakeRepository(LibraryState(false, folders = listOf(
+            LibraryFolder("source", "Source", null, 0), LibraryFolder("target", "Target", null, 0)),
+            documents = listOf(LibraryDocument(DocumentSummary("note", "Note", 0, 0), null))))
+        val vm = LibraryViewModel(repo); runCurrent()
+        vm.selectItem(folder); vm.selectItem(note)
+        val captured = LibrarySelection(null, setOf("source"), setOf("note"))
+        repo.moveOutcome = LibraryMutationOutcome.Failed("Write failed")
+        vm.moveItems(captured, "target")
+        assertTrue(vm.uiState.value.isWorking)
+        vm.moveItems(captured, "target") // Repeated drop cannot submit another transaction.
+        runCurrent()
+        assertEquals(listOf(captured to "target"), repo.moveCalls)
+        assertEquals(setOf(folder, note), vm.uiState.value.selectedItems)
+        assertEquals("Write failed", vm.uiState.value.errorMessage)
+        repo.moveOutcome = LibraryMutationOutcome.Completed
+        vm.moveItems(captured, "target"); runCurrent()
+        assertEquals(2, repo.moveCalls.size)
+        assertFalse(vm.uiState.value.isSelecting)
+        assertTrue(vm.uiState.value.selectedItems.isEmpty())
+        assertNull(vm.uiState.value.errorMessage)
+    }
+
+    @Test fun invalidOrStaleGroupNeverStartsAMove() = runTest(dispatcher.scheduler) {
+        val repo = FakeRepository(LibraryState(false, folders = listOf(
+            LibraryFolder("a", "A", null, 0), LibraryFolder("nested", "Nested", "a", 0))))
+        val vm = LibraryViewModel(repo); runCurrent(); vm.selectItem(LibraryItemKey("a", true))
+        val captured = LibrarySelection(null, setOf("a"), emptySet())
+        vm.moveItems(captured, "nested"); vm.moveItems(captured, "a")
+        vm.moveItems(captured.copy(documentIds = setOf("missing")), "nested")
+        runCurrent()
+        assertTrue(repo.moveCalls.isEmpty())
+        assertEquals(setOf(LibraryItemKey("a", true)), vm.uiState.value.selectedItems)
+    }
+
     @Test
     fun createNote_usesCurrentlyOpenFolder() = runTest(dispatcher.scheduler) {
         val folder = LibraryFolder("physics", "Physics", null, 0)
@@ -202,6 +239,12 @@ class LibraryViewModelTest {
 
 private class FakeRepository(initialState: LibraryState) : DocumentRepository {
     override val libraryState = MutableStateFlow(initialState)
+    var moveOutcome: LibraryMutationOutcome = LibraryMutationOutcome.Completed
+    val moveCalls = mutableListOf<Pair<LibrarySelection, String?>>()
+    override suspend fun moveLibraryItems(selection: LibrarySelection, targetFolderId: String?): LibraryMutationOutcome {
+        moveCalls += selection to targetFolderId
+        return moveOutcome
+    }
     var createdInFolderId: String? = null
     val deleteOutcomes = ArrayDeque<DeleteFolderOutcome>()
     val deleteConfirmations = mutableListOf<Boolean>()
