@@ -1316,7 +1316,9 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
                     centerSelectionPending = false
                 }
             }
-            // Stack positioning is independent of asynchronous page preparation.
+            // Report demand even when the first page is still loading or failed.
+            // A pen retry uses the visible IDs to decide what to prepare.
+            updateStackDrawing()
             val currentPage = page ?: return
             stackMatrix(currentPage.id)?.let(documentToView::set)
             documentToView.invert(viewToDocument)
@@ -1324,7 +1326,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             committedView.extendSelectionPreview=true
             committedView.setTransform(currentPage,documentToView)
             selection.setTransform(documentToView);patternedPen.setTransform(documentToView);pdfText.setTransform(documentToView);writingOverlay.setTransform(documentToView)
-            refreshHoverPreview();updateStackDrawing()
+            refreshHoverPreview()
             return
         }
         val currentPage = page ?: return

@@ -23,7 +23,9 @@ On the TCL tablet, `ViewportUiTest` in the separate `-PxoppProof=true` app
 reproduced the jump after the first save and passed after the fix.
 `ContinuousPagesDeviceTest` also binds before measurement, checks that repeated
 strokes map to the same document location in both modes and verifies navigation
-before and after layout. Both suites use synthetic input.
+before and after layout. If the first PDF render fails, the measured page
+remains eligible for a pen retry. The retry contact cannot write on an
+unprepared page. Both suites use synthetic input.
 
 For physical verification, open a note in Scroll pages, zoom and pan down
 within the opening page before writing. Make several short pen strokes, pausing

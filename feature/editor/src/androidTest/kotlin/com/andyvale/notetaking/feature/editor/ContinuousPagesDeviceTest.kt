@@ -315,7 +315,13 @@ class ContinuousPagesDeviceTest {
             }
         } finally { PreloadTestActivity.provider=null }
     }
-    @Test fun failedPdfPreparationBlocksEditsAndPenRetryCanRecoverTheActivePage() {
+    @Test fun failedPdfPreparationBlocksEditsAndPenRetryCanRecoverTheActivePage() =
+        retryFailedPdf(firstPage = false)
+
+    @Test fun failedInitialPdfCanRetryWithoutAnotherDocumentUpdate() =
+        retryFailedPdf(firstPage = true)
+
+    private fun retryFailedPdf(firstPage: Boolean) {
         var failRender=true;var requests=0;var captured:String?=null;var displayed=emptySet<String>()
         val geometry=PdfPageGeometry(PdfBox(0.0,0.0,600.0,300.0),PdfBox(0.0,0.0,600.0,300.0),0,1.0,600.0,300.0,
             PdfTransform(1.0,0.0,0.0,-1.0,0.0,300.0))
@@ -331,15 +337,23 @@ class ContinuousPagesDeviceTest {
         }
         try {
             ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
-                scenario.onActivity {
-                    it.surface.applyResourceStateForTesting(PreloadResources(16*1024*1024,speculationAllowed=false))
-                    it.surface.onDisplayedPagesChanged={displayed=it}
-                    it.surface.ink.onStrokeCompleted={stroke -> captured=stroke.pageId;true}
-                    it.surface.showDocument(pages[0],emptySet(),pages,true,"p0",0)
+                fun configure(surface: PdfEditorSurface) {
+                    surface.applyResourceStateForTesting(PreloadResources(16*1024*1024,speculationAllowed=false))
+                    surface.onDisplayedPagesChanged={displayed=it}
+                    surface.ink.onStrokeCompleted={stroke -> captured=stroke.pageId;true}
+                    if (firstPage) surface.showDocument(pdf, emptySet(), listOf(pdf), true, pdf.id, 0)
+                    else surface.showDocument(pages[0],emptySet(),pages,true,"p0",0)
                 }
-                await(scenario) { requests>0 && "p0" in displayed }
-                scenario.onActivity { it.surface.showDocument(pdf,emptySet(),pages,true,"p1",1) }
-                await(scenario) { requests>1 }
+                if (firstPage) {
+                    scenario.onActivity { it.bindBeforeLayout(::configure) }
+                    await(scenario) { requests > 0 && it.ink.width > 0 }
+                    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                } else {
+                    scenario.onActivity { configure(it.surface) }
+                    await(scenario) { requests>0 && "p0" in displayed }
+                    scenario.onActivity { it.surface.showDocument(pdf,emptySet(),pages,true,"p1",1) }
+                    await(scenario) { requests>1 }
+                }
                 scenario.onActivity {
                     val view=it.surface.ink;val box=checkNotNull(view.pageViewportBounds("p1"))
                     val x=box.centerX();val y=minOf(box.centerY(),view.height/2f);val t=SystemClock.uptimeMillis()-200
