@@ -12,7 +12,10 @@ record per stable note identity in the application IO scope. Each note has its
 own loading and save/retry status. Global color preferences remain separate.
 Both Pen and Eraser menus expose write failure feedback. Note changes, Undo
 history and text drafts remain independent.
-See [storage compatibility](storage-and-formats.md#persistent-tool-sizes--6-november-2026).
+The [preference store](../data/library/src/main/kotlin/com/andyvale/notetaking/data/library/FileToolSizePreferences.kt)
+reads version 1 records up to 1 KiB. It derives filenames from stable document
+IDs. Missing records use defaults. Unsupported or corrupt records produce a
+load error. This format is independent of the [document schema](storage-and-formats.md).
 
 ## Review and try
 
