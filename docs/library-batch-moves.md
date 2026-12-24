@@ -41,6 +41,14 @@ retry. Valid same-source requests are no-ops. Folder descendants, note contents,
 assets, IDs and open document sessions are preserved. No note format, preferences
 schema, dependencies or build-tool versions change.
 
+Hierarchy validation checks unique identities and parent existence, then walks
+the children of every root iteratively. Unreachable folders indicate a cycle.
+Move and deletion checks share this traversal for the union of selected subtrees.
+The Move dialog computes allowed destinations once per selection and state.
+The repository validates again under its lock. Publishing library state indexes
+placements once per update. Sorting and full path label construction remain
+separate costs.
+
 ## Executed checks
 
 - 28 library UI/ViewModel/policy JVM tests, 97 library/storage tests, three core

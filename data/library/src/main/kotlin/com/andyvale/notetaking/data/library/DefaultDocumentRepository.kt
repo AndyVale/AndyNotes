@@ -375,15 +375,7 @@ internal class DefaultDocumentRepository @Inject constructor(
             return@withLock LibraryMutationOutcome.Failed("The destination folder no longer exists.")
         }
         if (targetFolderId != null && selection.folderIds.isNotEmpty()) {
-            // Traverse the union once, so large selections do not repeat subtree walks.
-            val children = index.folders.groupBy { it.parentId }
-            val excluded = selection.folderIds.toMutableSet()
-            val pending = ArrayDeque(selection.folderIds)
-            while (pending.isNotEmpty()) {
-                for (child in children[pending.removeFirst()].orEmpty()) {
-                    if (excluded.add(child.id)) pending.addLast(child.id)
-                }
-            }
+            val excluded = index.folders.descendantIds(selection.folderIds)
             if (targetFolderId in excluded) {
                 return@withLock LibraryMutationOutcome.Failed("Choose a destination outside every selected folder and its subfolders.")
             }
@@ -419,14 +411,7 @@ internal class DefaultDocumentRepository @Inject constructor(
             !directDocuments.containsAll(selection.documentIds) || !summaries.keys.containsAll(selection.documentIds)) {
             return@withLock DeleteLibraryItemsOutcome.Failed("The selection changed. Select items in the current folder again.")
         }
-        val children = index.folders.groupBy { it.parentId }
-        val folderIds = selection.folderIds.toMutableSet()
-        val pendingFolders = ArrayDeque(selection.folderIds)
-        while (pendingFolders.isNotEmpty()) {
-            for (child in children[pendingFolders.removeFirst()].orEmpty()) {
-                if (folderIds.add(child.id)) pendingFolders.addLast(child.id)
-            }
-        }
+        val folderIds = index.folders.descendantIds(selection.folderIds)
         val documentIds = index.placements.filter { it.folderId in folderIds }
             .mapTo(selection.documentIds.toMutableSet()) { it.documentId }
         val summary = LibraryDeletionSummary(selection, folderIds, documentIds)
@@ -667,11 +652,12 @@ internal class DefaultDocumentRepository @Inject constructor(
     }
 
     private fun publishLibrary(errorMessage: String? = null) {
+        val folderByDocument = index.placements.associate { it.documentId to it.folderId }
         val documents = summaries.values
             .asSequence()
             .filterNot { it.id in index.deletedDocumentIds }
             .map { summary ->
-                LibraryDocument(summary = summary, folderId = index.folderIdFor(summary.id))
+                LibraryDocument(summary = summary, folderId = folderByDocument[summary.id])
             }
             .sortedByDescending { it.summary.updatedAtEpochMillis }
             .toList()

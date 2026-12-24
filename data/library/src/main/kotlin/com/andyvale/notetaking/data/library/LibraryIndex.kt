@@ -41,7 +41,4 @@ internal fun LibraryIndex.requireValid(): LibraryIndex = apply {
     }
 }
 
-internal fun LibraryIndex.folderIdFor(documentId: String): String? =
-    placements.firstOrNull { it.documentId == documentId }?.folderId
-
 internal val SAFE_INTERNAL_ID = Regex("[A-Za-z0-9_-]{1,64}")

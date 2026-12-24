@@ -33,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -47,7 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
-import com.andyvale.notetaking.core.document.canMoveFolder
+import com.andyvale.notetaking.core.document.descendantIds
 import com.andyvale.notetaking.core.document.truncateLibraryName
 import com.andyvale.notetaking.core.document.DocumentSummary
 import com.andyvale.notetaking.core.document.LibraryDocument
@@ -338,12 +339,13 @@ fun LibraryScreen(
     }
 
     moveSelection?.let { group ->
+        val allowed = remember(state, group) { state.moveDestinations(group) }
         MoveItemDialog(
             title = pluralStringResource(R.plurals.library_selected_item_count, group.itemCount, group.itemCount),
             currentFolderId = group.parentFolderId,
             folders = state.folders,
-            canChooseRoot = state.canDrop(group, null),
-            canChooseFolder = { state.canDrop(group, it) },
+            canChooseRoot = null in allowed,
+            canChooseFolder = { it in allowed },
             onMove = { destination -> moveSelectionFolders = null; onMoveItems(group, destination) },
             onDismiss = { moveSelectionFolders = null },
         )
@@ -351,11 +353,12 @@ fun LibraryScreen(
 
     val moveFolder = state.folders.firstOrNull { it.id == moveFolderId }
     if (moveFolder != null) {
+        val excluded = remember(state.folders, moveFolder.id) { state.folders.descendantIds(moveFolder.id) }
         MoveItemDialog(
             title = moveFolder.name,
             currentFolderId = moveFolder.parentId,
             folders = state.folders,
-            canChooseFolder = { state.folders.canMoveFolder(moveFolder.id, it) },
+            canChooseFolder = { it !in excluded },
             onMove = { destination ->
                 moveFolderId = null
                 onMoveFolder(moveFolder.id, destination)
@@ -548,7 +551,7 @@ private fun MoveItemDialog(
     canChooseFolder: (String) -> Boolean = { true },
     canChooseRoot: Boolean = true,
 ) {
-    val destinations = folderDestinations(folders)
+    val destinations = remember(folders) { folderDestinations(folders) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.library_move_note_title, title)) },

@@ -28,6 +28,25 @@ class LibraryModelsTest {
     }
 
     @Test
+    fun deepReverseOrderedTreeSupportsOverlappingRoots() {
+        val folders = (20000 downTo 1).map { folder("$it", if (it == 1) null else "${it - 1}") }
+        folders.requireValidHierarchy()
+        assertEquals(19999, folders.descendantIds(setOf("2", "10000")).size)
+        assertTrue(folders.descendantIds(emptySet()).isEmpty())
+    }
+
+    @Test
+    fun disconnectedCycleAndMissingParentsAreRejected() {
+        val root = folder("root", null)
+        assertThrows(IllegalArgumentException::class.java) {
+            listOf(root, folder("a", "b"), folder("b", "a")).requireValidHierarchy()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            listOf(root, folder("a", "absent")).requireValidHierarchy()
+        }
+    }
+
+    @Test
     fun requireValidHierarchy_rejectsCycles() {
         val folders = listOf(folder("one", "two"), folder("two", "one"))
 

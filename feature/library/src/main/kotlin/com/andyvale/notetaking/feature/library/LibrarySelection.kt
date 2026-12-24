@@ -1,7 +1,7 @@
 package com.andyvale.notetaking.feature.library
 
 import com.andyvale.notetaking.core.contracts.LibrarySelection
-import com.andyvale.notetaking.core.document.canMoveFolder
+import com.andyvale.notetaking.core.document.descendantIds
 
 /** Typed stable identity; a note and folder may have the same raw identity in tests/imports. */
 data class LibraryItemKey(val id: String, val isFolder: Boolean)
@@ -31,11 +31,23 @@ internal fun LibraryUiState.dragSelection(anchor: LibraryItemKey): LibrarySelect
 }
 
 /** Validate every member, not just the icon under the pointer. Storage repeats this under its lock. */
-internal fun LibraryUiState.canDrop(selection: LibrarySelection, destination: String?): Boolean {
-    if (isLoading || isWorking || selection.itemCount == 0 || selection.parentFolderId != currentFolderId ||
-        destination == selection.parentFolderId || (destination != null && folders.none { it.id == destination })) return false
-    return selection.folderIds.all { id -> folders.any { it.id == id && it.parentId == selection.parentFolderId } &&
-        folders.canMoveFolder(id, destination) } && selection.documentIds.all { id ->
-        documents.any { it.summary.id == id && it.folderId == selection.parentFolderId }
+internal fun LibraryUiState.canDrop(selection: LibrarySelection, destination: String?): Boolean =
+    destination in moveDestinations(selection)
+
+/** Null is the library root. A stale selection has no legal destinations. */
+internal fun LibraryUiState.moveDestinations(selection: LibrarySelection): Set<String?> {
+    if (isLoading || isWorking || selection.itemCount == 0 || selection.parentFolderId != currentFolderId) {
+        return emptySet()
+    }
+    val visible = visibleItemKeys().toHashSet()
+    if (selection.folderIds.any { LibraryItemKey(it, true) !in visible } ||
+        selection.documentIds.any { LibraryItemKey(it, false) !in visible }) return emptySet()
+
+    val excluded = folders.descendantIds(selection.folderIds)
+    return buildSet {
+        if (currentFolderId != null) add(null)
+        for (folder in folders) {
+            if (folder.id != currentFolderId && folder.id !in excluded) add(folder.id)
+        }
     }
 }
