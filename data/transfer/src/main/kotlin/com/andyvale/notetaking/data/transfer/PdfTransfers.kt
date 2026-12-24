@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.ParcelFileDescriptor
-import android.provider.OpenableColumns
 import com.andyvale.notetaking.core.contracts.*
 import com.andyvale.notetaking.core.document.*
 import com.andyvale.notetaking.engine.ink.prepareInkVectorOutlines
@@ -18,8 +17,6 @@ import dagger.hilt.components.SingletonComponent
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
-import java.io.FileOutputStream
-import java.security.MessageDigest
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -41,6 +38,7 @@ class AndroidPdfTransfer @Inject constructor(
     private val assets:AssetStore,
 ) : PdfTransfer,PdfPageProvider {
     private val backend=PdfBackend(context)
+    private val inputs = GrantedInputIo(context)
     private val readMutex=Mutex()
     private val transfers=Mutex()
     private val recovery=Mutex()
@@ -63,30 +61,16 @@ class AndroidPdfTransfer @Inject constructor(
             val original=temporary(".pdf");val metadata=temporary(".metadata")
             try {
                 progress(PdfProgress("Copying PDF into private storage…"))
-                val source=selectedUri(sourceToken)
-                val digest=MessageDigest.getInstance("SHA-256")
-                context.contentResolver.openInputStream(source).use { input ->
-                    checkNotNull(input)
-                    FileOutputStream(original).use { output ->
-                        val buffer=ByteArray(65536);var bytes=0L
-                        while(true) {
-                            currentCoroutineContext().ensureActive()
-                            val count=input.read(buffer);if(count<0)break
-                            bytes+=count;check(bytes<=64L*1024*1024) { "PDF exceeds the 64 MiB import limit." }
-                            output.write(buffer,0,count);digest.update(buffer,0,count)
-                        }
-                        output.fd.sync()
-                    }
-                }
+                val source = inputs.inspect(sourceToken, readPrefix = false)
+                val sha256 = inputs.copy(source, original)
                 progress(PdfProgress("Checking PDF pages…"))
                 readMutex.withLock { operation(PdfOperation.INSPECT,original,metadata) }
                 val values=numbers(metadata)
                 check(values.isNotEmpty() && values.size%12==0)
-                val reference=PdfAssetReference(documentId,UUID.randomUUID().toString(),digest.digest().hex())
+                val reference=PdfAssetReference(documentId,UUID.randomUUID().toString(),sha256)
                 val now=System.currentTimeMillis()
-                val title=context.contentResolver.query(source,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use { cursor ->
-                    if(cursor.moveToFirst()) cursor.getString(0) else null
-                }?.replace(Regex("(?i)\\.pdf$"),"")?.truncateLibraryName()?.let(::normalizeLibraryName) ?: "Imported PDF"
+                val title = source.name?.replace(Regex("(?i)\\.pdf$"), "")
+                    ?.truncateLibraryName()?.let(::normalizeLibraryName) ?: "Imported PDF"
                 val pages=values.asList().chunked(12).mapIndexed { index,v ->
                     val media=PdfBox(v[0],v[1],v[2],v[3]);val crop=PdfBox(v[4],v[5],v[6],v[7]);val unit=v[9]
                     val l=maxOf(media.left,crop.left);val b=maxOf(media.bottom,crop.bottom)
@@ -106,9 +90,10 @@ class AndroidPdfTransfer @Inject constructor(
                 original.inputStream().use { assets.putPdf(reference,it) }
                 when(val result=repository.importDocument(document,parentFolderId)) {
                     is CreateDocumentOutcome.Created -> { published=true;PdfImportOutcome.Imported(result.documentId) }
-                    is CreateDocumentOutcome.Failed -> PdfImportOutcome.Failed(result.message)
+                    is CreateDocumentOutcome.Failed -> PdfImportOutcome.Failed(ImportProblem.PUBLICATION.feedback)
                 }
             } catch(cancellation:CancellationException) { throw cancellation }
+            catch (rejected: ImportRejected) { importFailure(rejected) }
             catch(error:Exception) { PdfImportOutcome.Failed(friendly(error)) }
             finally {
                 original.delete();metadata.delete()

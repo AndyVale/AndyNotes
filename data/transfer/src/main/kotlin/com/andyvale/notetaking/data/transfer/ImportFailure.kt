@@ -6,6 +6,9 @@ import kotlinx.coroutines.CancellationException
 
 /** Only fixed descriptions may cross the provider/parser boundary into UI feedback. */
 internal enum class ImportProblem(val feedback: String) {
+    PROVIDER_TIMEOUT("The document provider timed out. Check the connection or try a local copy."),
+    PICKER("Choose documents using the file picker."),
+    INPUT_SIZE("An input exceeds the 64 MiB import limit."),
     SELECTION("Select one XOPP document, its PDF dependency and optional companion metadata, or one PDF document."),
     ZIP("ZIP projects are not ordinary XOPP documents."),
     ORIGINAL("Select one ordinary gzip/XML XOPP document. ZIP projects are not supported."),

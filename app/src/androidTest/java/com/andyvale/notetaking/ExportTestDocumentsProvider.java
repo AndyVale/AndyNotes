@@ -58,6 +58,21 @@ public final class ExportTestDocumentsProvider extends DocumentsProvider {
     @Override public void deleteDocument(String id) throws FileNotFoundException { if(!remove(file(id)))throw new FileNotFoundException(); }
     @Override public ParcelFileDescriptor openDocument(String id,String mode,CancellationSignal signal) throws FileNotFoundException {
         if(signal!=null)signal.throwIfCanceled();if(id.contains("fail-write")&&mode.contains("w"))throw new FileNotFoundException("Injected provider failure");
+        if (id.endsWith("/blocked-read.pdf") && mode.equals("r")) {
+            File marker = file(id + ".reading");
+            try {
+                if (!marker.createNewFile()) throw new FileNotFoundException();
+                for (int i = 0; i < 500; i++) {
+                    if (signal != null) signal.throwIfCanceled();
+                    Thread.sleep(20);
+                }
+            } catch (IOException | InterruptedException error) {
+                throw new FileNotFoundException();
+            } finally {
+                marker.delete();
+            }
+            throw new FileNotFoundException();
+        }
         return ParcelFileDescriptor.open(file(id),ParcelFileDescriptor.parseMode(mode));
     }
     @Override public boolean isChildDocument(String parent,String child) { return child.startsWith(parent+"/"); }

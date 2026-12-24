@@ -97,6 +97,30 @@ class XoppExportWorkflowTest {
             assertEquals(PdfExportOutcome.Exported,pdf.exportPdf(id,file.toString(),mode) {})
         }
     }
+    @Test fun cancelingBlockedPdfReadReleasesProviderAndPublishesNothing(): Unit = runBlocking {
+        val parent = root("cancel-read-" + UUID.randomUUID())
+        val source = checkNotNull(DocumentsContract.createDocument(
+            context.contentResolver, parent, "application/pdf", "blocked-read.pdf"
+        ))
+        val before = repository.libraryState.first { !it.isLoading }.documents
+        val read = async(Dispatchers.IO) { pdf.importPdf(source.toString(), null) {} }
+        try {
+            withTimeout(5_000) {
+                while (children(parent).none { it.first.endsWith(".reading") }) delay(20)
+            }
+            withTimeout(3_000) {
+                read.cancelAndJoin()
+                while (children(parent).any { it.first.endsWith(".reading") }) delay(20)
+            }
+            assertTrue(read.isCancelled)
+            assertEquals(before, repository.libraryState.value.documents)
+            assertEquals(source, children(parent).single().second)
+        } finally {
+            read.cancelAndJoin()
+            DocumentsContract.deleteDocument(context.contentResolver, source)
+        }
+    }
+
     @Test fun pdfOpenFailurePreservesTheSelectedDocument(): Unit = runBlocking {
         val id = fixture()
         val parent = root("pdf-" + UUID.randomUUID())

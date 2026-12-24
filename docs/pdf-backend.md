@@ -2,8 +2,8 @@
 
 Status: managed import, immutable PDF backgrounds, Text selection/copy and durable
 single-note export are implemented for combined app review. The user requested
-this visible integration before further backend feedback. Editable Xournal++
-**import and export** remain explicit later requirements.
+this visible integration before further backend feedback. See [XOPP import](xopp-import.md) and
+[single-note export](xopp-export.md) for subsequent exchange support.
 
 ## Try it
 
@@ -11,7 +11,7 @@ this visible integration before further backend feedback. Editable Xournal++
    static, unencrypted PDF. Every page becomes part of a new note named after it.
 2. Write, erase, select and transform handwriting normally. These tools change
    app annotations; the PDF background stays immutable.
-3. Select **Text** (T, after Lasso). Tap a word or drag a range; adjust its handles
+3. Select **Text** (T, after Lasso). Long-press a word and drag a range; adjust its handles
    and press Copy. Text is copied to Android's clipboard. Scanned pages without
    embedded text remain annotatable and show explicit no-text feedback.
 4. In the editor's three-dot menu choose **PDF for viewing/printing** for compatible
@@ -48,6 +48,12 @@ Parsing, rendering and vector preparation stay off the UI/input thread. Renderin
 uses the existing canvas transform/clip and a two-page bitmap/text cache, bounded
 to 2048 pixels per axis. Original vector content remains intact for export;
 rendered pixels are a derived editor preview, not canonical PDF data.
+
+PDF and XOPP import share the bounded provider I/O implementation. Metadata
+queries and copies each have a 60-second timeout. Cancellation signals the
+provider and closes registered resources. Each copy checks the 64 MiB limit
+before writing, hashes the bytes and syncs the private staging file. A provider
+that ignores cancellation can still occupy a worker until its call returns.
 
 Schema **4** adds immutable asset identity/hash and original page index, exact
 boxes, rotation, UserUnit, physical dimensions and PDF-to-document transform.
