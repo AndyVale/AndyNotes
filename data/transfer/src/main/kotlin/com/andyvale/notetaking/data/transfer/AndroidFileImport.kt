@@ -97,6 +97,7 @@ class AndroidFileImport @Inject constructor(
                         val documentName=original.selected.name ?: error("The provider must expose the project filename to resolve its attachment.")
                         "$documentName.${request.filename}"
                     } else request.filename
+                    require(dependencies.size <= 1) { "Select only the required PDF and optional companion metadata with the XOPP document." }
                     val dependency=dependencies.singleOrNull { it.selected.name==name }
                         ?: error("The required PDF was not selected. Select the XOPP document and its matching PDF dependency together.")
                     pdfMetadata=inspect(dependency.file,File(work,"background-metadata")).chunked(12)

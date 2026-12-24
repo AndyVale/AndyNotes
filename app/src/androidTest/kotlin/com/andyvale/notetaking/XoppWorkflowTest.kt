@@ -117,12 +117,20 @@ class XoppWorkflowTest {
             withContext(Dispatchers.IO) {
                 repository.refresh();val before=repository.libraryState.value.documents.map { it.summary.id }.toSet()
                 val assetFolders=File(context.filesDir,"pdf-assets").listFiles().orEmpty().map { it.name }.toSet()
-                assertTrue(importer.importFiles(listOf(fixture("attached.xopp")),null) {} is PdfImportOutcome.Failed)
+                val project = fixture("attached.xopp")
+                assertTrue(importer.importFiles(listOf(project),null) {} is PdfImportOutcome.Failed)
+                val background = fixture("background-source.pdf")
+                val extra = fixture("attachment-candidate.xopp.bg.pdf")
+                val rejected = importer.importFiles(listOf(project, background, extra), null) {}
+                assertEquals(
+                    PdfImportOutcome.Failed("Select only the required PDF and optional companion metadata with the XOPP document."),
+                    rejected,
+                )
                 assertTrue(importer.importFiles(listOf(fixture("unsupported-probe.xopp")),null) {} is PdfImportOutcome.Failed)
                 assertTrue(importer.importFiles(listOf(fixture("native-authored.xopp")),"missing-folder") {} is PdfImportOutcome.Failed)
                 assertEquals(before,repository.libraryState.value.documents.map { it.summary.id }.toSet())
                 assertEquals(assetFolders,File(context.filesDir,"pdf-assets").listFiles().orEmpty().map { it.name }.toSet())
-                val outcome=importer.importFiles(listOf(fixture("attached.xopp"),fixture("background-source.pdf")),null) {}
+                val outcome=importer.importFiles(listOf(project, background),null) {}
                 assertTrue(outcome.toString(),outcome is PdfImportOutcome.Imported)
                 val id=(outcome as PdfImportOutcome.Imported).documentId
                 try {
