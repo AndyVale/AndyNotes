@@ -57,7 +57,7 @@ class AndroidFileImport @Inject constructor(
             var published=false
             var staging:File?=null
             try {
-                require(sourceTokens.size in 1..3 && sourceTokens.distinct().size==sourceTokens.size) { "Select one XOPP document, its PDF dependency and optional companion metadata, or one PDF document." }
+                requireInput(sourceTokens.size in 1..3 && sourceTokens.distinct().size==sourceTokens.size, ImportProblem.SELECTION)
                 val selected=sourceTokens.map { token ->
                     checkActive()
                     inputs.inspect(token)
@@ -66,12 +66,12 @@ class AndroidFileImport @Inject constructor(
                     val input=selected.single()
                     val gzip=input.prefix.size>=2 && input.prefix[0]==0x1f.toByte() && input.prefix[1]==0x8b.toByte()
                     val zip=input.prefix.size>=2 && input.prefix[0]==80.toByte() && input.prefix[1]==75.toByte()
-                    require(!zip) { "ZIP projects are not ordinary XOPP documents." }
+                    requireInput(!zip, ImportProblem.ZIP)
                     if(!gzip && input.name?.endsWith(".xopp",ignoreCase=true)!=true)
                         return@withContext pdfTransfer.importPdf(sourceTokens.single(),parentFolderId,progress)
                 }
                 val originals=selected.filter { it.prefix.size>=2 && it.prefix[0]==0x1f.toByte() && it.prefix[1]==0x8b.toByte() }
-                require(originals.size==1) { "Select one ordinary gzip/XML XOPP document. ZIP projects are not supported." }
+                requireInput(originals.size==1, ImportProblem.ORIGINAL)
                 val directory=File(context.cacheDir,"xopp-staging").apply { check(mkdirs() || isDirectory) }
                 // This singleton serializes imports. Old per-operation directories belong to interrupted imports.
                 directory.listFiles().orEmpty().forEach { check(it.deleteRecursively()) { "Interrupted import cleanup failed." } }
@@ -84,7 +84,7 @@ class AndroidFileImport @Inject constructor(
                 val parsed=XoppCodec(XoppLimits(pages=500,decompressedBytes=minOf(128L*1024*1024,Runtime.getRuntime().maxMemory()/8),totalDecodedAssetBytes=assetBudget,decodedAssetBytes=minOf(8L*1024*1024,assetBudget/2).toInt(),
                     samples=minOf(1000000L,assetBudget/128).toInt())).read(original.file.inputStream()) { checkActive() }
                 val formulaCount=parsed.pages.sumOf { p -> p.layers.sumOf { l -> l.elements.count { it is XoppElement.Formula } } }
-                require(parsed.pages.size+formulaCount*2<=10000) { "The XOPP exceeds the supported formula composition limit." }
+                requireInput(parsed.pages.size+formulaCount*2<=10000, ImportProblem.FORMULAS)
                 val requests=parsed.pages.mapNotNull { it.background as? XoppBackground.Pdf }.distinctBy { it.filename to it.attached }
                 val companionInput=staged.singleOrNull { it!==original && it.selected.name?.endsWith(".xopp.ntmeta.json",ignoreCase=true)==true }
                 val dependencies=staged.filter { it!==original && it!==companionInput }
@@ -94,15 +94,15 @@ class AndroidFileImport @Inject constructor(
                     require(requests.size==1)
                     val request=requests.single()
                     val name=if(request.attached) {
-                        val documentName=original.selected.name ?: error("The provider must expose the project filename to resolve its attachment.")
+                        val documentName=original.selected.name ?: throw ImportRejected(ImportProblem.ATTACHMENT_NAME)
                         "$documentName.${request.filename}"
                     } else request.filename
-                    require(dependencies.size <= 1) { "Select only the required PDF and optional companion metadata with the XOPP document." }
+                    requireInput(dependencies.size <= 1, ImportProblem.EXTRA_INPUT)
                     val dependency=dependencies.singleOrNull { it.selected.name==name }
-                        ?: error("The required PDF was not selected. Select the XOPP document and its matching PDF dependency together.")
+                        ?: throw ImportRejected(ImportProblem.MISSING_PDF)
                     pdfMetadata=inspect(dependency.file,File(work,"background-metadata")).chunked(12)
                     pdfReference=PdfAssetReference(documentId,UUID.randomUUID().toString(),dependency.sha256)
-                } else require(dependencies.isEmpty()) { "The additional selected document is not a dependency of this project." }
+                } else requireInput(dependencies.isEmpty(), ImportProblem.UNRELATED_INPUT)
                 val typesetter=TextTypesetter(context)
                 var pixels=0L
                 var decodedCacheBytes=0L
@@ -111,28 +111,28 @@ class AndroidFileImport @Inject constructor(
                     var preparationBytes=8192L
                     fun charge(bytes:Long) {
                         preparationBytes+=bytes
-                        require(preparationBytes<=64L*1024*1024) { "An imported page exceeds the supported preparation memory limit." }
+                        requireInput(preparationBytes<=64L*1024*1024, ImportProblem.MEMORY)
                     }
-                    require(page.width in 1f..14400f && page.height in 1f..14400f) { "A page exceeds the supported physical dimensions." }
+                    requireInput(page.width in 1f..14400f && page.height in 1f..14400f, ImportProblem.DIMENSIONS)
                     checkActive();progress(PdfProgress("Validating XOPP page ${pageIndex+1} of ${parsed.pages.size}…",pageIndex.toFloat()/parsed.pages.size))
                     val background=when(val value=page.background) {
                         is XoppBackground.Paper -> {
                             if(value.style=="dotted") {
                                 val dots=(page.width/14.17)*(page.height/14.17)
-                                require(dots<=200000) { "The dotted paper exceeds the supported pattern limit." }
+                                requireInput(dots<=200000, ImportProblem.DOTS)
                                 charge((dots*256).toLong())
                             }
                             PageBackground.XoppPaper(argb(value.rgba),XoppPaperStyle.valueOf(value.style.uppercase(java.util.Locale.ROOT)))
                         }
                         is XoppBackground.Pdf -> {
-                            val values=pdfMetadata.getOrNull(value.page) ?: error("The XOPP background references a missing PDF page.")
+                            val values=pdfMetadata.getOrNull(value.page) ?: throw ImportRejected(ImportProblem.PDF_PAGE)
                             val geometry=geometry(values)
-                            require(page.width==geometry.widthPoints.toFloat() && page.height==geometry.heightPoints.toFloat()) { "Resized PDF backgrounds are not supported without an explicit conversion." }
+                            requireInput(page.width==geometry.widthPoints.toFloat() && page.height==geometry.heightPoints.toFloat(), ImportProblem.PDF_SIZE)
                             PageBackground.Pdf(checkNotNull(pdfReference),value.page,geometry)
                         }
                     }
                     val layers=page.layers.mapIndexed { layerIndex,layer ->
-                        require((layer.name?.length ?: 0)<=1024) { "An imported layer name exceeds the supported size." }
+                        requireInput((layer.name?.length ?: 0)<=1024, ImportProblem.LAYER_NAME)
                         val elements=layer.elements.mapIndexed { elementIndex,element ->
                             checkActive()
                             val id=identity(documentId,"$pageIndex/$layerIndex/$elementIndex")
@@ -157,7 +157,7 @@ class AndroidFileImport @Inject constructor(
                                 }
                                 is XoppElement.Image -> {
                                     val bitmap=NativeGraphicRenderer.decodePng(element.encoded)
-                                    try { pixels+=bitmap.width.toLong()*bitmap.height;charge(bitmap.allocationByteCount+2048L);require(pixels<=16L*1024*1024) { "The imported images exceed the aggregate pixel limit." } }
+                                    try { pixels+=bitmap.width.toLong()*bitmap.height;charge(bitmap.allocationByteCount+2048L);requireInput(pixels<=16L*1024*1024, ImportProblem.PIXELS) }
                                     finally { bitmap.recycle() }
                                     graphic(id,element.bounds,NativeGraphicKind.PNG_IMAGE,element.encoded,null)
                                 }
@@ -165,9 +165,9 @@ class AndroidFileImport @Inject constructor(
                                     val input=File(work,"formula.pdf");input.writeBytes(element.encoded)
                                     val inspection=inspect(input,File(work,"formula-metadata"),true)
                                     decodedCacheBytes+=inspection[12].toLong();pixels+=inspection[13].toLong()
-                                    require(decodedCacheBytes<=64L*1024*1024 && pixels<=16L*1024*1024) { "The formula caches exceed the aggregate decoding limit." }
+                                    requireInput(decodedCacheBytes<=64L*1024*1024 && pixels<=16L*1024*1024, ImportProblem.CACHE_SIZE)
                                     formulaDigests+=MessageDigest.getInstance("SHA-256").digest(element.encoded).hex()
-                                    require(formulaDigests.size<=500) { "The project exceeds the supported distinct formula cache limit." }
+                                    requireInput(formulaDigests.size<=500, ImportProblem.CACHE_COUNT)
                                     val extent=minOf(2048.0,maxOf(element.bounds.right-element.bounds.left,element.bounds.bottom-element.bounds.top).toDouble()*8,maxOf(page.width,page.height).toDouble()*8).coerceAtLeast(1.0)
                                     charge((extent*extent*4).toLong()+2048)
                                     graphic(id,element.bounds,NativeGraphicKind.PDF_FORMULA,element.encoded,element.source)
@@ -176,7 +176,7 @@ class AndroidFileImport @Inject constructor(
                         }
                         NoteLayer(identity(documentId,"layer/$pageIndex/$layerIndex"),elements,layer.name)
                     }
-                    require(preparationBytes<=64L*1024*1024) { "An imported page exceeds the supported preparation memory limit." }
+                    requireInput(preparationBytes<=64L*1024*1024, ImportProblem.MEMORY)
                     NotePage(identity(documentId,"page/$pageIndex"),page.width,page.height,background,layers)
                 }
                 val now=System.currentTimeMillis()
@@ -246,13 +246,11 @@ class AndroidFileImport @Inject constructor(
                 if(companionSource!=null && companionInput!=null)companionInput.file.inputStream().use { assets.putOriginal(documentId,companionSource,it) }
                 when(val outcome=repository.importDocument(document,parentFolderId)) {
                     is CreateDocumentOutcome.Created -> { published=true;PdfImportOutcome.Imported(outcome.documentId) }
-                    is CreateDocumentOutcome.Failed -> PdfImportOutcome.Failed(outcome.message)
+                    is CreateDocumentOutcome.Failed -> PdfImportOutcome.Failed(ImportProblem.PUBLICATION.feedback)
                 }
-            } catch (cancellation:CancellationException) { throw cancellation }
-            catch (failure:XoppRejected) { PdfImportOutcome.Failed(failure.reason.description) }
-            catch (failure:IllegalArgumentException) { PdfImportOutcome.Failed(failure.message ?: "The XOPP contains unsupported or invalid content.") }
-            catch (failure:IllegalStateException) { PdfImportOutcome.Failed(failure.message ?: "The XOPP dependency could not be validated.") }
-            catch (_:Exception) { PdfImportOutcome.Failed("XOPP import failed. Check the selected inputs and available storage, then retry.") }
+            } catch (failure: Exception) {
+                importFailure(failure)
+            }
             finally {
                 staging?.deleteRecursively()
                 if(!published && repository.libraryState.value.documents.none { it.summary.id==documentId })
@@ -264,7 +262,7 @@ class AndroidFileImport @Inject constructor(
     private suspend fun inspect(input:File,output:File,formula:Boolean=false):List<Double> {
         ParcelFileDescriptor.open(input,ParcelFileDescriptor.MODE_READ_ONLY).use { source ->
             ParcelFileDescriptor.open(output,ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_TRUNCATE or ParcelFileDescriptor.MODE_CREATE).use { target ->
-                require(backend.run(if(formula)PdfOperation.INSPECT_FORMULA else PdfOperation.INSPECT,source,target).status=="OK") { "A PDF dependency or formula cache is invalid, unsafe or unsupported." }
+                requireInput(backend.run(if(formula)PdfOperation.INSPECT_FORMULA else PdfOperation.INSPECT,source,target).status=="OK", ImportProblem.PDF_CONTENT)
             }
         }
         return DataInputStream(output.inputStream()).use { data -> val count=data.readInt();require(if(formula)count==14 else count in 12..36000 && count%12==0);List(count) { data.readDouble() } }

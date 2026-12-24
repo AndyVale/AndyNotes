@@ -45,6 +45,9 @@ No raster replacement is used for ink, Magic shapes, text, paper or formulas.
 The app importer now additionally admits only closed axis-aligned filled native
 rectangles, with 0–255 fill opacity and an optional outline. Arbitrary filled
 paths, unsupported patterns, caps, fonts and assets still refuse the whole import.
+Import errors use fixed descriptions for known rejection reasons. Unexpected
+provider or parser failures receive generic feedback. Exception messages,
+private paths and selected content stay out of the UI and logs.
 
 The native writer and style behavior were checked against the pinned upstream
 [SaveHandler](https://github.com/xournalpp/xournalpp/blob/v1.3.8/src/core/control/xojfile/SaveHandler.cpp),
