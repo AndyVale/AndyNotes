@@ -79,9 +79,11 @@ colors, alpha, clipping and order. Export now offers two explicit policies:
 Both choices operate on export copies and preserve the private original and app
 handwriting. The note remains editable in this app regardless of export choice.
 
-Success follows destination write/flush/close. Cancellation/failure attempts to
-remove an output whose write started; a provider can refuse cleanup. Preparation
-failure may leave an unused empty picker-created document. The managed original
+Success follows destination write, flush and close. A picker URI grants write
+access without proving ownership. Failure or cancellation cleans up private
+staging files only. A failed open leaves the selected document in place. After
+opening, a failed write may leave a partial file and the app warns the user.
+Preparation failure may leave an empty picker-created document. The managed original
 is never overwritten. Export always starts from it, preventing doubled ink.
 
 ## Supported subset and limits

@@ -193,7 +193,7 @@ class EditorViewModel @AssistedInject constructor(
                     com.andyvale.notetaking.core.contracts.PdfExportOutcome.Exported -> pdfFeedback("PDF exported successfully.")
                     is com.andyvale.notetaking.core.contracts.PdfExportOutcome.Failed -> pdfFeedback(outcome.message)
                 }
-            } catch(cancellation:kotlinx.coroutines.CancellationException) { pdfFeedback("PDF export canceled. A document provider may leave an incomplete file; remove it if present.");throw cancellation }
+            } catch(cancellation:kotlinx.coroutines.CancellationException) { pdfFeedback("PDF export canceled. Check the selected file before use. It may be incomplete.");throw cancellation }
             catch(_:Exception) { pdfFeedback("PDF export failed. Check available storage and try again.") }
             finally { mutableUiState.update { it.copy(pdfProgress=null) } }
         }

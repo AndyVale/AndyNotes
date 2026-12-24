@@ -125,7 +125,9 @@ class AndroidPdfTransfer @Inject constructor(
             val request=temporary(".vectors");val result=temporary(".pdf");val validation=temporary(".metadata");val empty=temporary(".empty")
             val destination=try { selectedUri(destinationToken) } catch(_:Exception) { return@withContext PdfExportOutcome.Failed("Choose a PDF destination using the file picker.") }
             var captured:PdfExportSnapshot?=null
-            var destinationStarted=false
+            // The picker grants access to a caller-owned URI. Only our private staging files
+            // are ours to delete, even after the provider has accepted a write.
+            var destinationOpened = false
             try {
                 progress(PdfProgress("Waiting for the note to finish saving…"))
                 captured=checkNotNull(repository.pdfExportSnapshot(documentId)) { "The note is unavailable." }
@@ -179,9 +181,10 @@ class AndroidPdfTransfer @Inject constructor(
                 check(numbers(validation).size==document.pages.size*12) { "Export verification failed." }
                 currentCoroutineContext().ensureActive()
                 progress(PdfProgress("Writing PDF to the selected destination…",0.95f))
-                destinationStarted=true
+                currentCoroutineContext().ensureActive()
                 context.contentResolver.openOutputStream(destination,"wt").use { output ->
                     checkNotNull(output)
+                    destinationOpened = true
                     result.inputStream().use { input ->
                         val buffer=ByteArray(65536)
                         while(true) { currentCoroutineContext().ensureActive();val count=input.read(buffer);if(count<0)break;output.write(buffer,0,count) }
@@ -191,15 +194,13 @@ class AndroidPdfTransfer @Inject constructor(
                 progress(PdfProgress("PDF exported",1f,canCancel=false))
                 PdfExportOutcome.Exported
             } catch(cancellation:CancellationException) {
-                if(destinationStarted) removePartial(destination)
                 throw cancellation
             } catch(error:Exception) {
-                val removed=!destinationStarted || removePartial(destination)
-                PdfExportOutcome.Failed(friendly(error)+if(!removed) " The provider could not remove the incomplete destination; delete it manually." else "")
+                val warning = if (destinationOpened) " The selected file may be incomplete. Check it before use." else ""
+                PdfExportOutcome.Failed(friendly(error) + warning)
             } finally { captured?.close();request.delete();result.delete();validation.delete();empty.delete() }
         }
     }
-    private fun removePartial(uri:Uri):Boolean = try { android.provider.DocumentsContract.deleteDocument(context.contentResolver,uri) } catch(_:Exception) { false }
     override suspend fun render(background:PageBackground.Pdf):Bitmap = readMutex.withLock {
         recoverTemporaryFiles()
         withContext(Dispatchers.IO) {

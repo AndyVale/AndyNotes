@@ -97,6 +97,26 @@ class XoppExportWorkflowTest {
             assertEquals(PdfExportOutcome.Exported,pdf.exportPdf(id,file.toString(),mode) {})
         }
     }
+    @Test fun pdfOpenFailurePreservesTheSelectedDocument(): Unit = runBlocking {
+        val id = fixture()
+        val parent = root("pdf-" + UUID.randomUUID())
+        val destination = checkNotNull(DocumentsContract.createDocument(
+            context.contentResolver, parent, "application/pdf", "fail-write.pdf"
+        ))
+        try {
+            var attempted = false
+            val result = pdf.exportPdf(id, destination.toString()) {
+                if (it.message.startsWith("Writing PDF")) attempted = true
+            }
+            assertTrue(attempted)
+            assertTrue(result is PdfExportOutcome.Failed)
+            assertEquals(destination, children(parent).single().second)
+        } finally {
+            repository.deleteDocument(id)
+            DocumentsContract.deleteDocument(context.contentResolver, destination)
+        }
+    }
+
     @Test fun providerFailureNeverReportsSuccessAndRemovesCreatedOutputs():Unit=runBlocking {
         val id=fixture("fail-write");val destination="failure-"+UUID.randomUUID();root(destination)
         val prepared=transfer.prepare(id) {}
