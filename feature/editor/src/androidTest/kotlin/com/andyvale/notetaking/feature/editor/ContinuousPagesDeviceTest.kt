@@ -44,6 +44,109 @@ class ContinuousPagesDeviceTest {
         pair(view,MotionEvent.ACTION_POINTER_UP or (1 shl 8),x,y+dy,40f,t,t+110)
         input(view,MotionEvent.ACTION_UP,x-40,y+dy,t,t+130,MotionEvent.TOOL_TYPE_FINGER)
     }
+    private fun pinch(view: android.view.View) {
+        val x=view.width/2f;val y=view.height/2f;val t=SystemClock.uptimeMillis()-200
+        input(view,MotionEvent.ACTION_DOWN,x-100,y,t,t,MotionEvent.TOOL_TYPE_FINGER)
+        pair(view,MotionEvent.ACTION_POINTER_DOWN or (1 shl 8),x,y,100f,t,t+10)
+        for(i in 1..5)pair(view,MotionEvent.ACTION_MOVE,x,y,100f+80*i,t,t+10+i*20)
+        pair(view,MotionEvent.ACTION_POINTER_UP or (1 shl 8),x,y,500f,t,t+130)
+        input(view,MotionEvent.ACTION_UP,x-500,y,t,t+150,MotionEvent.TOOL_TYPE_FINGER)
+    }
+
+    // AndroidView can deliver the first update before layout. A test that binds an
+    // already measured activity surface misses this ordering.
+    private fun PreloadTestActivity.bindBeforeLayout(bind: (PdfEditorSurface) -> Unit) {
+        surface = PdfEditorSurface(this, PreloadTestActivity.provider)
+        setContentView(surface)
+        assertEquals(0, surface.ink.width)
+        bind(surface)
+    }
+
+    @Test fun firstStrokeAfterPanKeepsScrollPosition() = firstStrokes(scroll = true)
+    @Test fun firstStrokeAfterPanKeepsSinglePagePosition() = firstStrokes(scroll = false)
+
+    private fun firstStrokes(scroll: Boolean) {
+        var paper = page(0).copy(heightPoints = 1200f)
+        val starts = mutableListOf<StrokeSample>()
+        fun show(surface: PdfEditorSurface) =
+            surface.showDocument(paper, emptySet(), listOf(paper), scroll, paper.id, 0)
+        fun draw(surface: PdfEditorSurface) {
+            val view = surface.ink
+            val x = view.width / 2f
+            val y = view.height / 2f
+            val time = SystemClock.uptimeMillis() - 70
+            input(view, MotionEvent.ACTION_DOWN, x, y, time, time)
+            input(view, MotionEvent.ACTION_MOVE, x + 20, y, time, time + 20)
+            input(view, MotionEvent.ACTION_UP, x + 40, y, time, time + 40)
+        }
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity { it.bindBeforeLayout(::show) }
+            await(scenario) { it.ink.width > 0 && it.ink.editingPageId == paper.id }
+            var top = 0f
+            var zoomedWidth = 0f
+            scenario.onActivity { activity ->
+                val surface = activity.surface
+                val view = surface.ink
+                pinch(view)
+                pan(view, -view.height * .25f)
+                if (scroll) {
+                    val bounds = checkNotNull(view.pageViewportBounds(paper.id))
+                    top = bounds.top
+                    zoomedWidth = bounds.width()
+                    assertTrue(top < -100 && zoomedWidth > view.width)
+                }
+                view.onStrokeCompleted = { capture ->
+                    assertEquals(paper.id, capture.pageId)
+                    starts += capture.samples.first()
+                    val stroke = DocumentElement.InkStroke("stroke-${starts.size}", capture.brush,
+                        capture.samples, starts.size.toLong())
+                    val layer = paper.layers.single()
+                    paper = paper.copy(layers = listOf(layer.copy(elements = layer.elements + stroke)))
+                    show(surface)
+                    true
+                }
+                draw(surface)
+            }
+            await(scenario) { starts.size == 1 }
+            scenario.onActivity {
+                if (scroll) {
+                    val after = checkNotNull(it.surface.ink.pageViewportBounds(paper.id))
+                    assertEquals("Zoom changed", zoomedWidth, after.width(), .01f)
+                    assertEquals("First stroke moved the page", top, after.top, .01f)
+                }
+                draw(it.surface)
+            }
+            await(scenario) { starts.size == 2 }
+            assertEquals(starts.first().xPoints, starts.last().xPoints, .01f)
+            assertEquals(starts.first().yPoints, starts.last().yPoints, .01f)
+        }
+    }
+
+    @Test fun navigationBeforeLayoutPositionsTheLatestTargetOnce() {
+        val pages = List(12, ::page)
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.bindBeforeLayout { surface ->
+                    surface.showDocument(pages[1], emptySet(), pages, true, "p1", 0)
+                    surface.showDocument(pages[4], emptySet(), pages, true, "p4", 1)
+                }
+            }
+            await(scenario) { it.ink.width > 0 && it.ink.editingPageId == "p4" }
+            scenario.onActivity {
+                val view = it.surface.ink
+                val top = checkNotNull(view.pageViewportBounds("p4")).top
+                assertTrue("Requested page top was $top", top in 0f..100f)
+                pan(view, -150f)
+                val panned = checkNotNull(view.pageViewportBounds("p4"))
+                assertTrue(panned.top < top)
+                it.surface.showDocument(pages[4], emptySet(), pages, true, "p4", 1)
+                assertEquals(panned, view.pageViewportBounds("p4"))
+                it.surface.showDocument(pages[5], emptySet(), pages, true, "p5", 2)
+                assertEquals(top, checkNotNull(view.pageViewportBounds("p5")).top, .01f)
+            }
+        }
+    }
+
     @Test fun sharedTwoFingerNavigationUpdatesTheCounterAndPinchPreservesPageSizes() {
         val pages=List(12,::page);var selected:String?=null;var changes=0
         ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
@@ -61,12 +164,7 @@ class ContinuousPagesDeviceTest {
                 val selectedBounds=checkNotNull(view.pageViewportBounds(checkNotNull(selected)))
                 assertTrue(selectedBounds.bottom>=view.height/2 && selectedBounds.top<=view.height/2)
                 oldWidth=selectedBounds.width()
-                val x=view.width/2f;val y=view.height/2f;val t=SystemClock.uptimeMillis()-200
-                input(view,MotionEvent.ACTION_DOWN,x-100,y,t,t,MotionEvent.TOOL_TYPE_FINGER)
-                pair(view,MotionEvent.ACTION_POINTER_DOWN or (1 shl 8),x,y,100f,t,t+10)
-                for(i in 1..5)pair(view,MotionEvent.ACTION_MOVE,x,y,100f+80*i,t,t+10+i*20)
-                pair(view,MotionEvent.ACTION_POINTER_UP or (1 shl 8),x,y,500f,t,t+130)
-                input(view,MotionEvent.ACTION_UP,x-500,y,t,t+150,MotionEvent.TOOL_TYPE_FINGER)
+                pinch(view)
                 assertTrue("Pinch changes stack width from $oldWidth to ${view.pageViewportBounds("p0")?.width()}",checkNotNull(view.pageViewportBounds("p0")).width()>oldWidth*1.5f)
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()

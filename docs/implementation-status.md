@@ -12,6 +12,24 @@ the build they evaluated. A passing test does not grant product approval.
 | PDF | Managed import and [single-note export](pdf-backend.md) in two modes | Provider reads are cancellable. A failed export may leave a partial destination under user control. Bulk PDF export remains planned. |
 | Xournal++ 1.3.8 | [Subset import](xopp-import.md) and [single-note editable export](xopp-export.md) with dependencies and optional companion restoration | Single-note export remains a review candidate. The [desktop evidence](../testing/xopp/export-evidence/README.md) covers a defined subset. ZIP import, multi-note and whole-library project transfer remain open. |
 
+## First-stroke viewport regression
+
+In Scroll pages the editor can receive the initial page request before the
+canvas has a size. It now applies the latest request at the first usable layout.
+A document update with the same navigation token preserves pan and zoom.
+Previous and Next still align the requested page at the current zoom.
+
+On the TCL tablet, `ViewportUiTest` in the separate `-PxoppProof=true` app
+reproduced the jump after the first save and passed after the fix.
+`ContinuousPagesDeviceTest` also binds before measurement, checks that repeated
+strokes map to the same document location in both modes and verifies navigation
+before and after layout. Both suites use synthetic input.
+
+For physical verification, open a note in Scroll pages, zoom and pan down
+within the opening page before writing. Make several short pen strokes, pausing
+after the first save. Check the paper stays under the tip and that Previous
+and Next still move to the intended page. Repeat on a PDF and in Single page.
+
 ## Storage and rollback
 
 Current writes use snapshot 13, page 9 and draft 7. The store retains older

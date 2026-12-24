@@ -62,6 +62,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private var continuous: ContinuousPageViewport? = null
     private var stackPages: List<NotePage> = emptyList()
     private var navigationToken: Long? = null
+    private var pendingNavigationPageId: String? = null
     private var viewportPageId: String? = null
     private var centerSelectionPending=false
     private class PageEditHandoff(val pageId:String,val viewToPage:Matrix) { val events=ArrayList<MotionEvent>() }
@@ -116,12 +117,16 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             // live on the host so one full-viewport page view cannot cover its siblings.
             setBackgroundColor(if(scroll)Color.rgb(238,238,238) else Color.TRANSPARENT)
             committedView.setBackgroundColor(if(scroll)Color.TRANSPARENT else Color.rgb(238,238,238))
-            navigationToken=null;readyPageIds=emptySet();clearPassive();resetViewport()
+            navigationToken = null
+            pendingNavigationPageId = null
+            readyPageIds=emptySet();clearPassive();resetViewport()
         }
         stackPages=pages
-        continuous?.let { viewport ->
-            viewport.update(pages,width,height)
-            if(navigationToken!=navigation && width>0 && height>0) { viewport.jump(selected);navigationToken=navigation;viewportPageId=selected;centerSelectionPending=false }
+        // AndroidView can bind before layout. Remember the request now so the
+        // first edit or save update cannot replay it after the user has panned.
+        if (scroll && navigationToken != navigation) {
+            navigationToken = navigation
+            pendingNavigationPageId = selected
         }
         updateTransforms(width,height)
     }
@@ -1300,10 +1305,19 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
 
     private fun updateTransforms(width: Int, height: Int) {
-        val currentPage = page ?: return
         if (width <= 0 || height <= 0) return
         continuous?.let { viewport ->
-            viewport.update(stackPages,width,height)
+            viewport.update(stackPages, width, height)
+            pendingNavigationPageId?.let { target ->
+                pendingNavigationPageId = null
+                if (viewport.page(target) != null) {
+                    viewport.jump(target)
+                    viewportPageId = target
+                    centerSelectionPending = false
+                }
+            }
+            // Stack positioning is independent of asynchronous page preparation.
+            val currentPage = page ?: return
             stackMatrix(currentPage.id)?.let(documentToView::set)
             documentToView.invert(viewToDocument)
             inProgressView.motionEventToViewTransform=Matrix()
@@ -1313,6 +1327,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             refreshHoverPreview();updateStackDrawing()
             return
         }
+        val currentPage = page ?: return
         committedView.extendSelectionPreview=false
         val margin = PAGE_MARGIN_DP * resources.displayMetrics.density
         val availableWidth = (width - margin * 2f).coerceAtLeast(1f)
