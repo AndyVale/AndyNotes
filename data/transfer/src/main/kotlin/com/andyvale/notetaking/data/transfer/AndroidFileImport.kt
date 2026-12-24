@@ -179,7 +179,7 @@ class AndroidFileImport @Inject constructor(
                     NotePage(identity(documentId,"page/$pageIndex"),page.width,page.height,background,layers)
                 }
                 val now=System.currentTimeMillis()
-                val title=original.selected.name?.replace(Regex("(?i)\\.xopp$"),"")?.take(200)?.let { runCatching { normalizeLibraryName(it) }.getOrNull() } ?: "Imported Xournal++ note"
+                val title=original.selected.name?.replace(Regex("(?i)\\.xopp$"),"")?.truncateLibraryName()?.let { runCatching { normalizeLibraryName(it) }.getOrNull() } ?: "Imported Xournal++ note"
                 val source=ImportedSource(UUID.randomUUID().toString(),original.sha256)
                 val warnings=ArrayList<String>()
                 var restoredPages=pages

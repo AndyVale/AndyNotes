@@ -86,7 +86,7 @@ class AndroidPdfTransfer @Inject constructor(
                 val now=System.currentTimeMillis()
                 val title=context.contentResolver.query(source,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use { cursor ->
                     if(cursor.moveToFirst()) cursor.getString(0) else null
-                }?.replace(Regex("(?i)\\.pdf$"),"")?.take(200)?.let(::normalizeLibraryName) ?: "Imported PDF"
+                }?.replace(Regex("(?i)\\.pdf$"),"")?.truncateLibraryName()?.let(::normalizeLibraryName) ?: "Imported PDF"
                 val pages=values.asList().chunked(12).mapIndexed { index,v ->
                     val media=PdfBox(v[0],v[1],v[2],v[3]);val crop=PdfBox(v[4],v[5],v[6],v[7]);val unit=v[9]
                     val l=maxOf(media.left,crop.left);val b=maxOf(media.bottom,crop.bottom)

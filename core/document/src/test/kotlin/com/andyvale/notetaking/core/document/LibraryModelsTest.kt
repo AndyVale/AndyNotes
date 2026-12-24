@@ -7,6 +7,15 @@ import org.junit.Test
 
 class LibraryModelsTest {
     @Test
+    fun truncateLibraryName_keepsWholeCharactersAtTheLimit() {
+        val prefix = "a".repeat(MAX_LIBRARY_NAME_LENGTH - 1)
+        val exact = prefix.dropLast(1) + "📚"
+        assertEquals(exact, (exact + "more").truncateLibraryName())
+        assertEquals(prefix, (prefix + "📚").truncateLibraryName())
+        assertEquals(prefix + "b", (prefix + "bc").truncateLibraryName())
+    }
+
+    @Test
     fun descendantIds_includesNestedTreeButNotSiblings() {
         val folders = listOf(
             folder("courses", null),

@@ -17,6 +17,13 @@ data class LibraryDocument(
     val folderId: String?,
 )
 
+/** Limit editable and imported names without splitting a UTF-16 surrogate pair. */
+fun String.truncateLibraryName(): String {
+    if (length <= MAX_LIBRARY_NAME_LENGTH) return this
+    val limit = MAX_LIBRARY_NAME_LENGTH
+    return take(if (this[limit - 1].isHighSurrogate() && this[limit].isLowSurrogate()) limit - 1 else limit)
+}
+
 fun normalizeLibraryName(name: String): String? {
     val normalized = name.trim()
     return normalized.takeIf {

@@ -48,6 +48,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import com.andyvale.notetaking.core.document.canMoveFolder
+import com.andyvale.notetaking.core.document.truncateLibraryName
 import com.andyvale.notetaking.core.document.DocumentSummary
 import com.andyvale.notetaking.core.document.LibraryDocument
 import com.andyvale.notetaking.core.document.LibraryFolder
@@ -512,7 +513,7 @@ private fun NameInputDialog(
         text = {
             OutlinedTextField(
                 value = value,
-                onValueChange = { value = it.take(200) },
+                onValueChange = { value = it.truncateLibraryName() },
                 label = { Text(stringResource(R.string.library_name_label)) },
                 singleLine = true,
                 modifier = Modifier
