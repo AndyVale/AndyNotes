@@ -3,14 +3,10 @@
 An Android handwriting notebook for study notes, PDF annotation, and portable
 Xournal++ projects.
 
-**Status: basic editing and private library organization implemented.** The app
-creates private A4 notes, records pressure-aware stylus strokes, supports whole-
-stroke and regular partial erasing, saves durable local revisions, renames notes,
-and organizes them in nested folders. It also provides page controls, paper
-backgrounds, session undo, offline PDF import, selectable PDF text, and single-note PDF export. Unless
-explicitly identified as implemented, the product features below remain
-requirements. Design baseline: 20 October 2026; latest eraser verification:
-23 October 2026.
+The app supports stylus editing, private notes and folders, offline PDF
+annotation, Markdown and LaTeX, and a tested subset of Xournal++ 1.3.8.
+See [implementation status and review gates](docs/implementation-status.md)
+for current capabilities, verification limits and remaining work.
 
 See [large-note storage and opening](docs/large-note-storage.md) for the removal of
 the whole-note ink limit, migration behavior, page rendering,
@@ -22,6 +18,13 @@ for the resource-sized window and prepared-navigation measurements.
 - Home-page multi-selection supports dragging notes and folders together, or
   choosing **Move** from the selection toolbar. See [batch moves](docs/library-batch-moves.md).
 
+- Pen settings include [continuous, dashed and dotted strokes](docs/pen-line-styles.md)
+  and [Magic pen](docs/magic-pen.md) for single-stroke shape recognition.
+- Settings → Page visualization offers Single page by default and Scroll pages.
+  Scroll mode supports shared zoom, two-finger navigation and undoable lasso
+  transfers between pages. Physical palm and pen comfort still need review.
+- [Import file](docs/xopp-import.md) accepts the supported XOPP subset with
+  explicitly selected dependencies. Unsupported content blocks publication.
 - **Review candidate:** single-note editable **Export XOPP**, targeting Xournal++
   1.3.8, with a complete directory, PDF dependencies, fingerprint-checked companion
   metadata, and optional standalone output. See [trial steps and compatibility
@@ -30,9 +33,9 @@ for the resource-sized window and prepared-navigation measurements.
 - A single-activity Compose app with Navigation 3, screen ViewModels, Hilt, and
   edge-to-edge system-bar handling. “NoteTaking” is a provisional display/project
   name; the application ID is `com.andyvale.notetaking`.
-- Real `core:document`, `core:contracts`, `data:library`, `engine:ink`,
-  `engine:pdf`, `engine:text`, `data:transfer`, `feature:library`, `feature:settings`, and `feature:editor` modules, added only for responsibilities
-  implemented in this milestone.
+- Gradle includes `app`, `core:document`, `core:contracts`, `data:library`,
+  `data:transfer`, `format:xopp`, `engine:ink`, `engine:pdf`, `engine:text`,
+  `engine:recognition`, `feature:library`, `feature:settings` and `feature:editor`.
 - A private library that creates and reopens blank portrait A4 notes. Each note
   starts with one blank page and one editable ordered layer.
 - An adaptive library icon grid with empty/filled folder icons, note icons, and
@@ -128,15 +131,10 @@ for the resource-sized window and prepared-navigation measurements.
   Pen, erasers and lasso edit handwriting above the immutable PDF background.
   Add creates a paper page using the future preset, otherwise A4. Paper settings
   leave PDF pages fixed and bulk changes apply to paper pages and future pages.
-- A **Text** tool after Lasso selects existing PDF words/ranges with pen or eligible
-  finger, shows selection handles, and copies via an explicit Copy button. Textless
-  scans remain viewable/annotatable; OCR is deferred.
-- A separate Text writing tool creates editable multiline boxes with bundled
-  DejaVu fonts, uniform formatting, Done/Cancel and recoverable private drafts.
-  Lasso supports mixed ink/text editing and compatible transforms. Viewing PDFs
-  retain selectable typed text; annotation-mode selection depends on the viewer.
-  See [typed text, evidence and delivery sequence](docs/typed-text.md). Offline
-  formulas and Xournal++ exchange remain subsequent review milestones.
+- The **Text** tool selects PDF text and creates editable rectangular fields.
+  Plain and Markdown fields support wrapping, recoverable drafts, character
+  sizing and mixed ink/text selections. Markdown also supports offline LaTeX.
+  See [typed text](docs/typed-text.md).
 - The editor overflow menu offers **PDF for viewing/printing** and **PDF with
   annotations**, exporting every page from one durable revision. Viewing/printing
   bakes visible static annotation appearances and handwriting into ordinary vector
@@ -161,8 +159,9 @@ The current save format is private, not an export format. Completed edits publis
 small revision manifests that reuse unchanged immutable page records. Source ink
 samples remain editable; vendor rendering meshes are derived data. Append logs
 and broader process-kill/failure-injection coverage remain later reliability work.
-New writes use schema 6 with compact page records and typed-text elements, retaining
-readers for schemas 1–5; older builds cannot read schema 6. PDF assets are private immutable dependencies of the note.
+New writes use snapshot **13**, page record **9** and draft record **7**.
+See [migration and downgrade limits](docs/xopp-export.md#storage-and-downgrade-behavior)
+before opening existing data with an older build.
 
 ## What the app is for
 
@@ -204,10 +203,8 @@ special treatment.
 The initial compatibility reference is **Xournal++ 1.3.8**. This is a fixed test
 baseline, not a promise to support every feature or every future release.
 Handwriting, PDF backgrounds, and images are the priority. Imported layer
-structure must be preserved, but layer-management controls are deferred. Typed
-text precedes offline mathematical LaTeX authoring, then Xournal++ import
-and export, with one review boundary per milestone. Mixed formatting within a
-text box and a general rich-text editor remain outside this work.
+structure must be preserved, but layer-management controls are deferred. Text fields support
+Markdown and selected-character sizes. General rich-text controls are deferred.
 Unsupported imported content must never be silently discarded.
 
 ## How files will work
@@ -274,7 +271,7 @@ not need a recognition engine, mathematical conversion UI, or encryption feature
 | --- | --- |
 | [AGENTS.md](AGENTS.md) | Architecture, planned Android module structure, coding standards, skill requirements, and commit rules. |
 | [Typed text](docs/typed-text.md) | Authoring, mixed selections, drafts, selectable PDF output and the formula/XOPP delivery sequence. |
-| [Typed-text security](docs/typed-text-security.md) | Font, draft, storage and export boundaries; future formula gates. |
+| [Typed-text security](docs/typed-text-security.md) | Font, draft, rendering and export boundaries. |
 | [PDF integration](docs/pdf-backend.md) | Offline native adapter, synthetic fixtures, actual fidelity evidence and remaining PDF milestones. |
 | [Storage and formats](docs/storage-and-formats.md) | Ownership, autosave, recovery, `.xopp`, complete-project import/export, and PDF fidelity. |
 | [Library navigation](docs/library-navigation.md) | Icon layout, title renaming, parent entries, and drag-and-drop moves. |

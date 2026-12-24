@@ -1,0 +1,44 @@
+# Implementation status and review gates
+
+This is the current implementation summary. Dated design and test records describe
+the build they evaluated. A passing test does not grant product approval.
+
+| Area | Available now | Evidence and remaining checks |
+| --- | --- | --- |
+| Library | Nested folders, selection, batch moves and deletion | [Batch moves](library-batch-moves.md) cover stale selections and failed writes. TalkBack and larger font sizes still need review. |
+| Pages | Single page by default or Scroll pages in Settings, two-finger pan and zoom, cross-page lasso moves and page-local text drafts | The continuous-page device suite checks page identity, cancellation, draft safety, mixed PDF pages and bounded preparation. Physical pen and palm comfort remain open. |
+| Ink | [Patterns](pen-line-styles.md) and [Magic pen](magic-pen.md) with retained source samples | Device tests cover pending geometry, stale recognition results and freehand fallback. Magic pen recognizes shapes. Handwriting search is a separate future feature. |
+| Text | The Text tool selects PDF text and creates rectangular Plain or Markdown fields. Markdown includes offline LaTeX. | [Text fixtures](../testing/text/README.md) and [math checks](../testing/math/README.md) document rendering limits. General rich-text editing remains deferred. |
+| PDF | Managed import and [single-note export](pdf-backend.md) in two modes | Provider reads are cancellable. A failed export may leave a partial destination under user control. Bulk PDF export remains planned. |
+| Xournal++ 1.3.8 | [Subset import](xopp-import.md) and [single-note editable export](xopp-export.md) with dependencies and optional companion restoration | Single-note export remains a review candidate. The [desktop evidence](../testing/xopp/export-evidence/README.md) covers a defined subset. ZIP import, multi-note and whole-library project transfer remain open. |
+
+## Storage and rollback
+
+Current writes use snapshot 13, page 9 and draft 7. The store retains older
+readers and recovery records. A code rollback cannot convert newer private
+data. Test an older build only on compatible copies. See the [migration
+record](xopp-export.md#storage-and-downgrade-behavior).
+
+## Verification and next review
+
+The stability review started from `37775aa`. A clean export built and passed
+the local test suites. Synthetic tests on the TCL tablet covered continuous
+pages, patterned strokes, Magic recognition, batch moves, XOPP import and
+process restart, and single-note export. The transfer regressions in `XoppExportWorkflowTest` use a
+disposable provider to check a refused PDF open and cancellation while opening
+a PDF. They do not establish behavior for every third-party provider.
+
+Run the local checks with Android Studio’s bundled JDK from the repository root.
+
+```sh
+./gradlew --offline test testDebugUnitTest lintDebug assembleDebug
+```
+
+Offline mode assumes the dependencies are already cached. For tablet checks
+use the separate proof packages described in [import](xopp-import.md) and
+[export](xopp-export.md). Keep production data out of instrumentation.
+
+Review the remaining device and interoperability limits before expanding
+project transfer. Complete export and restore of selections, folders and the
+library are requirements. The next implementation milestone needs explicit
+approval. Recognition search and encrypted folders remain later work.

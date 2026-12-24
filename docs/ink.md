@@ -1,7 +1,11 @@
 # Ink API and editor input
 
-Status: project integration requirements, not a completed integration or an
-upstream skill. Read [AGENTS.md](../AGENTS.md). Use the local
+See [current implementation and review gates](implementation-status.md).
+Dated entries below describe their own milestones. Later implementations
+supersede their forecasts and stored record versions.
+
+The implemented Ink adapter handles capture and rendering. This project guide
+includes the original design requirements. Read [AGENTS.md](../AGENTS.md). Use the local
 [Compose performance](../.agents/skills/jetpack-compose/jetpack-compose-performance/SKILL.md),
 [Android profiler](../.agents/skills/profilers/android-profiler/SKILL.md),
 [adaptive UI](../.agents/skills/jetpack-compose/adaptive/SKILL.md), and
@@ -453,7 +457,7 @@ not invoke OCR. Physical palm/handle comfort still needs user validation.
 
 [Schema 5 and measured opening behavior](large-note-storage.md) supersedes the
 earlier whole-note JSON limit and failed-save editing policy. Page records preserve
-source samples and ordered layers; Xournal++ import and export remain later work.
+source samples and ordered layers; Xournal++ exchange followed in separate milestones.
 
 ### Faster handwriting page display — 25 October 2026
 

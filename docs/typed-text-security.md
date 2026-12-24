@@ -1,7 +1,8 @@
 # Typed-text security boundary
 
-All layout, draft saving and PDF generation run on-device. Typed text is plain
-text, never interpreted as HTML, script, TeX, a path or an external resource.
+Layout, drafts and PDF generation run on-device. Plain text stays literal.
+Markdown and offline math have separate [renderer checks](../testing/math/README.md).
+Links are inert and imported data cannot authorize external resources.
 The bundled unmodified DejaVu 2.37 programs have SHA-256 and cmap manifests plus
 their license notice. Fonts are loaded from APK assets; accepted boxes cannot
 silently use a system fallback. Glyph coverage errors retain the draft.
@@ -24,7 +25,5 @@ combines fonts/text/vector paths without network access. New text overlays have
 a 60 MiB cap within a 64 MiB request cap. Partial/canceled exports do not claim
 success. Android URI handling remains in the existing transfer adapter.
 
-There is no formula interpreter or XOPP parser in this milestone. Future formula
-rendering must separately prove resource limits, packaged-only resources, blocked
-network/navigation/file access and non-execution of imported source. These are
-implementation gates, not claims supplied by the typed-text foundation.
+See [XOPP import](xopp-import.md) for validation of imported formula caches
+and the boundaries on original source and dependency access.

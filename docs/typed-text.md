@@ -1,11 +1,13 @@
 # Typed text and shared object editing — milestone 1
 
-This milestone adds typed text. Offline formula authoring and editable Xournal++
-import/export are subsequent review milestones, not implemented capabilities.
+The current editor uses a shared Text tool for PDF selection and rectangular
+fields, automatic wrapping, apply-on-leave, Markdown and offline LaTeX.
+See [current behavior](implementation-status.md). The sections below preserve
+the earlier milestone 1 interaction and storage record.
 The [security boundary](typed-text-security.md) and
 [synthetic fixture workflow](../testing/text/README.md) apply to this milestone.
 
-## Editing
+## Historical editing workflow
 
 The existing Text selection tool continues selecting/copying PDF text. The new
 writing icon immediately after it creates typed boxes. Tap selects writing;

@@ -3,8 +3,8 @@
 Milestone 1, including its pen-lift publication fix, was approved on 7 November
 2026. This milestone adds Regular / Magic to the existing Pen long-press menu.
 The three line-style icons, color and size controls remain independent. Mode is
-remembered app-wide. Production XOPP export remains milestone 3 and requires
-separate approval.
+remembered app-wide. [Single-note XOPP export](xopp-export.md) is a separate
+milestone 3 review candidate.
 
 ## Behavior and fitting
 
@@ -89,7 +89,7 @@ average recorded pressure; Regular pressure variation is unchanged.
 
 ## Persistence and exchange
 
-New writes use document schema **12**, page record **8**, draft record **6** and
+The original recognition milestone used document schema **12**, page record **8**, draft record **6** and
 editor preferences **4**. Existing document schemas 1–11, page records 1–7,
 drafts 1–5 and preference records 1–3 remain readable. Old elements have no
 recognition metadata and mode defaults to Regular. Migration/recovery keeps the
@@ -118,7 +118,7 @@ marks. Use Regular for unrestricted pressure ink.
 The [synthetic evidence](../testing/magic-pen/README.md) records executed checks,
 the tablet menu capture, PDF/native renders and limitations. Physical pen feel,
 real-user recognition quality and native desktop GUI editing are not established
-by synthetic tests. Stop for milestone approval before adding production XOPP export.
+by synthetic tests. See the [current review gates](implementation-status.md).
 
 ## Git isolation
 

@@ -1,5 +1,9 @@
 # Decisions and implementation gates
 
+See [current implementation and review gates](implementation-status.md).
+Dated entries below describe their own milestones. Later implementations
+supersede their forecasts and stored record versions.
+
 Baseline: 20 October 2026. The foundation decisions below were resolved on
 21 October 2026. Other entries remain requirements and implementation gates, not
 claims that their capabilities exist.
@@ -16,7 +20,7 @@ use the [Android CLI skill](../.agents/skills/devtools/android-cli/SKILL.md).
 | Simple functional UI first | Panel/widget placement and visual design are deferred; use basic controls to expose features without elaborate layouts or decorative polish. |
 | High-fidelity Xournal++ exchange | Handwriting, PDF backgrounds, and images lead the compatibility work. |
 | Preserve layers, defer layer UI | Keep ordered layers in the model; do not flatten imported notes. |
-| LaTeX authoring deferred | Future formula recognition does not require an initial LaTeX editor. |
+| Offline LaTeX authoring | Markdown math is implemented. Formula recognition remains separate. |
 | Private working library | Explicit import/export replaces the earlier proposal to edit public folders directly. |
 | Confirm destructive folder deletion | Empty folders may be removed directly. A folder containing notes or subfolders requires a clear recursive-deletion confirmation with counts before anything is removed. |
 | Complete editable exports | Selected documents, courses/folders, and the whole library travel with their dependencies. |
@@ -403,7 +407,7 @@ active document structures are refused. See [actual evidence and limits](pdf-bac
 
 General Text selects/copies existing PDF text only. OCR and typed text remain
 later, as do bulk PDF export and appending another PDF. Editable Xournal++
-**import and export** remain explicit later requirements.
+**import and export** followed in separate milestones.
 
 ### PDF export policies after viewer feedback — 24 October 2026
 
@@ -434,7 +438,7 @@ label is generic for future formats, while the current picker accepts PDF only.
 
 [Schema 5 and measured opening behavior](large-note-storage.md) supersedes the
 earlier whole-note JSON limit and failed-save editing policy. Page records preserve
-source samples and ordered layers; Xournal++ import and export remain later work.
+source samples and ordered layers; Xournal++ exchange followed in separate milestones.
 
 ### Faster handwriting page display — 25 October 2026
 

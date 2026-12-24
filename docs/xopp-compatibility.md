@@ -6,7 +6,7 @@ import implementation and its narrower Android limits are documented in
 
 Status: compatibility research and synthetic desktop proof only, 2026-10-29.
 No production codec, import UI, export UI, or storage migration is implemented by
-this milestone. Milestone 2 requires approval. Existing app text, Markdown,
+this milestone. See [import](xopp-import.md) and [export](xopp-export.md) for the later implementation. Existing app text, Markdown,
 offline math, gestures and drafts retain their current implementation.
 
 ## Baseline and evidence

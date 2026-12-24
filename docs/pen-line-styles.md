@@ -1,9 +1,13 @@
-# Pen line styles — milestone 1 review candidate
+# Pen line styles — implemented
+
+See [current implementation and review gates](implementation-status.md).
+Dated entries below describe their own milestones. Later implementations
+supersede their forecasts and stored record versions.
 
 The approved sequence is line styles, Regular/Magic pen, then single-note XOPP
 export, with review approval between milestones. This change implements line
-styles and their compatibility foundation. Magic recognition, production XOPP
-writing, companion metadata serialization and the export picker are not implemented.
+styles and their compatibility foundation. [Magic recognition](magic-pen.md) and
+[single-note export](xopp-export.md) followed in separate milestones.
 
 ## Controls and captured content
 

@@ -1,9 +1,13 @@
 # Testing strategy and acceptance
 
-Status: the foundation plus basic blank-note, stylus, whole-stroke eraser, and
-private-save test harnesses exist. Broad Xournal++/PDF compatibility, process-death,
-physical-stylus/palm, broader performance coverage, and CI coverage remain planned and
-must be added with the capabilities they verify.
+See [current implementation and review gates](implementation-status.md).
+Dated entries below describe their own milestones. Later implementations
+supersede their forecasts and stored record versions.
+
+Current checks include document and storage JVM suites, Compose behavior,
+synthetic device input, provider failure and cancellation, and XOPP reopen
+after process restart. Physical pen and palm acceptance, wider compatibility
+and broader crash recovery testing remain open.
 
 Read [AGENTS.md](../AGENTS.md) and use the local
 [testing-setup skill](../.agents/skills/testing/testing-setup/SKILL.md), including
@@ -1066,7 +1070,7 @@ Future schema/import/export checks must preserve that folder too.
 
 [Schema 5 and measured opening behavior](large-note-storage.md) supersedes the
 earlier whole-note JSON limit and failed-save editing policy. Page records preserve
-source samples and ordered layers; Xournal++ import and export remain later work.
+source samples and ordered layers; Xournal++ exchange followed in separate milestones.
 
 ### Faster handwriting page display — 25 October 2026
 

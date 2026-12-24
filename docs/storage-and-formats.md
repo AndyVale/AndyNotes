@@ -1,6 +1,10 @@
 # Storage, recovery, and portable projects
 
-Status: a basic private snapshot store is implemented for blank notes and ink.
+See [current implementation and review gates](implementation-status.md).
+Dated entries below describe their own milestones. Later implementations
+supersede their forecasts and stored record versions.
+
+The private store writes snapshot 13, page 9 and draft 7 with managed assets.
 The broader recovery, asset, migration, and portable-format rules below remain
 the implementation contract. Read the architecture in [AGENTS.md](../AGENTS.md).
 Use the local
@@ -370,9 +374,9 @@ the UI offers both policies explicitly. The private original stays unchanged. Re
 export starts from original bytes, preventing double-applied handwriting.
 
 Only after validation does export open the selected destination. Success follows
-stream flush/close. Failure/cancellation attempts to remove a destination whose
-write started; a provider can refuse cleanup, requiring manual deletion. A picker
-may leave an unused empty destination if preparation fails before writing.
+stream flush/close. Only private PDF staging files are deleted on failure or
+cancellation. A supplied destination stays under caller ownership and may
+contain an empty or partial file. Check it before use.
 The current integration accepts one original PDF source per note plus paper pages;
 appending a PDF is deferred. No system clipboard is used for strokes; explicit
 PDF text Copy alone writes to Android's clipboard.
@@ -384,7 +388,7 @@ See [PDF evidence and bounded subset](pdf-backend.md). Editable `.xopp` import
 
 [Schema 5 and measured opening behavior](large-note-storage.md) supersedes the
 earlier whole-note JSON limit and failed-save editing policy. Page records preserve
-source samples and ordered layers; Xournal++ import and export remain later work.
+source samples and ordered layers; Xournal++ exchange followed in separate milestones.
 
 ### Intersection-gap regression is derived rendering — 25 October 2026
 
