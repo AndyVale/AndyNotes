@@ -404,11 +404,21 @@ class ContinuousPagesDeviceTest {
             }
         }
     }
+    private fun twoFingerTap(view:android.view.View,x:Float,y:Float,t:Long) {
+        input(view,MotionEvent.ACTION_DOWN,x-30,y,t,t,MotionEvent.TOOL_TYPE_FINGER)
+        pair(view,MotionEvent.ACTION_POINTER_DOWN or (1 shl 8),x,y,30f,t,t+20)
+        pair(view,MotionEvent.ACTION_POINTER_UP or (1 shl 8),x,y,30f,t,t+50)
+        input(view,MotionEvent.ACTION_UP,x-30,y,t,t+70,MotionEvent.TOOL_TYPE_FINGER)
+    }
+
     @Test fun lassoDragTransfersTheGroupToANeighbourAndGapDropCancels() {
         val stroke=DocumentElement.InkStroke("ink",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff193c90,2f,.1f),
-            listOf(StrokeSample(120f,120f,0,.7f),StrokeSample(220f,120f,20,.8f)),0)
+            listOf(StrokeSample(250f,200f,0,.7f),StrokeSample(350f,200f,20,.8f)),0)
         var pages=List(3,::page).toMutableList().also { it[0]=it[0].copy(layers=listOf(NoteLayer("l0",listOf(stroke)))) }.toList()
         var transferred=0
+        var undos=0
+        val tapTime=SystemClock.uptimeMillis()
+        var tapY=0f
         var displayed=emptySet<String>()
         val duringMove=mutableListOf<Set<String>>()
         ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
@@ -437,7 +447,7 @@ class ContinuousPagesDeviceTest {
                 view.tool=InkTool.LASSO;view.setSelectedStrokeIds(setOf("ink"))
                 val first=checkNotNull(view.pageViewportBounds("p0"));val second=checkNotNull(view.pageViewportBounds("p1"))
                 val scale=first.width()/600
-                val x=first.left+170*scale;val y=first.top+120*scale
+                val x=first.left+300*scale;val y=first.top+200*scale
                 val gap=(first.bottom+second.top)/2
                 var time=SystemClock.uptimeMillis()-200
                 input(view,MotionEvent.ACTION_DOWN,x,y,time,time)
@@ -449,10 +459,19 @@ class ContinuousPagesDeviceTest {
                 input(view,MotionEvent.ACTION_DOWN,x,y,time,time)
                 input(view,MotionEvent.ACTION_MOVE,x,targetY,time,time+20)
                 input(view,MotionEvent.ACTION_UP,x,targetY,time,time+40)
+                // First chord before the transfer worker returns to the main thread.
+                view.onUndo={ undos++;true }
+                tapY=first.centerY()
+                twoFingerTap(view,view.width*.65f,tapY,tapTime)
+                assertEquals(0,undos)
             }
             await(scenario) { transferred==1 && it.ink.editingPageId=="p1" && displayed.containsAll(listOf("p0","p1")) }
             assertTrue("Visible pages during transfer: $duringMove",duringMove.all { it.containsAll(listOf("p0","p1")) })
             scenario.onActivity {
+                val view=it.surface.ink
+                twoFingerTap(view,view.width*.65f,tapY,tapTime+170)
+                assertEquals("The first chord must survive transfer preparation",1,undos)
+                assertEquals(1,transferred)
                 assertTrue(pages[0].layers.single().elements.isEmpty())
                 val moved=pages[1].layers.single().elements.single() as DocumentElement.InkStroke
                 assertEquals(120f,moved.samples.first().yPoints,.01f)

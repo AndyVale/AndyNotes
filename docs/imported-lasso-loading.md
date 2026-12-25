@@ -44,7 +44,16 @@ palm filter still passes eligible two-finger taps to Undo. Completing a move
 preserves the first tap across the change of editing page within the same
 viewport. Explicit navigation continues to reset the sequence. Moving away or
 a preparation error returns to ordinary page loading and retry behavior.
-The document command, persistence and history remain unchanged.
+A tap can also arrive before the translation worker has returned. Previously
+the editing-page change could discard that queued tap. When the session accepts
+the move and the two-page refresh starts, the editor now passes queued contacts
+through the same palm filter and Undo detector. Editing stays blocked until
+publication completes.
+
+A cross-page move records one command covering both pages. A repository test
+checks that one Undo restores both pages before and after saving, and one Redo
+reapplies the transfer. If a changed page is hidden, the existing confirmation
+step still applies.
 
 `ContinuousPagesDeviceTest` checks the pages reported throughout a lasso drag,
 a delayed replacement, repeated publication of the same revision, undo during

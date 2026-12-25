@@ -94,6 +94,19 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     var onIsPageReady:(String)->Boolean={true}
     /** A visible pair is still showing the previous revision during a cross-page edit. */
     var pagePublicationPending:Boolean=false
+        set(value) {
+            if(field==value)return
+            field=value
+            if(value && selection.isCommitting) {
+                // A transfer can finish on the worker between the two taps. Its
+                // command is accepted now, so observe the queued contacts under
+                // the same undo-only rules as contacts arriving during rendering.
+                while(deferredInput.isNotEmpty()) {
+                    val event=deferredInput.removeFirst().event
+                    try { observePublicationTouch(event) } finally { event.recycle() }
+                }
+            }
+        }
     private var interruptedByPublication=false
     fun setEditingPageAvailable(available:Boolean) {
         committedView.visibility=if(available)VISIBLE else INVISIBLE
@@ -804,17 +817,21 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             eraserGesture?.finished==true || awaitingEraserPage!=null || textDraft!=null
         if(active!=inputReportedActive) { inputReportedActive=active;onInputActivityChanged(active) }
     }
+    private fun observePublicationTouch(event:MotionEvent) {
+        // The session already owns the move. Undo can observe filtered taps,
+        // but no contact started on stale content can edit or navigate it.
+        val pen=(0 until event.pointerCount).any {
+            event.getToolType(it)==MotionEvent.TOOL_TYPE_STYLUS || event.getToolType(it)==MotionEvent.TOOL_TYPE_ERASER
+        }
+        if(pen)undoDetector.reset()
+        fingerFilter.onTouchEvent(event,penActive=pen)
+        interruptedByPublication=event.actionMasked!=MotionEvent.ACTION_UP && event.actionMasked!=MotionEvent.ACTION_CANCEL
+    }
+
     override fun dispatchTouchEvent(event: MotionEvent):Boolean {
         if(event.actionMasked==MotionEvent.ACTION_DOWN)interruptedByPublication=false
         if(pagePublicationPending || interruptedByPublication) {
-            // The session already owns the move. Undo can observe filtered taps,
-            // but no contact started on stale content can edit or navigate it.
-            val pen=(0 until event.pointerCount).any {
-                event.getToolType(it)==MotionEvent.TOOL_TYPE_STYLUS || event.getToolType(it)==MotionEvent.TOOL_TYPE_ERASER
-            }
-            if(pen)undoDetector.reset()
-            fingerFilter.onTouchEvent(event,penActive=pen)
-            interruptedByPublication=event.actionMasked!=MotionEvent.ACTION_UP && event.actionMasked!=MotionEvent.ACTION_CANCEL
+            observePublicationTouch(event)
             reportInputActivity()
             return true
         }

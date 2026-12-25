@@ -65,6 +65,35 @@ class DefaultDocumentRepositoryTest {
         scope.cancel()
     }
 
+    @Test fun crossPageMoveAddsOneUndoEntryBeforeAndAfterSaving()=runTest {
+        val blank=blankDocument()
+        val stroke=addStrokeCommand().stroke
+        val first=blank.pages.single().copy(layers=listOf(com.andyvale.notetaking.core.document.NoteLayer("layer",listOf(stroke))))
+        val second=first.copy(id="second",layers=listOf(com.andyvale.notetaking.core.document.NoteLayer("second-layer",emptyList())))
+        val initial=blank.copy(pages=listOf(first,second))
+        val scope=testApplicationScope()
+        val repository=repository(FakeDocumentStore(initial),scope)
+        advanceUntilIdle()
+        val session=(repository.openDocument(initial.id) as OpenDocumentOutcome.Opened).session
+        val visible=setOf(first.id,second.id)
+        val sources=mapOf(stroke.id to stroke)
+        val prepared=com.andyvale.notetaking.core.document.PreparedElementTranslation.prepare(sources,5f,10f)
+        assertTrue(session.submit(DocumentCommand.MoveElementsToPage("transfer",first,second,sources,5f,10f,prepared)) is CommandSubmission.Accepted)
+        val moved=session.state.value.document
+        assertEquals(initial.revision+1,moved.revision)
+        assertEquals(visible,session.state.value.nextUndo?.scope?.pageIds)
+        repeat(2) {
+            assertTrue(session.requestHistory(HistoryDirection.UNDO,visible) is HistorySubmission.Applied)
+            assertEquals(initial.pages,session.state.value.document.pages)
+            assertFalse(session.state.value.canUndo)
+            assertTrue(session.requestHistory(HistoryDirection.REDO,visible) is HistorySubmission.Applied)
+            assertEquals(moved.pages,session.state.value.document.pages)
+            assertFalse(session.state.value.canRedo)
+            advanceUntilIdle()
+        }
+        scope.cancel()
+    }
+
     @Test fun distantTransferUndoAndRedoConfirmHiddenPagesWithoutRequiringSimultaneousVisibility()=runTest {
         val blank=blankDocument();val stroke=addStrokeCommand().stroke
         val first=blank.pages.single().copy(layers=listOf(com.andyvale.notetaking.core.document.NoteLayer("layer",listOf(stroke))))
