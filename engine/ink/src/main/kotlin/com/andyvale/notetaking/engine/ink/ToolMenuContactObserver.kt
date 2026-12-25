@@ -35,6 +35,22 @@ class ToolMenuContactObserver(context: Context, private val onDismiss: () -> Uni
     }
 }
 
+/** First movement outside tap slop, including samples batched before a hold or lift. */
+internal fun MotionEvent.crossedSlop(
+    index:Int, startX:Float, startY:Float, slop:Float, before:Long=Long.MAX_VALUE,
+):Boolean {
+    fun moved(x:Float,y:Float):Boolean {
+        val dx=x-startX
+        val dy=y-startY
+        return dx*dx+dy*dy>slop*slop
+    }
+    for(h in 0 until historySize) {
+        if(getHistoricalEventTime(h)>=before)return false
+        if(moved(getHistoricalX(index,h),getHistoricalY(index,h)))return true
+    }
+    return eventTime<before && moved(getX(index),getY(index))
+}
+
 /** Common tap limits for deselection and menus. Check batched motion as well as lift. */
 internal class TapRegion(configuration:ViewConfiguration) {
     private val slopSquared=configuration.scaledTouchSlop.toFloat().let { it*it }

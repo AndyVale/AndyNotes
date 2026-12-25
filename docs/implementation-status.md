@@ -51,6 +51,18 @@ paper. Page gaps and margins accept the gesture, the toolbar is excluded.
 
 ## Text and selection controls
 
+With Text selected, drag a field with one finger to move it, including while
+the keyboard is open. A tap opens a saved field or positions the caret in an
+active field. Hold first to select words and adjust the text selection. The
+blue border also moves the frame and the dots resize it.
+
+Lasso and active text fields check the same Android movement threshold,
+including batched samples and the lift position. In the editable body the
+first movement beyond that threshold must precede the long-press timeout.
+A second finger cancels the tentative move for pan or zoom. On the TCL
+tablet, a full-window test moved a field over its letters, tapped between
+letters and inserted text without losing keyboard focus.
+
 In Plain and Markdown editing, the visible resize dot takes priority where it
 touches the toolbar. Overlapping targets use the nearest dot. The rest of the
 toolbar and the editable body retain their existing behavior. On the TCL tablet,

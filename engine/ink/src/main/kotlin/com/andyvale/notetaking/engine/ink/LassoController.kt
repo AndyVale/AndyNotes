@@ -205,10 +205,7 @@ internal class LassoController(
             event.getPointerId(event.actionIndex)!=current.pointer) return
         if (event.actionMasked==MotionEvent.ACTION_MOVE || event.actionMasked==MotionEvent.ACTION_UP || event.actionMasked==MotionEvent.ACTION_POINTER_UP) {
             val x=event.getX(i); val y=event.getY(i)
-            current.moved = current.moved || hypot(x-current.start.x,y-current.start.y)>slop ||
-                (0 until event.historySize).any { h ->
-                    hypot(event.getHistoricalX(i,h)-current.start.x,event.getHistoricalY(i,h)-current.start.y)>slop
-                }
+            current.moved = current.moved || event.crossedSlop(i,current.start.x,current.start.y,slop)
             when(current.action) {
                 Action.LASSO -> {
                     for (h in 0 until event.historySize) current.points += documentPoint(event.getHistoricalX(i,h),event.getHistoricalY(i,h))

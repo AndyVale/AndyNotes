@@ -2,6 +2,8 @@ package com.andyvale.notetaking
 
 import android.content.pm.ActivityInfo
 import android.view.View
+import android.view.MotionEvent
+import android.os.SystemClock
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -150,6 +152,59 @@ class TypedTextWorkflowTest {
                 repository.deleteDocument(entry.summary.id)
         }
     }
+    @Test fun fingerDragMovesActiveTextAndTapStillPositionsCaret():Unit=runBlocking {
+        check(instrumentation.targetContext.packageName.endsWith(".xoppproof"))
+        hilt.inject()
+        val title="Text drag ${System.nanoTime()}"
+        val created=repository.createBlankDocument(title) as CreateDocumentOutcome.Created
+        try {
+            val open=hasContentDescription("Open note $title")
+            compose.waitUntil(10000) { compose.onAllNodesWithTag("library_grid").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("library_grid").performScrollToNode(open)
+            compose.onNode(open).performClick()
+            compose.waitUntil(10000) { compose.onAllNodesWithTag("writing_tool").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("writing_tool").performClick()
+            createTextRectangle()
+            compose.waitUntil(5000) { imeVisible() }
+            instrumentation.sendStringSync("sample")
+            instrumentation.uiAutomation.waitForIdle(300,5000)
+            fun position()=compose.runOnIdle {
+                val edit=field()
+                val origin=IntArray(2)
+                edit.getLocationOnScreen(origin)
+                (origin[0]+edit.layout.getPrimaryHorizontal(3)*edit.scaleX) to
+                    (origin[1]+edit.layout.getLineBottom(0)*edit.scaleY/2)
+            }
+            fun touch(point:Pair<Float,Float>,distance:Float) {
+                val down=SystemClock.uptimeMillis()
+                fun send(action:Int,dx:Float) {
+                    val event=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,1,
+                        arrayOf(MotionEvent.PointerProperties().apply { id=0;toolType=MotionEvent.TOOL_TYPE_FINGER }),
+                        arrayOf(MotionEvent.PointerCoords().apply { x=point.first+dx;y=point.second;pressure=.5f;size=.01f }),
+                        0,0,1f,1f,0,0,android.view.InputDevice.SOURCE_TOUCHSCREEN,0)
+                    try { assertTrue(instrumentation.uiAutomation.injectInputEvent(event,true)) } finally { event.recycle() }
+                }
+                send(MotionEvent.ACTION_DOWN,0f)
+                if(distance!=0f)for(i in 1..5) {
+                    SystemClock.sleep(24)
+                    send(MotionEvent.ACTION_MOVE,distance*i/5)
+                }
+                send(MotionEvent.ACTION_UP,distance)
+            }
+            val start=position()
+            touch(start,120f)
+            val moved=position()
+            assertEquals(start.first+120,moved.first,2f)
+            compose.runOnIdle { assertEquals(6,field().selectionStart);assertTrue(imeVisible()) }
+            touch(moved,0f)
+            compose.runOnIdle { assertEquals(3,field().selectionStart);assertTrue(imeVisible()) }
+            assertEquals(moved,position())
+            instrumentation.sendStringSync("x")
+            compose.runOnIdle { assertEquals("samxple",field().text.toString()) }
+            finishText()
+        } finally { repository.deleteDocument(created.documentId) }
+    }
+
     @Test fun coldDraftShowsKeyboardBeforeAnyTypingAndKeepsToolbar():Unit = runBlocking {
         hilt.inject()
         val title="Synthetic keyboard review ${System.nanoTime()}"

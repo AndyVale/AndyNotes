@@ -447,9 +447,9 @@ internal class TextWritingOverlay(context: Context, private val typesetter: Text
         }
         if(!contact) { onOutside(event);if(event.actionMasked==MotionEvent.ACTION_UP || event.actionMasked==MotionEvent.ACTION_CANCEL)penActive=false;return true }
         if(event.actionMasked==MotionEvent.ACTION_CANCEL) { cancelContact();return true }
-        if(drag==null && control==null && event.actionMasked==MotionEvent.ACTION_MOVE &&
-            event.eventTime-downAt<android.view.ViewConfiguration.getLongPressTimeout() &&
-            kotlin.math.hypot(event.x-downX,event.y-downY)>touchSlop) {
+        if(drag==null && control==null &&
+            (event.actionMasked==MotionEvent.ACTION_MOVE || event.actionMasked==MotionEvent.ACTION_UP) &&
+            event.crossedSlop(0,downX,downY,touchSlop.toFloat(),before=downAt+android.view.ViewConfiguration.getLongPressTimeout())) {
             // A quick body drag moves the field; holds remain native caret/text selection.
             val canceled=MotionEvent.obtain(event).apply { action=MotionEvent.ACTION_CANCEL }
             try { dispatchEditor(canceled,current) } finally { canceled.recycle() }

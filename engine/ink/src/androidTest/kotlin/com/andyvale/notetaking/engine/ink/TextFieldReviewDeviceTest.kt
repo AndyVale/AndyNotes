@@ -37,6 +37,49 @@ class TextFieldReviewDeviceTest {
         v.penDeviceIdentityForTesting=PenDeviceIdentity("review","Review pen")
         v.shortcutProfiles=listOf(PenDeviceProfile("review","Review pen",listOf(PenButtonBinding("button:64","lasso",PenButtonAction.LASSO,scope=PenButtonScope.ALL_TOOLS))))
     }
+    @Test fun fingerDragCanFirstCrossSlopAtLift() = checkFingerDrag(batched=false)
+    @Test fun batchedFingerMovementBeforeHoldClaimsTheFrame() = checkFingerDrag(batched=true)
+
+    private fun checkFingerDrag(batched:Boolean) {
+        ActivityScenario.launch(InkTestActivity::class.java).use { s ->
+            await(s) { it.isLaidOut }
+            var latest=TextDraft("doc","page","text",text.text,text.style,150f,250f,widthPoints=160f,minimumHeightPoints=72f,heightPoints=72f)
+            s.onActivity {
+                val v=it.inkView
+                v.setPage(DocumentFactory.blankA4("doc","page","layer",0).pages.single())
+                v.tool=InkTool.WRITING
+                v.onTextDraftChanged={ latest=it;v.textDraft=it }
+                v.textDraft=latest
+            }
+            await(s) { it.textEditorForTesting.hasFocus() && it.textEditorForTesting.layout!=null }
+            s.onActivity {
+                val v=it.inkView
+                val field=v.textEditorForTesting
+                val before=body(v)
+                val x=field.translationX+field.layout.getPrimaryHorizontal(4)*field.scaleX
+                val y=field.translationY+field.layout.getLineBottom(0)*field.scaleY/2
+                val hold=android.view.ViewConfiguration.getLongPressTimeout().toLong()
+                val down=SystemClock.uptimeMillis()
+                fun finger(action:Int,time:Long,dx:Float) {
+                    val event=MotionEvent.obtain(down,down+time,action,1,
+                        arrayOf(MotionEvent.PointerProperties().apply { id=7;toolType=MotionEvent.TOOL_TYPE_FINGER }),
+                        arrayOf(MotionEvent.PointerCoords().apply { this.x=x+dx;this.y=y;pressure=.6f }),
+                        0,0,1f,1f,0,0,InputDevice.SOURCE_TOUCHSCREEN,0)
+                    if(action==MotionEvent.ACTION_MOVE)event.addBatch(down+hold+10,x+70,y,1f,1f,0)
+                    try { v.dispatchTouchEvent(event) } finally { event.recycle() }
+                }
+                field.setSelection(0)
+                finger(MotionEvent.ACTION_DOWN,0,0f)
+                if(batched)finger(MotionEvent.ACTION_MOVE,20,50f)
+                finger(MotionEvent.ACTION_UP,if(batched)hold+30 else 40,90f)
+                assertEquals(before.left+90,body(v).left,1f)
+                assertEquals(0,field.selectionStart)
+                assertEquals(text.text,latest.text)
+                v.textDraft=null
+            }
+        }
+    }
+
     @Test fun activeFieldQuickBodyDragsMoveWithEitherPointerAndCanceledDragRestoresGeometry() {
         ActivityScenario.launch(InkTestActivity::class.java).use { s ->
             await(s) { it.isLaidOut }
