@@ -23,20 +23,29 @@ collinear retrace, or a curve with no head evidence stays freehand. Curved shaft
 are gently fitted, not forced into circular arcs. Closed triangle heads remain
 unsupported. Previously saved arrows keep their original heads and geometry.
 
+Version **4** adds a fallback for fast open heads. The return from the first
+wing can overshoot the original shaft endpoint and start the other wing slightly
+off axis. For a nearly straight shaft with three well-defined head segments
+and backward wings on opposite sides, the recognizer projects the return onto
+the shaft axis. Both wings and the shaft share this one tip. Existing fits run
+first. The fallback rejects same-side wings, forward forks and large lateral
+offsets. Its tests use synthetic examples in both drawing directions.
+
 Version **3** straightens a shaft if its maximum departure from the line
 between tail and tip is at most 6% of their separation (minimum tolerance
 0.5 document points). The head then follows that line. Larger bows keep their
 fitted shaft and terminal direction. Quick rounded turns get a second fitting
 pass only with two distinct wings. Extra retracing can follow either wing,
 provided the pen returns toward the tip. Crosswise scribbles and nearly
-collinear retracing are covered by negative tests. The threshold is a tuning
-choice for physical review. Existing stored geometry and recognition versions
-are unchanged.
+collinear retracing are covered by negative tests. Physical review found the
+straightening and curve preservation satisfactory. Saved geometry and earlier
+recognition versions remain unchanged when a note is reopened.
 
-`MagicPenUiTest.retracedWingAndSlightBowSaveAsAStraightArrow` passed in the
-separate proof app on the TCL tablet. It injects a single synthetic pen contact
-with a bowed shaft and a repeated wing, checks the durable arrow geometry and
-removes its temporary note. It leaves the saved pen mode unchanged.
+Two `MagicPenUiTest` cases passed in the separate proof app on the TCL tablet.
+One injects a bowed shaft with a repeated wing, the other a return past the
+shaft endpoint. Both verify that the durable arrow is straight and centered,
+with exactly one shared tip. Each uses a single synthetic pen contact, removes
+its temporary note and leaves the saved pen mode unchanged.
 
 The replaceable `ShapeRecognizer` receives completed immutable observed samples.
 Version **2** introduced circular straw corner proposals and whole-contour fitting,

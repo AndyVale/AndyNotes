@@ -17,6 +17,46 @@ internal object ArrowFitter {
         val coarse=simplify(p,min(2.5,size*.012))
         if(coarse.size<p.size)terminal(coarse,true)?.let { return it }
         return retracedShaft(p,size) ?: junction(p,size)
+            ?: overshotHead(coarse,size) ?: overshotHead(coarse.reversed(),size)
+    }
+
+    /** A fast return from the first wing can pass the shaft end before starting
+     * the second wing. Accept only a straight shaft followed by three clear legs.
+     * Project that return onto the shaft so both wings share its exact endpoint.
+     */
+    private fun overshotHead(p:List<NativePoint>,size:Double):ShapeGeometry? {
+        val tail=p.first()
+        for(i in 1..p.lastIndex-3) {
+            val end=p[i]
+            val span=distance(tail,end)
+            if(span<size*.72)continue
+            val shaft=p.subList(0,i+1)
+            if(pathLength(shaft)>span*1.08 || shaft.any { segmentDistance(it,tail,end)>span*.06 })continue
+            val axis=unit(tail,end)
+            fun along(q:NativePoint)=(q.x-end.x)*axis.first+(q.y-end.y)*axis.second
+            fun across(q:NativePoint)=(q.y-end.y)*axis.first-(q.x-end.x)*axis.second
+            val turn=(i+2 until p.lastIndex).maxBy { along(p[it]) }
+            val extra=along(p[turn])
+            if(extra !in span*.01..span*.22)continue
+            val first=(i+1 until turn).minBy { along(p[it]) }
+            val a=p[first]
+            val b=p.last()
+            if(along(a)>=0 || across(a)*across(b)>=0)continue
+            val tip=NativePoint((end.x+extra*axis.first).toFloat(),(end.y+extra*axis.second).toFloat())
+            val wings=listOf(a,b)
+            val radius=wings.map { distance(it,tip) }.average()
+            if(radius<max(2.0,span*.04) || radius>span*.45 || abs(across(p[turn]))>radius*.30)continue
+            if(extra>radius*.75 || -along(a)<radius*.25)continue
+            if(wings.any { abs(across(it))<radius*.18 || extra-along(it)<radius*.28 })continue
+            fun direct(from:Int,to:Int):Boolean {
+                val leg=p.subList(from,to+1)
+                return pathLength(leg)<=distance(p[from],p[to])*1.15 &&
+                    leg.all { segmentDistance(it,p[from],p[to])<=radius*.18 }
+            }
+            if(direct(i,first) && direct(first,turn) && direct(turn,p.lastIndex))
+                return create(listOf(tail,tip),radius,size)
+        }
+        return null
     }
     private fun retracedShaft(p:List<NativePoint>,size:Double):ShapeGeometry? {
         // Head-first drawing can visit a curved shaft twice. Require spatial agreement of both

@@ -125,7 +125,7 @@ class MagicPenUiTest {
         compose.waitUntil(15000) { (session.state.value.document.pages.single().layers.single().elements.lastOrNull() as? DocumentElement.NativeStroke)?.recognition?.geometry?.arrowShaft?.isNotEmpty()==true }
         val durable=checkNotNull(repository.durableSnapshot(id));val shapes=durable.pages.single().layers.single().elements.map { it as DocumentElement.NativeStroke }
         assertEquals(2,shapes.size)
-        assertTrue(shapes.all { it.pattern.style==LineStyle.DASHED && it.recognition?.recognitionVersion==3 })
+        assertTrue(shapes.all { it.pattern.style==LineStyle.DASHED && it.recognition?.recognitionVersion==4 })
         assertEquals(3,shapes.first().recognition!!.original.samples.size)
         compose.onNodeWithText("Back").performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Open note $title").fetchSemanticsNodes().isNotEmpty() }
@@ -134,7 +134,15 @@ class MagicPenUiTest {
         compose.waitForIdle()
         assertEquals(durable,repository.durableSnapshot(id))
     }
-    @Test fun retracedWingAndSlightBowSaveAsAStraightArrow():Unit=runBlocking {
+    @Test fun retracedWingAndSlightBowSaveAsAStraightArrow() = verifyStraightArrow(
+        listOf(0 to 0,50 to 6,100 to 8,150 to 6,200 to 0,168 to 18,199 to 2,170 to 15,197 to -1,169 to -19)
+    )
+
+    @Test fun overshotHeadSavesWithOneCenteredTip() = verifyStraightArrow(
+        listOf(0 to 0,95 to 7,200 to 0,165 to 19,232 to -6,190 to -22)
+    )
+
+    private fun verifyStraightArrow(points:List<Pair<Int,Int>>):Unit=runBlocking {
         val title="Arrow proof ${System.nanoTime()}"
         val id=(repository.createBlankDocument(title) as CreateDocumentOutcome.Created).documentId
         try {
@@ -145,8 +153,6 @@ class MagicPenUiTest {
             compose.runOnIdle {
                 val ink=checkNotNull(findInk(compose.activity.window.decorView))
                 val unit=min(ink.width,ink.height)/800f
-                val points=listOf(0 to 0,50 to 6,100 to 8,150 to 6,200 to 0,
-                    168 to 18,199 to 2,170 to 15,197 to -1,169 to -19)
                 // Only change the live adapter for this gesture. Leave saved tool choices alone.
                 val previous=ink.penMode
                 ink.penMode=PenMode.MAGIC
@@ -163,7 +169,11 @@ class MagicPenUiTest {
             val fit=checkNotNull((saved as DocumentElement.NativeStroke).recognition)
             assertEquals(ShapeKind.ARROW,fit.geometry.kind)
             assertTrue(fit.geometry.arrowShaft.isEmpty())
-            assertEquals(3,fit.recognitionVersion)
+            val (tail,tip,left,right)=fit.geometry.anchors
+            assertEquals(listOf(tail,tip,left,tip,right),fit.geometry.outline())
+            assertEquals(left.x,right.x,.001f)
+            assertEquals(tip.y,(left.y+right.y)/2,.001f)
+            assertEquals(4,fit.recognitionVersion)
             compose.onNodeWithText("Back").performClick()
         } finally {
             repository.deleteDocument(id)

@@ -68,6 +68,32 @@ class NaturalShapeRecognitionTest {
             }
         }
     }
+    @Test fun overshootingTheShaftOnTheReturnStrokeStillCreatesOneCenteredTip() {
+        for(sign in listOf(-1,1))for(extra in listOf(14,32)) {
+            val p=path(0 to 0,95 to 7,200 to 0,165 to 19*sign,200+extra to -6*sign,190 to -22*sign)
+            for(trace in listOf(p,p.reversed())) {
+                val arrow=expect(ShapeKind.ARROW,trace)
+                val (tail,tip,left,right)=arrow.anchors
+                assertTrue(arrow.arrowShaft.isEmpty())
+                assertEquals(0f,tail.x,.01f)
+                assertEquals(0f,tip.y,.01f)
+                assertEquals((200+extra).toFloat(),tip.x,.01f)
+                assertEquals(left.x,right.x,.01f)
+                assertEquals(-left.y,right.y,.01f)
+                assertEquals(listOf(tail,tip,left,tip,right),arrow.outline())
+                assertEquals(listOf(3),arrow.pathBreaks())
+            }
+        }
+    }
+    @Test fun displacedZigzagsAndForwardForksStayFreehand() {
+        val negatives=listOf(
+            path(0 to 0,200 to 0,165 to 16,236 to 31,196 to -18),
+            path(0 to 0,200 to 0,170 to 20,244 to 1,273 to -18),
+            path(0 to 0,200 to 0,162 to 17,232 to 3,194 to 14),
+            path(0 to 0,200 to 0,168 to 19,248 to 0,210 to -9,223 to -32,202 to -8)
+        )
+        negatives.forEachIndexed { index,p -> assertNull("negative $index",recognizer.recognize(stroke(p))) }
+    }
     @Test fun slightBowsStraightenWhileDistinctArcsKeepTheirShaftAtDifferentScales() {
         for(scale in listOf(.5f,1f,3f))for(bow in listOf(8,28)) {
             val input=path(0 to 0,50 to bow*3/4,100 to bow,150 to bow*3/4,200 to 0,175 to 23)

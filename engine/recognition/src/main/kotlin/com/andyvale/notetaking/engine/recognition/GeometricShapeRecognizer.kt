@@ -6,7 +6,7 @@ import kotlin.math.*
 
 /** Bounded, single-contact geometric fitting. Fit scores are errors, never probabilities. */
 class GeometricShapeRecognizer : ShapeRecognizer {
-    override val version:Int get()=3
+    override val version:Int get()=4
     override fun recognize(source:DocumentElement.InkStroke):ShapeGeometry? {
         if(source.samples.size !in 3..100000)return null
         val raw=source.samples.map { NativePoint(it.xPoints,it.yPoints) }
