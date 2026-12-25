@@ -96,7 +96,17 @@ internal class EditorPagePreloader(
         failures.remove(entry.source.id)
         record(entry,entry.preparationWorkMillis);refreshWindow();visualReady();schedule()
     }
-    suspend fun awaitInFlight(page:NotePage):PreparedEditorPage? = flight?.takeIf { worker?.isActive==true && sameSource(it.page,page) }?.result?.await()
+    suspend fun awaitInFlight(page:NotePage):PreparedEditorPage? {
+        val pending=flight?.takeIf { worker?.isActive==true && sameSource(it.page,page) } ?: return null
+        return try {
+            pending.result.await()
+        } catch(cancelled:CancellationException) {
+            // Speculation may stop while the visible page is waiting for it.
+            // Only a live foreground caller may fall back to its own preparation.
+            currentCoroutineContext().ensureActive()
+            null
+        }
+    }
 
     fun ready(page: NotePage): PreparedEditorPage? = cache[page.id]?.takeIf { it.matches(page) }
     fun reusable(page: NotePage): PreparedEditorPage? = cache[page.id]

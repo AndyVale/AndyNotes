@@ -60,6 +60,18 @@ class EditorPagePreloaderTest {
         assertEquals(10,h.cache.snapshot.cachedPages)
         h.cache.close()
     }
+    @Test fun cancelledSpeculationDoesNotCancelTheVisiblePageWaitingForIt() = runTest {
+        val h=Harness(this,3,200)
+        advanceTimeBy(350)
+        val target=h.calls.single()
+        val visible=async { h.cache.awaitInFlight(target) }
+        runCurrent()
+        assertFalse(visible.isCompleted)
+        h.cache.setBusy(true)
+        runCurrent()
+        assertNull(visible.await())
+        h.cache.close()
+    }
     @Test fun foregroundNavigationAdoptsTheMatchingInFlightPreparation() = runTest {
         val h=Harness(this,4,100)
         advanceTimeBy(310);runCurrent()
