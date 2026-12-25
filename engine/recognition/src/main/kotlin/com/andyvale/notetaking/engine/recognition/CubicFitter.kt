@@ -39,7 +39,9 @@ internal object CubicFitter {
                 if(d>worst) { worst=d;split=start+i }
             }
             if(worst<=error || end-start<=2) { if(result.size>=32)return false;result.add(c);return true }
-            if(depth>=5)return false
+            // The worst residual can sit near an endpoint. Five uneven splits
+            // can exhaust a branch with only a few of the 32 pieces used.
+            if(depth>=10)return false
             val middle=tangent(p[split-1],p[split+1])
             return fitPart(start,split,left,-middle.first to -middle.second,depth+1) && fitPart(split,end,middle,right,depth+1)
         }

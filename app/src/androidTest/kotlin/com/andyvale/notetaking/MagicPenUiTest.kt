@@ -125,7 +125,7 @@ class MagicPenUiTest {
         compose.waitUntil(15000) { (session.state.value.document.pages.single().layers.single().elements.lastOrNull() as? DocumentElement.NativeStroke)?.recognition?.geometry?.arrowShaft?.isNotEmpty()==true }
         val durable=checkNotNull(repository.durableSnapshot(id));val shapes=durable.pages.single().layers.single().elements.map { it as DocumentElement.NativeStroke }
         assertEquals(2,shapes.size)
-        assertTrue(shapes.all { it.pattern.style==LineStyle.DASHED && it.recognition?.recognitionVersion==4 })
+        assertTrue(shapes.all { it.pattern.style==LineStyle.DASHED && it.recognition?.recognitionVersion==5 })
         assertEquals(3,shapes.first().recognition!!.original.samples.size)
         compose.onNodeWithText("Back").performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Open note $title").fetchSemanticsNodes().isNotEmpty() }
@@ -134,15 +134,23 @@ class MagicPenUiTest {
         compose.waitForIdle()
         assertEquals(durable,repository.durableSnapshot(id))
     }
-    @Test fun retracedWingAndSlightBowSaveAsAStraightArrow() = verifyStraightArrow(
+    @Test fun retracedWingAndSlightBowSaveAsAStraightArrow() = verifySavedArrow(
         listOf(0 to 0,50 to 6,100 to 8,150 to 6,200 to 0,168 to 18,199 to 2,170 to 15,197 to -1,169 to -19)
     )
 
-    @Test fun overshotHeadSavesWithOneCenteredTip() = verifyStraightArrow(
+    @Test fun overshotHeadSavesWithOneCenteredTip() = verifySavedArrow(
         listOf(0 to 0,95 to 7,200 to 0,165 to 19,232 to -6,190 to -22)
     )
 
-    private fun verifyStraightArrow(points:List<Pair<Int,Int>>):Unit=runBlocking {
+    @Test fun deepBendSavesWithACurvedShaftAndSharedTip() {
+        val shaft=List(51) { i ->
+            val t=(i/50.0-1)*PI*4/3
+            (140+90*sin(t)).roundToInt() to (90*(1-cos(t))).roundToInt()
+        }
+        verifySavedArrow(shaft+listOf(110 to 20,140 to 0,110 to -20),curved=true)
+    }
+
+    private fun verifySavedArrow(points:List<Pair<Int,Int>>,curved:Boolean=false):Unit=runBlocking {
         val title="Arrow proof ${System.nanoTime()}"
         val id=(repository.createBlankDocument(title) as CreateDocumentOutcome.Created).documentId
         try {
@@ -168,12 +176,17 @@ class MagicPenUiTest {
             val saved=checkNotNull(repository.durableSnapshot(id)).pages.single().layers.single().elements.single()
             val fit=checkNotNull((saved as DocumentElement.NativeStroke).recognition)
             assertEquals(ShapeKind.ARROW,fit.geometry.kind)
-            assertTrue(fit.geometry.arrowShaft.isEmpty())
+            assertEquals(curved,fit.geometry.arrowShaft.isNotEmpty())
             val (tail,tip,left,right)=fit.geometry.anchors
-            assertEquals(listOf(tail,tip,left,tip,right),fit.geometry.outline())
-            assertEquals(left.x,right.x,.001f)
-            assertEquals(tip.y,(left.y+right.y)/2,.001f)
-            assertEquals(4,fit.recognitionVersion)
+            assertEquals(listOf(tip,left,tip,right),fit.geometry.outline().takeLast(4))
+            if(curved) {
+                assertEquals(tail,fit.geometry.arrowShaft.first().start)
+                assertEquals(tip,fit.geometry.arrowShaft.last().end)
+            } else {
+                assertEquals(left.x,right.x,.001f)
+                assertEquals(tip.y,(left.y+right.y)/2,.001f)
+            }
+            assertEquals(5,fit.recognitionVersion)
             compose.onNodeWithText("Back").performClick()
         } finally {
             repository.deleteDocument(id)

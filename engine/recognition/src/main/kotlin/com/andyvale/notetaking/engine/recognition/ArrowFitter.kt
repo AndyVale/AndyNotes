@@ -18,6 +18,70 @@ internal object ArrowFitter {
         if(coarse.size<p.size)terminal(coarse,true)?.let { return it }
         return retracedShaft(p,size) ?: junction(p,size)
             ?: overshotHead(coarse,size) ?: overshotHead(coarse.reversed(),size)
+            ?: curvedHead(coarse,raw,size) ?: curvedHead(coarse.reversed(),raw.asReversed(),size)
+    }
+
+    /** A deep bend shortens the endpoint chord. Judge the head against the
+     * travelled shaft and its local tangent. Require two wings and a return,
+     * so that a smooth hook or a single trailing kink cannot trigger this fit.
+     */
+    private fun curvedHead(p:List<NativePoint>,raw:List<NativePoint>,size:Double):ShapeGeometry? {
+        for(i in p.lastIndex-3 downTo 3) {
+            val tip=p[i]
+            val axis=unit(p[i-1],tip)
+            if(dot(axis,unit(tip,p[i+1]))>.5)continue
+            val shaft=p.take(i+1)
+            val length=pathLength(shaft)
+            if(length<size*.65 || length>size*2.6)continue
+            val turns=shaft.zipWithNext(::unit).zipWithNext { a,b -> acos(dot(a,b).coerceIn(-1.0,1.0)) }
+            val turning=turns.sum()
+            if(turns.any { it>PI/2 } || turning !in .6..5*PI)continue
+            val head=p.drop(i)
+            val radius=head.maxOf { distance(tip,it) }
+            if(radius !in max(2.0,size*.035)..min(size*.45,length*.42))continue
+            if(pathLength(head)/radius !in 1.8..4.5)continue
+            val first=(1..head.lastIndex-2).maxBy { distance(tip,head[it]) }
+            val a=head[first]
+            // On a retraced second wing its end may be farther from the
+            // first wing than the tip is. Look for the return near the tip.
+            val back=(first+1 until head.lastIndex)
+                .filter { distance(head[it],tip)<=radius*.85 }
+                .maxByOrNull { distance(a,head[it]) } ?: continue
+            val apex=head[back]
+            if(distance(a,tip)<radius*.5)continue
+            val last=(back+1..head.lastIndex).maxBy { distance(apex,head[it]) }
+            val b=head[last]
+            if(pathLength(head.subList(last,head.size))>radius*.3)continue
+            val left=unit(apex,a)
+            val right=unit(apex,b)
+            if(dot(left,right) !in -.6.. .94 || dot(axis,left)>-.12 || dot(axis,right)>-.12)continue
+            fun side(v:Pair<Double,Double>)=axis.first*v.second-axis.second*v.first
+            if(side(left)*side(right)>=0 || dot(unit(tip,a),left)<.5)continue
+            // On a winding shaft, insist on a distinct, compact V and a
+            // close retrace to avoid interpreting a final wiggle as a head.
+            if(turning>5.5 && (radius>size*.25 || dot(unit(tip,a),left)<.9 ||
+                    dot(left,right)>.75 || distance(shaft.first(),tip)<size*.5))continue
+            // Allow one rounded corner or a short retrace on pen lift.
+            val legs=listOf(0 to first,first to back,back to last)
+            if(legs.any { (start,end)->distance(head[start],head[end])<radius*.42 })continue
+            val ratios=legs.map { (start,end)->
+                pathLength(head.subList(start,end+1))/distance(head[start],head[end])
+            }
+            if(ratios.any { it>1.5 } || ratios.count { it>1.22 }>1)continue
+            // Simplification retains sample objects. Use the original arc for
+            // fitting, before coarse corners can introduce artificial kinks.
+            val end=raw.indexOfFirst { it===tip }
+            if(end<=0)continue
+            val arc=raw.subList(0,end+1)
+            // Coarse sampling can turn a smooth wave into sharp corners.
+            // Check suspicious bends again at a finer scale.
+            if(turns.any { it>PI*.4 }) {
+                val fine=simplify(arc,max(.15,min(.6,size*.003)))
+                if(fine.zipWithNext(::unit).zipWithNext().any { (a,b)->dot(a,b)<cos(PI*.4) })continue
+            }
+            create(arc,(distance(apex,a)+distance(apex,b))/2,size)?.let { return it }
+        }
+        return null
     }
 
     /** A fast return from the first wing can pass the shaft end before starting

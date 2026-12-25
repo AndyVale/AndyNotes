@@ -23,6 +23,14 @@ collinear retrace, or a curve with no head evidence stays freehand. Curved shaft
 are gently fitted, not forced into circular arcs. Closed triangle heads remain
 unsupported. Previously saved arrows keep their original heads and geometry.
 
+Version **5** adds a fallback for curved shafts with two distinct backward
+wings. A deep bend can bring the tip close to the tail, so this pass measures
+the distance travelled and checks the head against the local direction of the
+shaft. It allows a rounded return, a sideways entry or a short retrace on lift.
+Winding shafts require stronger evidence of a retraced wing and a compact head.
+The fit uses the sampled curve and allows uneven subdivision within the existing
+32-piece limit. Earlier fits still run first. Saved notes are unchanged.
+
 Version **4** adds a fallback for fast open heads. The return from the first
 wing can overshoot the original shaft endpoint and start the other wing slightly
 off axis. For a nearly straight shaft with three well-defined head segments
@@ -41,11 +49,12 @@ collinear retracing are covered by negative tests. Physical review found the
 straightening and curve preservation satisfactory. Saved geometry and earlier
 recognition versions remain unchanged when a note is reopened.
 
-Two `MagicPenUiTest` cases passed in the separate proof app on the TCL tablet.
-One injects a bowed shaft with a repeated wing, the other a return past the
-shaft endpoint. Both verify that the durable arrow is straight and centered,
-with exactly one shared tip. Each uses a single synthetic pen contact, removes
-its temporary note and leaves the saved pen mode unchanged.
+Three arrow cases in `MagicPenUiTest` passed in the separate proof app on the
+TCL tablet. A slight bow with a repeated wing and a return past the shaft
+endpoint both save as centered straight arrows. A deep bend saves as a curve.
+All three check that both wings share the shaft tip. Each uses a single
+synthetic pen contact, removes its temporary note and leaves the saved pen
+mode unchanged.
 
 The replaceable `ShapeRecognizer` receives completed immutable observed samples.
 Version **2** introduced circular straw corner proposals and whole-contour fitting,

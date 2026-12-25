@@ -128,6 +128,56 @@ class NaturalShapeRecognitionTest {
             assertEquals(0.0,(axis.x*back.y-axis.y*back.x).toDouble(),.02)
         }
     }
+    @Test fun deeplyCurvedArrowsAndSidewaysHeadEntriesKeepTheShaft() {
+        for(degrees in listOf(85,240,270)) {
+            val sweep=degrees*PI/180
+            val shaft=List(51) { i ->
+                val angle=sweep*(i/50.0-1)
+                NativePoint((18*sin(angle)).toFloat(),(18*(1-cos(angle))).toFloat())
+            }
+            val head=if(degrees==85)path(0 to 0,-1 to 5,3 to 0,-4 to -4)
+                else path(0 to 0,-6 to 4,0 to 0,-6 to -4)
+            val points=shaft+head.drop(1)
+            for(trace in listOf(points,points.reversed())) {
+                val fit=expect(ShapeKind.ARROW,trace,"sweep $degrees")
+                assertTrue(fit.arrowShaft.isNotEmpty())
+                assertEquals(shaft.first(),fit.anchors.first())
+                assertEquals(fit.anchors[1],fit.arrowShaft.last().end)
+                assertEquals(fit.anchors[1],fit.outline().dropLast(1).last())
+            }
+            assertNull("bare arc $degrees",recognizer.recognize(stroke(shaft)))
+        }
+    }
+
+    @Test fun windingShaftNeedsTwoClearWingsAndCanFinishWithAShortRetrace() {
+        val shaft=List(181) { i ->
+            NativePoint(i.toFloat(),(19*(1-cos(i*PI/30))).toFloat())
+        }+NativePoint(200f,0f)
+        fun withHead(vararg offsets:Pair<Int,Int>)=shaft+path(200 to 0,*offsets).drop(1)
+        val arrow=withHead(185 to 9,200 to 0,185 to -9,188 to -7)
+        for(trace in listOf(arrow,arrow.reversed())) {
+            val fit=expect(ShapeKind.ARROW,trace)
+            assertEquals(shaft.last(),fit.anchors[1])
+            assertTrue(fit.arrowShaft.isNotEmpty())
+        }
+        assertNull(recognizer.recognize(stroke(shaft)))
+        assertNull(recognizer.recognize(stroke(withHead(185 to 9,200 to 0,185 to 4))))
+        assertNull(recognizer.recognize(stroke(withHead(185 to 9))))
+    }
+
+    @Test fun sampledDeepBendKeepsItsShapeAtDifferentZoomLevels() {
+        val points=List(51) { i ->
+            val t=(i/50.0-1)*PI*4/3
+            (140+90*sin(t)).roundToInt() to (90*(1-cos(t))).roundToInt()
+        }+listOf(110 to 20,140 to 0,110 to -20)
+        for(zoom in listOf(.25f,.75f,1f,2f)) {
+            val p=points.map { (x,y) -> NativePoint(290f+x*zoom,300f+y*zoom) }
+            val arrow=expect(ShapeKind.ARROW,p,"zoom $zoom")
+            assertTrue(arrow.arrowShaft.isNotEmpty())
+            assertTrue(arrow.arrowShaft.size<=32)
+        }
+    }
+
     @Test fun ordinaryCurvesHooksHandwritingAndCrossedPolygonsRemainFreehand() {
         val negatives=listOf(
             List(45) { i->val t=PI*1.5*i/44;NativePoint((70*cos(t)).toFloat(),(70*sin(t)).toFloat()) },
