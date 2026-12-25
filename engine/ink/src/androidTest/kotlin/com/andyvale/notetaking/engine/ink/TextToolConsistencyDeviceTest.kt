@@ -77,6 +77,52 @@ class TextToolConsistencyDeviceTest {
             }
         }
     }
+    @Test fun firstDoubleTapOverLassoSelectionUndoesOnceAndDoesNotMoveInk() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            await(scenario) { it.isLaidOut }
+            scenario.onActivity {
+                val v=it.inkView
+                val blank=DocumentFactory.blankA4("doc","page","layer",0).pages.single()
+                v.setPage(blank)
+                val center=v.documentPointForTesting(v.width*.5f,v.height*.5f)
+                val stroke=DocumentElement.InkStroke("selected",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff123456,2f,.1f),
+                    listOf(StrokeSample(center.first-20,center.second,0,.5f),StrokeSample(center.first+20,center.second,20,.5f)),0)
+                v.setPage(blank.copy(layers=listOf(NoteLayer("layer",listOf(stroke)))))
+                v.tool=InkTool.LASSO
+                v.setSelectedStrokeIds(setOf(stroke.id))
+                val box=android.graphics.RectF(v.selectionBoundsForTesting)
+                assertFalse(box.isEmpty)
+                var undos=0
+                var edits=0
+                v.onUndo={ undos++;true }
+                v.onSelectionEdit={ _,_,_,_ -> edits++;false }
+                val time=SystemClock.uptimeMillis()
+                val x=box.centerX()
+                val y=box.centerY()
+                fun tap(t:Long,dx:Float=0f) {
+                    val one=listOf(x to y)
+                    val pair=listOf(x+dx to y,x+60 to y)
+                    event(v,MotionEvent.ACTION_DOWN,one,time=t)
+                    if(dx!=0f)event(v,MotionEvent.ACTION_MOVE,pair.take(1),time=t+10)
+                    event(v,MotionEvent.ACTION_POINTER_DOWN or (1 shl 8),pair,time=t+25)
+                    event(v,MotionEvent.ACTION_POINTER_UP or (1 shl 8),pair,time=t+55)
+                    event(v,MotionEvent.ACTION_UP,one,time=t+70)
+                }
+                tap(time)
+                assertEquals(0,undos)
+                tap(time+150)
+                assertEquals(1,undos)
+                tap(time+300)
+                assertEquals(2,undos)
+                tap(time+450,90f)
+                tap(time+600)
+                assertEquals("Moving the first finger must break the sequence",2,undos)
+                assertEquals(0,edits)
+                assertEquals(box,v.selectionBoundsForTesting)
+            }
+        }
+    }
+
     @Test fun outsideSingleFingerDragsKeepTheDraftAndViewportUnchanged() {
         ActivityScenario.launch(InkTestActivity::class.java).use { s ->
             await(s) { it.isLaidOut }

@@ -38,16 +38,30 @@ the gap on the TCL tablet without a repository or a save operation.
 
 The editor now keeps the displayed pair until the visible-page worker has both
 replacements for the latest revision. It uses the existing cache and publishes
-the two views together. Contacts during that short interval are ignored through
-lift so stale content cannot accept an edit. Moving away or encountering a
-preparation error returns to the ordinary page loading and retry behavior.
+the two views together. A contact starting during that interval cannot edit
+stale content or move the viewport, even if it ends after publication. The
+palm filter still passes eligible two-finger taps to Undo. Completing a move
+preserves the first tap across the change of editing page within the same
+viewport. Explicit navigation continues to reset the sequence. Moving away or
+a preparation error returns to ordinary page loading and retry behavior.
 The document command, persistence and history remain unchanged.
 
 `ContinuousPagesDeviceTest` checks the pages reported throughout a lasso drag,
 a delayed replacement, repeated publication of the same revision, undo during
 preparation, a failed preparation and fresh pen input. The tests check page
-availability using synthetic input. Physical review should also check for
-visible flashes with mixed content and PDF backgrounds.
+availability using synthetic input. The user confirmed the flicker fix.
+Large PDF annotation still needs physical review.
+
+A selection can receive the first finger before the second arrives. The undo
+detector now observes that initial contact and its motion while lasso retains
+the single-finger interaction. A second eligible finger cancels the tentative
+selection gesture. A drag, palm cancellation or third finger invalidates the tap
+under the existing rules. The tablet regressions cover a double-tap over selected
+ink and a double-tap on empty paper spanning the publication of a move.
+Both cases failed before the correction and passed afterward. The separate
+proof app’s `ViewportUiTest` also verifies that the first two-finger double-tap
+over selected ink advances the durable revision once, makes Redo available
+and preserves the zoomed viewport.
 
 ## Verification
 

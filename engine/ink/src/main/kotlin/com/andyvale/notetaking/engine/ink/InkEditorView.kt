@@ -715,10 +715,15 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             committedView.setPdfBackground(null)
             pdfText.setPage(page.widthPoints,page.heightPoints)
             if(page.background !is PageBackground.Pdf) pdfText.setText(com.andyvale.notetaking.core.contracts.PdfTextPage(emptyList()))
-            undoDetector.reset()
+            // Publishing a completed move changes the editing owner without
+            // navigating. Keep an eligible two-finger tap across that boundary.
+            if(!pagePublicationPending)undoDetector.reset()
             menuTapDetector.reset()
             textToolGesture.cancel();writingPenTap.cancel();writingFingerTap.cancel()
-            if(!preserveFilteredContact) { fingerFilter.reset();cancelFingerNavigation() }
+            if(!preserveFilteredContact) {
+                if(!pagePublicationPending)fingerFilter.reset()
+                cancelFingerNavigation()
+            }
             gestureViewport = null
             if(continuous==null)resetViewport()
         }
@@ -802,8 +807,15 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     override fun dispatchTouchEvent(event: MotionEvent):Boolean {
         if(event.actionMasked==MotionEvent.ACTION_DOWN)interruptedByPublication=false
         if(pagePublicationPending || interruptedByPublication) {
-            // Suppress the whole contact, including a lift after the swap.
+            // The session already owns the move. Undo can observe filtered taps,
+            // but no contact started on stale content can edit or navigate it.
+            val pen=(0 until event.pointerCount).any {
+                event.getToolType(it)==MotionEvent.TOOL_TYPE_STYLUS || event.getToolType(it)==MotionEvent.TOOL_TYPE_ERASER
+            }
+            if(pen)undoDetector.reset()
+            fingerFilter.onTouchEvent(event,penActive=pen)
             interruptedByPublication=event.actionMasked!=MotionEvent.ACTION_UP && event.actionMasked!=MotionEvent.ACTION_CANCEL
+            reportInputActivity()
             return true
         }
         pageEditHandoff?.let { handoff ->
@@ -1457,6 +1469,10 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
 
     private fun handleFingerEvent(event: MotionEvent, allowUndo: Boolean) {
         // This callback sees only contacts admitted by the shared palm filter.
+        if(pagePublicationPending || interruptedByPublication) {
+            if(allowUndo && textDraft==null)undoDetector.onTouchEvent(event) else undoDetector.reset()
+            return
+        }
         if(continuous!=null && textDraft==null && event.actionMasked==MotionEvent.ACTION_DOWN &&
             effectiveTool==InkTool.WRITING && !selection.owns(event.x,event.y)) {
             val target=continuous?.hit(event.x,event.y)
@@ -1471,11 +1487,10 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             gestureViewport = floatArrayOf(viewportScale, viewportPanX, viewportPanY);stackGesture=continuous?.snapshot()
         }
 
-        if (selection.handleFinger(event)) {
-            menuTapDetector.reset(); undoDetector.reset(); cancelFingerNavigation(event)
-            return
-        }
-        if (allowUndo) menuTapDetector.onTouchEvent(event) else menuTapDetector.reset()
+        // The first finger can be over a selection. Keep the initial DOWN and
+        // motion history so a second finger can take over without losing a tap.
+        val selectionContact=selection.handleFinger(event)
+        if (allowUndo && !selectionContact) menuTapDetector.onTouchEvent(event) else menuTapDetector.reset()
         handlePageNavigation(event,allowUndo)
         if (event.actionMasked == MotionEvent.ACTION_UP) gestureViewport = null
     }

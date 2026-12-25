@@ -464,6 +464,51 @@ class ContinuousPagesDeviceTest {
             }
         }
     }
+    @Test fun doubleTapOnEmptyPaperCanStraddleTheCrossPagePublication() {
+        val stroke=DocumentElement.InkStroke("transfer",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff193c90,2f,.1f),
+            listOf(StrokeSample(120f,120f,0,.7f),StrokeSample(220f,120f,20,.8f)),0)
+        fun withInk(i:Int)=page(i).copy(layers=listOf(NoteLayer("l$i",listOf(stroke))))
+        val before=listOf(withInk(0),page(1))
+        val after=listOf(page(0),withInk(1))
+        val release=kotlinx.coroutines.CompletableDeferred<Unit>()
+        var displayed=emptySet<String>()
+        var undos=0
+        val time=SystemClock.uptimeMillis()
+        fun tap(surface:PdfEditorSurface,t:Long) {
+            val view=surface.ink
+            val target=checkNotNull(view.pageViewportBounds("p0"))
+            val x=target.centerX()
+            val y=target.centerY()
+            input(view,MotionEvent.ACTION_DOWN,x-30,y,t,t,MotionEvent.TOOL_TYPE_FINGER)
+            pair(view,MotionEvent.ACTION_POINTER_DOWN or (1 shl 8),x,y,30f,t,t+20)
+            pair(view,MotionEvent.ACTION_POINTER_UP or (1 shl 8),x,y,30f,t,t+50)
+            input(view,MotionEvent.ACTION_UP,x-30,y,t,t+70,MotionEvent.TOOL_TYPE_FINGER)
+        }
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                val surface=it.surface
+                surface.onDisplayedPagesChanged={ ids -> displayed=ids }
+                surface.ink.onUndo={ undos++;true }
+                surface.showDocument(before.first(),emptySet(),before,true,"p0",0)
+            }
+            await(scenario) { displayed.size==2 }
+            scenario.onActivity {
+                val surface=it.surface
+                surface.beforePagePreparation={ release.await() }
+                surface.showDocument(after.last(),emptySet(),after,true,"p1",0)
+                assertTrue(surface.ink.pagePublicationPending)
+                tap(surface,time)
+                assertEquals(0,undos)
+                release.complete(Unit)
+            }
+            await(scenario) { !it.ink.pagePublicationPending && it.ink.editingPageId=="p1" }
+            scenario.onActivity {
+                tap(it.surface,time+160)
+                assertEquals(1,undos)
+            }
+        }
+    }
+
     @Test fun slowTransferRejectsStaleContactsAndSurvivesARepeatedSaveUpdate() =
         delayedTransfer(undo=false,fail=false)
 

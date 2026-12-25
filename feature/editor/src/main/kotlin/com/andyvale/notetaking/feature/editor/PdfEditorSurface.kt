@@ -30,10 +30,6 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private var viewportSelected:String?=null
     private var reportedPages=emptySet<String>()
     private var pendingPageSwap=emptySet<String>()
-        set(value) {
-            field=value
-            ink.pagePublicationPending=value.isNotEmpty()
-        }
     var onInputActivityChanged:(Boolean)->Unit={}
     var onViewportPageChanged:(String)->Unit={}
     var onEditingPageChanged:(String)->Unit={}
@@ -137,6 +133,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             if(!visibleIds.containsAll(pendingPageSwap))pendingPageSwap=emptySet()
             cache.setDemand(visibleIds.toSet(),page.id)
         } else cache.setDemand(emptySet(),null)
+        ink.pagePublicationPending=pendingPageSwap.isNotEmpty()
         showPage(page,selection,pages)
         if(scroll) { refreshVisible();loadVisible() }
     }
@@ -158,13 +155,15 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private fun refreshVisible() {
         if(!scrollMode)return
         if(pendingPageSwap.isNotEmpty()) {
-            val waiting=pendingPageSwap.all { it in visibleIds && it !in visibleFailures } &&
-                pendingPageSwap.any { id -> cache.indexOfPage(id)?.let { cache.ready(documentPages[it]) }==null }
-            if(waiting)return
+            val canSwap=pendingPageSwap.all { it in visibleIds && it !in visibleFailures }
+            if(canSwap && pendingPageSwap.any { id -> cache.indexOfPage(id)?.let { cache.ready(documentPages[it]) }==null })return
             // No frame can be drawn between publishing the editing page and its
             // siblings. A failure or viewport change falls back to normal retry.
             pendingPageSwap=emptySet()
-            latestPage?.let { showPage(it,latestSelection,documentPages) }
+            // Keep the tap sequence only through a successful same-viewport publication.
+            if(!canSwap)ink.pagePublicationPending=false
+            try { latestPage?.let { showPage(it,latestSelection,documentPages) } }
+            finally { ink.pagePublicationPending=false }
         }
         latestPage?.let { active -> cache.ready(active)?.let { ready ->
             if(!activePageAvailable || displayed?.let { compatible(it.source,active) }!=true)publish(ready)
@@ -320,6 +319,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     }
     override fun onDetachedFromWindow() {
         pendingPageSwap=emptySet()
+        ink.pagePublicationPending=false
         resources.stop(); loading?.cancel(); textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null; cache.close(); scope.cancel()
         reportDisplayedPage(null)
         displayed = null; loadingSource = null; super.onDetachedFromWindow()

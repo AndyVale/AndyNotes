@@ -87,7 +87,26 @@ class ViewportUiTest {
             send(MotionEvent.ACTION_UP, -30f, true)
             compose.waitUntil(10_000) { session.state.value.durableRevision > 0 }
             assertEquals(positioned, bounds())
-            assertEquals(1, checkNotNull(repository.durableSnapshot(id)).pages.single().layers.single().elements.size)
+            val saved = checkNotNull(repository.durableSnapshot(id))
+            val element = saved.pages.single().layers.single().elements.single()
+            // The first finger lands on the selection. A second finger takes
+            // over before any selection edit. Two taps must reach session Undo.
+            compose.runOnIdle {
+                val ink = checkNotNull(compose.activity.window.decorView.findInk())
+                ink.setSelectedStrokeIds(setOf(element.id))
+            }
+            repeat(2) {
+                down = SystemClock.uptimeMillis()
+                send(MotionEvent.ACTION_DOWN, 30f)
+                send(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 30f)
+                send(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 30f)
+                send(MotionEvent.ACTION_UP, 30f)
+            }
+            compose.waitUntil(10_000) {
+                session.state.value.let { it.canRedo && it.durableRevision > saved.revision }
+            }
+            assertEquals(saved.revision + 1, checkNotNull(repository.durableSnapshot(id)).revision)
+            assertEquals(positioned, bounds())
             compose.onNodeWithText("Back").performClick()
         } finally {
             visualization.select(previous)
