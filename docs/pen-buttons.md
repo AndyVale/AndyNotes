@@ -22,6 +22,11 @@ upper step. A canceled/focus-lost contact is not accepted as a verified release.
 The user must explicitly choose **Use these buttons** before assignments are saved.
 Cancel changes nothing. Reidentification preserves existing customized actions.
 
+The separate **NoteTaking XOPP proof** installation has its own private
+profiles. Enter **Settings → Pen buttons** in that installation and complete
+identification there, even when the same pen already works in the original app.
+Test from the Pen tool first because the default scope is **Pen only**.
+
 The initial lower binding uses the current Stroke/Regular eraser and its current
 independent size. Upper uses Freehand + Inclusive lasso. Both default to **While
 held**, **Pen only**. Each observed button can instead choose None, Pen, current
