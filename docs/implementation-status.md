@@ -6,7 +6,7 @@ the build they evaluated. A passing test does not grant product approval.
 | Area | Available now | Evidence and remaining checks |
 | --- | --- | --- |
 | Library | Nested folders, selection, batch moves and deletion | [Batch moves](library-batch-moves.md) cover stale selections and failed writes. TalkBack and larger font sizes still need review. |
-| Pages | Single page by default or Scroll pages in Settings, two-finger pan and zoom, cross-page lasso moves and page-local text drafts | The continuous-page device suite checks page identity, cancellation, draft safety, mixed PDF pages and bounded preparation. Physical Scroll pages and palm checks passed in the proof app. The [cross-page flicker fix](imported-lasso-loading.md#cross-page-moves-in-scroll-pages) needs physical review. |
+| Pages | Single page by default or Scroll pages in Settings, two-finger pan and zoom, cross-page lasso moves and page-local text drafts | The continuous-page device suite checks page identity, cancellation, draft safety, mixed PDF pages and bounded preparation. Physical Scroll pages and palm checks passed in the proof app. The user confirmed the [cross-page flicker fix](imported-lasso-loading.md#cross-page-moves-in-scroll-pages). |
 | Ink | [Patterns](pen-line-styles.md) and [Magic pen](magic-pen.md) with retained source samples | Device tests cover pending geometry, stale recognition results and freehand fallback. Magic pen recognizes shapes. Handwriting search is a separate future feature. |
 | Text | The Text tool selects PDF text and creates rectangular Plain or Markdown fields. Markdown includes offline LaTeX. | [Text fixtures](../testing/text/README.md) and [math checks](../testing/math/README.md) document rendering limits. General rich-text editing remains deferred. |
 | PDF | Managed import and [single-note export](pdf-backend.md) in two modes | Provider reads are cancellable. A failed export may leave a partial destination under user control. Bulk PDF export remains planned. |
@@ -39,11 +39,12 @@ To repeat the viewport check in either page mode, zoom and pan down before the
 first stroke. Pause for the first save, write again and check that the paper
 stays under the tip. Use Previous and Next to confirm intentional navigation.
 
-The proof installation had no saved [button profile](pen-buttons.md).
-Four simulated pen shortcut tests passed in the isolated Ink test app with configured profiles.
-Physical button behavior still needs a check after identification.
-The updated [Magic pen](magic-pen.md) arrow fitting, text handles and
-cross-page lasso rendering need another physical check.
+The user confirmed [button shortcuts](pen-buttons.md) after identification,
+Plain and Markdown resize handles, cross-page lasso rendering and the balance
+between straight and curved [Magic arrows](magic-pen.md). The latest changes
+need two physical checks. Draw a fast arrow with a return that overshoots the
+shaft tip. After moving a selection, try a two-finger double-tap over the
+selection and on empty paper. The first pair should undo exactly one edit.
 
 ## Text and selection controls
 
