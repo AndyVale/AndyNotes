@@ -134,6 +134,41 @@ class MagicPenUiTest {
         compose.waitForIdle()
         assertEquals(durable,repository.durableSnapshot(id))
     }
+    @Test fun retracedWingAndSlightBowSaveAsAStraightArrow():Unit=runBlocking {
+        val title="Arrow proof ${System.nanoTime()}"
+        val id=(repository.createBlankDocument(title) as CreateDocumentOutcome.Created).documentId
+        try {
+            val session=(repository.openDocument(id) as OpenDocumentOutcome.Opened).session
+            compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Open note $title").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Open note $title").performClick()
+            compose.waitUntil(15000) { compose.onAllNodesWithTag("pen_tool").fetchSemanticsNodes().isNotEmpty() }
+            compose.runOnIdle {
+                val ink=checkNotNull(findInk(compose.activity.window.decorView))
+                val unit=min(ink.width,ink.height)/800f
+                val points=listOf(0 to 0,50 to 6,100 to 8,150 to 6,200 to 0,
+                    168 to 18,199 to 2,170 to 15,197 to -1,169 to -19)
+                // Only change the live adapter for this gesture. Leave saved tool choices alone.
+                val previous=ink.penMode
+                ink.penMode=PenMode.MAGIC
+                try {
+                    draw(ink,points.map { (x,y) -> ink.width*.5f+(x-100)*unit to ink.height*.4f+y*unit })
+                } finally { ink.penMode=previous }
+            }
+            compose.waitUntil(15000) {
+                val state=session.state.value
+                val result=state.document.pages.single().layers.single().elements.singleOrNull() as? DocumentElement.NativeStroke
+                result?.recognition!=null && state.durableRevision==state.document.revision
+            }
+            val saved=checkNotNull(repository.durableSnapshot(id)).pages.single().layers.single().elements.single()
+            val fit=checkNotNull((saved as DocumentElement.NativeStroke).recognition)
+            assertEquals(ShapeKind.ARROW,fit.geometry.kind)
+            assertTrue(fit.geometry.arrowShaft.isEmpty())
+            assertEquals(3,fit.recognitionVersion)
+            compose.onNodeWithText("Back").performClick()
+        } finally {
+            repository.deleteDocument(id)
+        }
+    }
     private fun findInk(view:View):InkEditorView? {
         if(view is InkEditorView)return view
         if(view is ViewGroup)for(i in 0 until view.childCount)findInk(view.getChildAt(i))?.let { return it }

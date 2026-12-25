@@ -33,6 +33,11 @@ collinear retracing are covered by negative tests. The threshold is a tuning
 choice for physical review. Existing stored geometry and recognition versions
 are unchanged.
 
+`MagicPenUiTest.retracedWingAndSlightBowSaveAsAStraightArrow` passed in the
+separate proof app on the TCL tablet. It injects a single synthetic pen contact
+with a bowed shaft and a repeated wing, checks the durable arrow geometry and
+removes its temporary note. It leaves the saved pen mode unchanged.
+
 The replaceable `ShapeRecognizer` receives completed immutable observed samples.
 Version **2** introduced circular straw corner proposals and whole-contour fitting,
 rather than requiring RDP to produce exactly three/four corners. Rectangle fits
