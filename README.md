@@ -19,7 +19,8 @@ for the resource-sized window and prepared-navigation measurements.
   choosing **Move** from the selection toolbar. See [batch moves](docs/library-batch-moves.md).
 
 - Pen settings include [continuous, dashed and dotted strokes](docs/pen-line-styles.md)
-  and [Magic pen](docs/magic-pen.md) for single-stroke shape recognition.
+  and [Magic pen](docs/magic-pen.md) for single-stroke shape recognition,
+  including arrows with open or closed triangular heads.
 - Settings → Page visualization offers Single page by default and Scroll pages.
   Scroll mode supports shared zoom, two-finger navigation and undoable lasso
   transfers between pages. Physical palm and pen comfort still need review.

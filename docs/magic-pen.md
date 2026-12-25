@@ -10,18 +10,34 @@ milestone 3 review candidate.
 
 Regular preserves pressure-sensitive freehand. Magic commits that same source
 immediately and recognizes after lift, one completed contact per candidate.
-Supported fits are lines, circles, ellipses, rectangles, triangles and open-head
-arrows. Fits retain orientation and remain unfilled. Uncertain input, exceptions,
+Supported fits are lines, circles, ellipses, rectangles, triangles and arrows
+with open or closed heads. Fits retain orientation and remain unfilled. Uncertain input, exceptions,
 queue overflow and expired history candidates remain freehand.
 
-New arrows accept a straight or curved shaft and a clear backward head flick, or
-an open two-wing head. Keep the pen down throughout; separate contacts are never
-joined. Reverse and equivalent retraced traversals remain supported. New heads
-are symmetric open Vs with a 60° opening; the drawn head determines their size,
-and the shaft's terminal tangent determines direction. A smooth hook, an almost
-collinear retrace, or a curve with no head evidence stays freehand. Curved shafts
-are gently fitted, not forced into circular arcs. Closed triangle heads remain
-unsupported. Previously saved arrows keep their original heads and geometry.
+Draw the shaft and head in one contact. A clear backward flick or two open
+wings produce a symmetric 60° V. Drawing the base between the wings makes a
+closed, unfilled triangle. The shaft ends at the middle of its base, leaving
+the interior clear. The head follows the shaft direction. The 6% tolerance
+for straightening slight bows is unchanged. Earlier saved fits retain their
+original geometry. Separate contacts are never joined.
+
+Version **6** replaces the separate rules for overshoots, deep bends and
+repeated wings with one two-wing fit. It searches both directions for possible
+junctions. At each junction it measures the head along and across the shaft,
+then compares the observed path to the proposed sides and the sides to the
+observed path. The root mean square distance, normalized by mean wing length,
+ranks candidates. Coverage of the base distinguishes a triangle from an open V.
+A single flick still requires a smooth incoming shaft because there is less
+head evidence. Ambiguous shapes may stay freehand. Double-headed and filled
+arrows are outside this model.
+
+Synthetic checks vary scale, sampling density, rotation, drawing direction,
+wing order and closure. They also cover winding and angular shafts, hooks,
+forward forks and scribbles. The full-app test on the TCL tablet checks that
+a triangular arrow saves without a line through the head. Recognition counts
+are not a substitute for checking the intended head style on paper.
+
+## Earlier recognition versions
 
 Version **5** adds a fallback for curved shafts with two distinct backward
 wings. A deep bend can bring the tip close to the tail, so this pass measures
@@ -49,10 +65,11 @@ collinear retracing are covered by negative tests. Physical review found the
 straightening and curve preservation satisfactory. Saved geometry and earlier
 recognition versions remain unchanged when a note is reopened.
 
-Three arrow cases in `MagicPenUiTest` passed in the separate proof app on the
+Four arrow cases in `MagicPenUiTest` passed in the separate proof app on the
 TCL tablet. A slight bow with a repeated wing and a return past the shaft
 endpoint both save as centered straight arrows. A deep bend saves as a curve.
-All three check that both wings share the shaft tip. Each uses a single
+All three check that both wings share the shaft tip. A closed triangle saves
+with the shaft ending at its base. Each uses a single
 synthetic pen contact, removes its temporary note and leaves the saved pen
 mode unchanged.
 
@@ -122,6 +139,12 @@ average recorded pressure; Regular pressure variation is unchanged.
 
 ## Persistence and exchange
 
+New writes use snapshot **14**, page **10** and text draft **8**. An absent
+head flag means open, preserving the previous projection and path breaks.
+Earlier records remain readable. An older app cannot read new saves. Reverting
+code alone does not downgrade data. [XOPP companion version 2](xopp-export.md)
+retains the head style along with source samples.
+
 The original recognition milestone used document schema **12**, page record **8**, draft record **6** and
 editor preferences **4**. Existing document schemas 1–11, page records 1–7,
 drafts 1–5 and preference records 1–3 remain readable. Old elements have no
@@ -130,11 +153,10 @@ previous verified revision. Previous builds cannot read these new document or
 draft records; reverting code does not downgrade saved data.
 
 Both PDF modes use the same prepared vector geometry, with no raster replacement.
-The test-only XOPP fixture projects shapes to editable Xournal++ 1.3.8 strokes.
-Path breaks become separate paths; nonzero-phase paths use the approved individual
-editable mark workaround. Application semantics and original samples remain in
-private records. Their companion export/restoration belongs to milestone 3; this
-fixture is not a production export feature.
+The XOPP exporter projects shapes to editable Xournal++ 1.3.8 strokes.
+Path breaks become separate paths. Nonzero-phase paths use the approved
+individual editable marks. Application semantics and original samples require
+the matching companion to restore them after export.
 
 ## Review and validation
 

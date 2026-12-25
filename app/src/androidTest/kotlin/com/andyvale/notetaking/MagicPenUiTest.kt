@@ -125,7 +125,7 @@ class MagicPenUiTest {
         compose.waitUntil(15000) { (session.state.value.document.pages.single().layers.single().elements.lastOrNull() as? DocumentElement.NativeStroke)?.recognition?.geometry?.arrowShaft?.isNotEmpty()==true }
         val durable=checkNotNull(repository.durableSnapshot(id));val shapes=durable.pages.single().layers.single().elements.map { it as DocumentElement.NativeStroke }
         assertEquals(2,shapes.size)
-        assertTrue(shapes.all { it.pattern.style==LineStyle.DASHED && it.recognition?.recognitionVersion==5 })
+        assertTrue(shapes.all { it.pattern.style==LineStyle.DASHED && it.recognition?.recognitionVersion==6 })
         assertEquals(3,shapes.first().recognition!!.original.samples.size)
         compose.onNodeWithText("Back").performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Open note $title").fetchSemanticsNodes().isNotEmpty() }
@@ -150,7 +150,11 @@ class MagicPenUiTest {
         verifySavedArrow(shaft+listOf(110 to 20,140 to 0,110 to -20),curved=true)
     }
 
-    private fun verifySavedArrow(points:List<Pair<Int,Int>>,curved:Boolean=false):Unit=runBlocking {
+    @Test fun triangleHeadSavesAsAClosedOutline() = verifySavedArrow(
+        listOf(0 to 0,200 to 0,170 to 18,170 to -18,200 to 0),closed=true
+    )
+
+    private fun verifySavedArrow(points:List<Pair<Int,Int>>,curved:Boolean=false,closed:Boolean=false):Unit=runBlocking {
         val title="Arrow proof ${System.nanoTime()}"
         val id=(repository.createBlankDocument(title) as CreateDocumentOutcome.Created).documentId
         try {
@@ -178,7 +182,12 @@ class MagicPenUiTest {
             assertEquals(ShapeKind.ARROW,fit.geometry.kind)
             assertEquals(curved,fit.geometry.arrowShaft.isNotEmpty())
             val (tail,tip,left,right)=fit.geometry.anchors
-            assertEquals(listOf(tip,left,tip,right),fit.geometry.outline().takeLast(4))
+            assertEquals(closed,fit.geometry.closedArrowHead)
+            if(closed) {
+                val base=NativePoint(left.x,(left.y+right.y)/2)
+                assertEquals(listOf(tail,base,left,tip,right,base),saved.points)
+                assertTrue(saved.pathBreaks.isEmpty())
+            } else assertEquals(listOf(tip,left,tip,right),fit.geometry.outline().takeLast(4))
             if(curved) {
                 assertEquals(tail,fit.geometry.arrowShaft.first().start)
                 assertEquals(tip,fit.geometry.arrowShaft.last().end)
@@ -186,7 +195,7 @@ class MagicPenUiTest {
                 assertEquals(left.x,right.x,.001f)
                 assertEquals(tip.y,(left.y+right.y)/2,.001f)
             }
-            assertEquals(5,fit.recognitionVersion)
+            assertEquals(6,fit.recognitionVersion)
             compose.onNodeWithText("Back").performClick()
         } finally {
             repository.deleteDocument(id)

@@ -85,6 +85,45 @@ class NaturalShapeRecognitionTest {
             }
         }
     }
+    @Test fun headClosureFollowsBaseCoverageAcrossSpeedScaleDirectionAndWingOrder() {
+        for(closed in listOf(false,true))for(sign in listOf(-1,1))for(steps in listOf(1,9)) {
+            val tip=200 to 0
+            val a=170 to 18*sign
+            val b=170 to -18*sign
+            val head=if(closed)listOf(a,b,tip) else listOf(a,tip,b)
+            val path=path(0 to 0,tip,*head.toTypedArray(),steps=steps)
+            for(angle in listOf(0.0,1.3,3.8))for(scale in listOf(.2,1.0,3.0)) {
+                val rotated=path.map { p ->
+                    NativePoint((200+scale*(p.x*cos(angle)-p.y*sin(angle))).toFloat(),
+                        (200+scale*(p.x*sin(angle)+p.y*cos(angle))).toFloat())
+                }
+                for(trace in listOf(rotated,rotated.asReversed())) {
+                    val fit=expect(ShapeKind.ARROW,trace)
+                    assertEquals(closed,fit.closedArrowHead)
+                    assertEquals(rotated.first(),fit.anchors[0])
+                    assertEquals(closed,fit.pathBreaks().isEmpty())
+                }
+            }
+        }
+    }
+
+    @Test fun angularShaftAndRetracingDoNotDecideWhetherTheHeadIsClosed() {
+        val shaft=path(0 to 0,90 to 35,55 to 60,120 to 110,200 to 110)
+        val tip=200 to 110
+        val a=170 to 128
+        val b=170 to 92
+        for(closed in listOf(false,true)) {
+            val head=if(closed)path(tip,a,tip,b,a,tip) else path(tip,a,tip,a,tip,b)
+            val trace=shaft+head.drop(1)
+            for(points in listOf(trace,trace.asReversed())) {
+                val fit=expect(ShapeKind.ARROW,points)
+                assertEquals(closed,fit.closedArrowHead)
+                assertTrue(fit.arrowShaft.isNotEmpty())
+                assertEquals(shaft.last(),fit.anchors[1])
+            }
+        }
+    }
+
     @Test fun displacedZigzagsAndForwardForksStayFreehand() {
         val negatives=listOf(
             path(0 to 0,200 to 0,165 to 16,236 to 31,196 to -18),
@@ -109,7 +148,6 @@ class NaturalShapeRecognitionTest {
     @Test fun denseZigzagsAndRetracingOnlyTheShaftDoNotBecomeArrows() {
         for(p in listOf(
             path(0 to 0,200 to 0,170 to 19,165 to -17,170 to 19,165 to -18,170 to 19),
-            path(0 to 0,200 to 0,170 to 18,170 to -18,200 to 0),
             path(0 to 0,200 to 0,171 to 1,198 to -1,173 to -2,198 to 0,170 to 1)
         ))assertNull(recognizer.recognize(stroke(p)))
     }
