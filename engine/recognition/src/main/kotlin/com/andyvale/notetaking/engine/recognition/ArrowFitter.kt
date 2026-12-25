@@ -8,8 +8,15 @@ internal object ArrowFitter {
         // Preserve local head detail: epsilon is capped in physical points, not shaft-relative.
         val p=simplify(raw,max(.15,min(.6,size*.003)))
         if(p.size>100)return null
-        val candidates=listOfNotNull(terminalHead(p,size),terminalHead(p.reversed(),size))
-        return candidates.maxByOrNull { distance(it.anchors[0],it.anchors[1]) } ?: retracedShaft(p,size) ?: junction(p,size)
+        fun terminal(points:List<NativePoint>,requireBoth:Boolean):ShapeGeometry? =
+            listOfNotNull(terminalHead(points,size,requireBoth),terminalHead(points.reversed(),size,requireBoth))
+                .maxByOrNull { distance(it.anchors[0],it.anchors[1]) }
+        terminal(p,false)?.let { return it }
+        // A fast turn can leave several tiny segments at the tip. Only retry
+        // with a coarser contour when two distinct wings support the reversal.
+        val coarse=simplify(p,min(2.5,size*.012))
+        if(coarse.size<p.size)terminal(coarse,true)?.let { return it }
+        return retracedShaft(p,size) ?: junction(p,size)
     }
     private fun retracedShaft(p:List<NativePoint>,size:Double):ShapeGeometry? {
         // Head-first drawing can visit a curved shaft twice. Require spatial agreement of both
@@ -26,12 +33,12 @@ internal object ArrowFitter {
         }
         return null
     }
-    private fun terminalHead(p:List<NativePoint>,size:Double):ShapeGeometry? {
+    private fun terminalHead(p:List<NativePoint>,size:Double,requireBoth:Boolean=false):ShapeGeometry? {
         var best:ShapeGeometry?=null;var bestLength=0.0
         for(tipIndex in 1 until p.lastIndex) {
             val shaft=p.take(tipIndex+1);val head=p.drop(tipIndex)
             val shaftLength=pathLength(shaft);val span=distance(shaft.first(),shaft.last())
-            if(span<size*.45 || shaftLength/span>2.1 || shaftLength<pathLength(p)*.40)continue
+            if(span<size*.45 || shaftLength/span>2.1)continue
             // A sharp terminal reversal is evidence of an intentional head, unlike a smooth hook.
             val incoming=unit(p[tipIndex-1],p[tipIndex]);val outgoing=unit(p[tipIndex],p[tipIndex+1])
             if(dot(incoming,outgoing)>-.30)continue
@@ -42,7 +49,8 @@ internal object ArrowFitter {
             val tangent=unit(tangentStart,tip)
             val headPoints=head.drop(1)
             val radius=headPoints.maxOf { distance(it,tip) }
-            if(radius<max(2.0,span*.025) || radius>span*.55 || pathLength(head)>radius*4.0)continue
+            val travel=pathLength(head)
+            if(radius<max(2.0,span*.025) || radius>span*.55 || travel>radius*6.0)continue
             val along=headPoints.map { (it.x-tip.x)*tangent.first+(it.y-tip.y)*tangent.second }
             val across=headPoints.map { -(it.x-tip.x)*tangent.second+(it.y-tip.y)*tangent.first }
             if(along.max()>radius*.20 || along.min()>-radius*.35)continue
@@ -50,9 +58,24 @@ internal object ArrowFitter {
             if(significant.isEmpty() || significant.any { along[it]>-radius*.20 })continue
             val positive=across.max();val negative=across.min()
             val twoWings=positive>radius*.18 && negative< -radius*.18
+            if(twoWings) {
+                val a=across.indexOf(positive)
+                val b=across.indexOf(negative)
+                if((min(a,b)+1 until max(a,b)).none { distance(headPoints[it],tip)<radius*.6 })continue
+            }
+            val longHead=travel>radius*4 || travel>shaftLength*1.5
+            if(requireBoth || longHead) {
+                if(!twoWings)continue
+                // Extra travel is allowed only along the wings. A zigzag or a
+                // closed triangle cuts across them instead of returning to the tip.
+                val left=headPoints[across.indexOf(positive)]
+                val right=headPoints[across.indexOf(negative)]
+                fun nearWing(point:NativePoint)=min(segmentDistance(point,tip,left),segmentDistance(point,tip,right))<=radius*.22
+                if(headPoints.any { !nearWing(it) } || head.zipWithNext().any { (a,b)-> !nearWing(mix(a,b,.5)) })continue
+            }
             if(!twoWings) {
                 // One backward flick is accepted, but a retraced line or a curling tail is not.
-                if(head.size>4 || pathLength(head)>radius*1.35 || max(abs(positive),abs(negative))<radius*.20)continue
+                if(head.size>4 || travel>radius*1.35 || max(abs(positive),abs(negative))<radius*.20)continue
                 if(dot(incoming,outgoing)<-.985)continue
             }
             val result=create(shaft,radius,size) ?: continue
@@ -78,7 +101,8 @@ internal object ArrowFitter {
     }
     private fun create(shaft:List<NativePoint>,headLength:Double,size:Double):ShapeGeometry? {
         val tail=shaft.first();val tip=shaft.last()
-        val straight=shaft.maxOf { segmentDistance(it,tail,tip) }<max(.5,size*.012)
+        // Judge the bow against the shaft itself, independent of head size.
+        val straight=shaft.maxOf { segmentDistance(it,tail,tip) }<=max(.5,distance(tail,tip)*.06)
         val cubics=if(straight)emptyList() else CubicFitter.fit(shaft,max(.35,size*.003)) ?: return null
         val tangent=if(cubics.isEmpty())unit(tail,tip) else unit(cubics.last().control2,tip)
         val length=headLength.coerceAtLeast(2.0)

@@ -50,6 +50,43 @@ class NaturalShapeRecognitionTest {
             assertEquals(.5,dot,.001)
         }
     }
+    @Test fun quickHeadMayRoundTheTipAndRetraceEitherWing() {
+        for(sign in listOf(-1,1)) {
+            val cases=listOf(
+                path(0 to 0,198 to 0,200 to 1,200 to 3,171 to 19,198 to 2,170 to -15,steps=1),
+                path(0 to 0,200 to 0,168 to 18,199 to 2,170 to 15,197 to -1,169 to -19,steps=2),
+                path(0 to 0,200 to 0,170 to 18,201 to 1,170 to -17,201 to 0,171 to -16,steps=1)
+            )
+            cases.forEachIndexed { index,points ->
+                val input=points.map { NativePoint(it.x,it.y*sign) }
+                for(trace in listOf(input,input.reversed())) {
+                    val arrow=expect(ShapeKind.ARROW,trace,"quick head $index sign=$sign")
+                    assertEquals(0f,arrow.anchors.first().x,.01f)
+                    assertEquals(200f,arrow.anchors[1].x,2f)
+                    assertTrue(arrow.arrowShaft.isEmpty())
+                }
+            }
+        }
+    }
+    @Test fun slightBowsStraightenWhileDistinctArcsKeepTheirShaftAtDifferentScales() {
+        for(scale in listOf(.5f,1f,3f))for(bow in listOf(8,28)) {
+            val input=path(0 to 0,50 to bow*3/4,100 to bow,150 to bow*3/4,200 to 0,175 to 23)
+                .map { NativePoint(it.y*scale,-it.x*scale) }
+            val arrow=expect(ShapeKind.ARROW,input)
+            assertEquals(bow==8,arrow.arrowShaft.isEmpty())
+            if(bow==8) {
+                val center=mix(arrow.anchors[2],arrow.anchors[3],.5)
+                assertEquals(0f,center.x,.01f)
+            }
+        }
+    }
+    @Test fun denseZigzagsAndRetracingOnlyTheShaftDoNotBecomeArrows() {
+        for(p in listOf(
+            path(0 to 0,200 to 0,170 to 19,165 to -17,170 to 19,165 to -18,170 to 19),
+            path(0 to 0,200 to 0,170 to 18,170 to -18,200 to 0),
+            path(0 to 0,200 to 0,171 to 1,198 to -1,173 to -2,198 to 0,170 to 1)
+        ))assertNull(recognizer.recognize(stroke(p)))
+    }
     @Test fun curvedShaftIsPreservedAndHeadFollowsItsTerminalTangent() {
         val shaft=List(35) { i->val t=i/34.0;NativePoint((200*t).toFloat(),(65*sin(PI*t)).toFloat()) }
         val input=shaft+path(200 to 0,185 to 37,200 to 0,160 to 5).drop(1)

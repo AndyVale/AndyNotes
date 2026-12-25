@@ -125,7 +125,7 @@ class MagicPenUiTest {
         compose.waitUntil(15000) { (session.state.value.document.pages.single().layers.single().elements.lastOrNull() as? DocumentElement.NativeStroke)?.recognition?.geometry?.arrowShaft?.isNotEmpty()==true }
         val durable=checkNotNull(repository.durableSnapshot(id));val shapes=durable.pages.single().layers.single().elements.map { it as DocumentElement.NativeStroke }
         assertEquals(2,shapes.size)
-        assertTrue(shapes.all { it.pattern.style==LineStyle.DASHED && it.recognition?.recognitionVersion==2 })
+        assertTrue(shapes.all { it.pattern.style==LineStyle.DASHED && it.recognition?.recognitionVersion==3 })
         assertEquals(3,shapes.first().recognition!!.original.samples.size)
         compose.onNodeWithText("Back").performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Open note $title").fetchSemanticsNodes().isNotEmpty() }

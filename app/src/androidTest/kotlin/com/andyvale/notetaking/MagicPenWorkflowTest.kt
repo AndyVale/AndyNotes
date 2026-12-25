@@ -65,7 +65,7 @@ class MagicPenWorkflowTest {
                 val shape=withContext(Dispatchers.Main) { vm.uiState.value.document!!.pages.single().layers.single().elements.last() as DocumentElement.NativeStroke }
                 assertEquals(fixture.first,shape.recognition!!.geometry.kind)
                 assertEquals(samples,shape.recognition!!.original.samples)
-                assertEquals(2,shape.recognition!!.recognitionVersion)
+                assertEquals(3,shape.recognition!!.recognitionVersion)
                 if(index==6)assertTrue(shape.recognition!!.geometry.arrowShaft.isNotEmpty())
                 if(index==0 || index==6) {
                     val count=calls.get()
@@ -82,11 +82,11 @@ class MagicPenWorkflowTest {
             val durable=checkNotNull(repository.durableSnapshot(id))
             assertEquals(8,durable.pages.single().layers.single().elements.size)
             for(mode in PdfExportMode.entries) {
-                val uri=destination("magic-v2-${mode.name}.pdf","application/pdf")
+                val uri=destination("magic-v3-${mode.name}.pdf","application/pdf")
                 assertEquals(PdfExportOutcome.Exported,pdf.exportPdf(id,uri.toString(),mode) {})
             }
-            // Test-only exchange fixture, built from the same durable geometry. Production export is milestone 3.
-            val uri=destination("magic-v2-projections.xopp","application/x-xopp")
+            // Test-only exchange fixture built from the same durable geometry.
+            val uri=destination("magic-v3-projections.xopp","application/x-xopp")
             context.contentResolver.openOutputStream(uri)!!.use { raw -> GZIPOutputStream(raw).use { gzip ->
                 val xml=android.util.Xml.newSerializer();xml.setOutput(gzip,"UTF-8");xml.startDocument("UTF-8",true)
                 xml.startTag(null,"xournal").attribute(null,"fileversion","4")

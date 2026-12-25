@@ -23,8 +23,18 @@ collinear retrace, or a curve with no head evidence stays freehand. Curved shaft
 are gently fitted, not forced into circular arcs. Closed triangle heads remain
 unsupported. Previously saved arrows keep their original heads and geometry.
 
+Version **3** straightens a shaft if its maximum departure from the line
+between tail and tip is at most 6% of their separation (minimum tolerance
+0.5 document points). The head then follows that line. Larger bows keep their
+fitted shaft and terminal direction. Quick rounded turns get a second fitting
+pass only with two distinct wings. Extra retracing can follow either wing,
+provided the pen returns toward the tip. Crosswise scribbles and nearly
+collinear retracing are covered by negative tests. The threshold is a tuning
+choice for physical review. Existing stored geometry and recognition versions
+are unchanged.
+
 The replaceable `ShapeRecognizer` receives completed immutable observed samples.
-Version **2** uses circular straw corner proposals and whole-contour fitting,
+Version **2** introduced circular straw corner proposals and whole-contour fitting,
 rather than requiring RDP to produce exactly three/four corners. Rectangle fits
 constrain orthogonal sides and search orientation using all contour samples;
 triangle proposals are refitted against three supported sides. Closure, edge
