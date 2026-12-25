@@ -52,6 +52,7 @@ class ViewportUiTest {
                 val ink = checkNotNull(compose.activity.window.decorView.findInk())
                 checkNotNull(ink.pageViewportBounds(page.id))
             }
+            compose.waitUntil(10_000) { compose.activity.hasWindowFocus() }
             val initial = bounds()
             val canvas = compose.onNodeWithTag("ink_surface").fetchSemanticsNode().boundsInWindow
             val x = canvas.center.x
@@ -76,11 +77,16 @@ class ViewportUiTest {
             }
             send(MotionEvent.ACTION_DOWN, 30f)
             send(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 30f)
-            for (i in 1..10) send(MotionEvent.ACTION_MOVE, 30f + canvas.width * .03f * i)
+            // Deliver a sequence of pinch frames even on a fast emulator where
+            // the window can otherwise coalesce the entire gesture into one MOVE.
+            for (i in 1..10) {
+                send(MotionEvent.ACTION_MOVE, 30f + canvas.width * .03f * i)
+                SystemClock.sleep(20)
+            }
             send(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 30f + canvas.width * .3f)
             send(MotionEvent.ACTION_UP, 30f + canvas.width * .3f)
             val positioned = bounds()
-            assertTrue(positioned.width() > initial.width() * 1.5f && positioned.top < -100)
+            assertTrue("Pinch did not position the page: $initial -> $positioned",positioned.width() > initial.width() * 1.5f && positioned.top < -100)
             down = SystemClock.uptimeMillis()
             send(MotionEvent.ACTION_DOWN, 30f, true)
             send(MotionEvent.ACTION_MOVE, 0f, true)
