@@ -59,7 +59,11 @@ independently rendered by Xournal++ before selecting that text-frame mapping.
 
 ## Companion safety and limits
 
-Companion version 1 stores the durable revision and original page records. A
+Companion version 2 stores the durable revision and original page records,
+including the open or closed state of Magic arrowheads. The reader also accepts
+version 1, including records that omitted the version. An API 33 emulator test
+exported a dotted curved arrow with a triangle head, reimported the companion
+and native content together and compared the restored pages exactly. A
 normalized fingerprint includes the entire projected page: dimensions, paper or
 PDF digest/page index, layer names/order, object order, positions, widths, styles,
 text/fonts and embedded asset digests. Filesystem names and XML spelling are not
@@ -94,8 +98,9 @@ export; live prepared exports remain pinned until closed.
 
 ## Storage and downgrade behavior
 
-This milestone writes snapshot schema **13**, page record **9**, and text-draft
-record **7**. Existing snapshot/page/draft readers remain. New rectangle records
+The export milestone introduced snapshot schema **13**, page record **9**, and
+text-draft record **7**. [Arrowhead support](magic-pen.md#persistence-and-exchange)
+advances the current versions to 14, 10 and 8. Rectangle records
 carry physical bounds, opaque outline color, fill opacity and outline width;
 companion references and import notices belong to the document manifest.
 Migration preserves previous valid revisions and `.legacy.json` records. Version

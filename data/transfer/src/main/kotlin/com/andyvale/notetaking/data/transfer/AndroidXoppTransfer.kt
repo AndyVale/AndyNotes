@@ -97,7 +97,7 @@ class AndroidXoppTransfer @Inject constructor(@ApplicationContext private val co
                     val parsed=codec.read(main.inputStream(),::active)
                     validateAssets(parsed,work,::active)
                     val metadata=File(work,"$stem.xopp.ntmeta.json")
-                    val companion=XoppCompanion(revision=document.revision,pages=parsed.pages.mapIndexed { i,page->CompanionPage(projectionFingerprint(page,dependencyDigest),document.pages[i]) })
+                    val companion=XoppCompanion(version=CURRENT_COMPANION_VERSION,revision=document.revision,pages=parsed.pages.mapIndexed { i,page->CompanionPage(projectionFingerprint(page,dependencyDigest),document.pages[i]) })
                     FileOutputStream(metadata).use { raw ->
                         val limit=minOf(32L*1024*1024,Runtime.getRuntime().maxMemory()/16)
                         val bounded=object:FilterOutputStream(raw) { var size=0L

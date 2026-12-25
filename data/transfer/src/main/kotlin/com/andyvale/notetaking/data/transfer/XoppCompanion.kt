@@ -7,6 +7,9 @@ import java.security.MessageDigest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+internal const val CURRENT_COMPANION_VERSION=2
+
+// Missing versions in the initial JSON records must always decode as version 1.
 /** Exact normalized page projections are deliberately conservative: any page edit invalidates its source metadata. */
 @Serializable internal data class XoppCompanion(val version:Int=1,val revision:Long,val pages:List<CompanionPage>)
 @Serializable internal data class CompanionPage(val fingerprint:String,val source:NotePage)

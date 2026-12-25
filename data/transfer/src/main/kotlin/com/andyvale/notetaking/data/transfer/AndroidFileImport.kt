@@ -189,7 +189,7 @@ class AndroidFileImport @Inject constructor(
                     try {
                         require(companionInput.file.length()<=minOf(32L*1024*1024,Runtime.getRuntime().maxMemory()/16))
                         val metadata=kotlinx.serialization.json.Json.decodeFromString<XoppCompanion>(companionInput.file.readText())
-                        require(metadata.version==1 && metadata.pages.size==parsed.pages.size && metadata.revision>=0)
+                        require(metadata.version in 1..CURRENT_COMPANION_VERSION && metadata.pages.size==parsed.pages.size && metadata.revision>=0)
                         val fingerprint=parsed.pages.map { projectionFingerprint(it,pdfReference?.sha256) }
                         val nativeDuplicates=fingerprint.groupingBy { it }.eachCount()
                         val metadataDuplicates=metadata.pages.groupingBy { it.fingerprint }.eachCount()

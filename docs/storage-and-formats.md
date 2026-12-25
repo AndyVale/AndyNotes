@@ -463,8 +463,8 @@ manifest owns companion-source references and persistent import notices. A teste
 version-12 manifest/version-8 page migration retains the previous valid record.
 Older builds cannot read new records; code rollback is not a data downgrade.
 
-A complete directory contains native XOPP, required PDF bytes and a version-1
-companion. Normalized exact page fingerprints guard restoration of original pen
+A complete directory contains native XOPP, required PDF bytes and a version-2
+companion with arrowhead style. Version-1 companions remain readable. Normalized exact page fingerprints guard restoration of original pen
 samples, Magic geometry and text formatting. Any changed/ambiguous page retains
 its native content with a notice instead of stale application semantics. See the
 export document for the conservative matching boundary and standalone omissions.

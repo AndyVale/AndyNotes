@@ -31,14 +31,14 @@ class XoppExportWorkflowTest {
     private var foreground:androidx.test.core.app.ActivityScenario<MainActivity>?=null
     @Before fun inject() { check(context.packageName.endsWith(".xoppexportproof") || context.packageName.endsWith(".xoppimportproof"));hilt.inject();foreground=androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java) }
     @After fun finishForeground() { foreground?.close() }
-    private suspend fun fixture(title:String="Editable export"):String {
+    private suspend fun fixture(title:String="Editable export",closed:Boolean=false):String {
         val id=UUID.randomUUID().toString()
         val source=DocumentElement.InkStroke("pressure",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff123456,4f,.01f),
             List(30) { i->StrokeSample(40f+i*5,100f+i%3,i*8L,.2f+i/40f,.3f,-1.2f) },1)
         val pattern=source.patterned(StrokePattern(LineStyle.DASHED,phasePoints=2.25f))
         val geometry=ShapeGeometry(ShapeKind.ARROW,listOf(NativePoint(50f,220f),NativePoint(250f,220f),NativePoint(215f,225f),NativePoint(245f,185f)),
             listOf(CubicBezier(NativePoint(50f,220f),NativePoint(100f,300f),NativePoint(200f,300f),NativePoint(250f,220f))))
-        val arrow=source.copy(id="arrow",captureOrder=2).recognized(geometry,StrokePattern(LineStyle.DOTTED,phasePoints=.7f),2)
+        val arrow=source.copy(id="arrow",captureOrder=2).recognized(geometry.copy(closedArrowHead=closed),StrokePattern(LineStyle.DOTTED,phasePoints=.7f),if(closed)6 else 2)
         val text=DocumentElement.TextElement("text","# Heading\nWrapped **bold** and *italic* text with [link](https://example.invalid).\nMath: $"+"x^2+1$",TextStyle(sizePoints=14f),45f,350f,260f,170f,2,backgroundArgb=0x80fff2ccL,contentType=TextContentType.MARKDOWN)
         val base=DocumentFactory.blankA4(id,"page","layer",0)
         val doc=base.copy(title=title,pages=listOf(base.pages[0].copy(layers=listOf(NoteLayer("bottom",listOf(pattern),"Pressure"),NoteLayer("top",listOf(arrow,text),"Shapes and text")))))
@@ -76,8 +76,8 @@ class XoppExportWorkflowTest {
         val final=runs.single { it.text==" text with " };val italic=runs.single { it.text=="italic" }
         assertTrue(final.x>italic.x);assertEquals(italic.y,final.y,.02f)
     }
-    @Test fun completeDirectoryExportReimportsSourceMetadataAndNativeGeometry():Unit=runBlocking {
-        val id=fixture();val source=repository.durableSnapshot(id)!!
+    private suspend fun roundTrip(id:String) {
+        val source=checkNotNull(repository.durableSnapshot(id))
         val destination="roundtrip-"+UUID.randomUUID();root(destination)
         val prepared=transfer.prepare(id) {};assertTrue(prepared.supportsStandalone);assertEquals(source.revision,prepared.revision)
         assertTrue(prepared.publish(XoppDestination.Directory(tree(destination).toString())) {} is XoppExportOutcome.Exported)
@@ -88,6 +88,15 @@ class XoppExportWorkflowTest {
         assertTrue(restored.importWarnings.isEmpty())
         assertEquals(source.pages,restored.pages)
         assertNotNull(restored.importedCompanion)
+    }
+
+    @Test fun closedArrowRestoresItsCurveAndTriangleFromCompanion():Unit=runBlocking {
+        roundTrip(fixture(closed=true))
+    }
+
+    @Test fun completeDirectoryExportReimportsSourceMetadataAndNativeGeometry():Unit=runBlocking {
+        val id=fixture()
+        roundTrip(id)
         // Keep one named synthetic project for independent desktop rendering/editing.
         val publicRoot="desktop-proof";root(publicRoot)
         val another=transfer.prepare(id) {};assertTrue(another.publish(XoppDestination.Directory(tree(publicRoot).toString())) {} is XoppExportOutcome.Exported)
