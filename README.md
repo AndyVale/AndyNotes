@@ -159,7 +159,7 @@ The current save format is private, not an export format. Completed edits publis
 small revision manifests that reuse unchanged immutable page records. Source ink
 samples remain editable; vendor rendering meshes are derived data. Append logs
 and broader process-kill/failure-injection coverage remain later reliability work.
-New writes use snapshot **13**, page record **9** and draft record **7**.
+New writes use snapshot **14**, page record **10** and draft record **8**.
 See [migration and downgrade limits](docs/xopp-export.md#storage-and-downgrade-behavior)
 before opening existing data with an older build.
 

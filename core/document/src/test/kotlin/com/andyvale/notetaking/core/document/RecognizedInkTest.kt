@@ -91,6 +91,34 @@ class RecognizedInkTest {
         assertNotEquals(pieces[0].pattern.phasePoints,pieces[1].pattern.phasePoints)
         assertTrue(pieces.flatMap { it.xoppStrokeProjection() }.all { it.pattern.style==LineStyle.CONTINUOUS })
     }
+    @Test fun closedArrowStopsAtTheBaseAndKeepsItsTriangleAfterTransformAndProjection() {
+        val tail=NativePoint(0f,40f)
+        val tip=NativePoint(100f,40f)
+        val a=NativePoint(70f,20f)
+        val b=NativePoint(70f,60f)
+        val base=NativePoint(70f,40f)
+        val geometry=ShapeGeometry(ShapeKind.ARROW,listOf(tail,tip,a,b),closedArrowHead=true)
+        val arrow=source.recognized(geometry,StrokePattern(),6)
+        assertEquals(listOf(tail,base,a,tip,b,base),arrow.points)
+        assertTrue(arrow.pathBreaks.isEmpty())
+        val moved=StrokeTransform(dx=15f,dy=11f,scale=1.5f,radians=.7f,mirrorX=true).apply(arrow)
+        assertTrue(checkNotNull(moved.recognition).geometry.closedArrowHead)
+        assertEquals(moved.points[1],moved.points.last())
+        assertEquals(moved.points,moved.xoppStrokeProjection().single().points)
+        assertThrows(IllegalArgumentException::class.java) {
+            geometry.copy(kind=ShapeKind.RECTANGLE).requireValid()
+        }
+    }
+
+    @Test fun aClosedHeadOnATightHookCannotSwallowTheCurve() {
+        val tail=NativePoint(90f,200f)
+        val tip=NativePoint(100f,0f)
+        val curve=CubicBezier(tail,NativePoint(160f,150f),NativePoint(80f,0f),tip)
+        val arrow=ShapeGeometry(ShapeKind.ARROW,listOf(tail,tip,NativePoint(70f,20f),NativePoint(70f,-20f)),
+            listOf(curve),closedArrowHead=true)
+        assertTrue(arrow.outline().any { it.x>110f })
+    }
+
     @Test fun arrowBranchesArePaintedOnceAndCutsNeverBridgeTheOpenHead() {
         val arrow=source.recognized(ShapeGeometry(ShapeKind.ARROW,listOf(NativePoint(0f,40f),NativePoint(100f,40f),NativePoint(70f,10f),NativePoint(70f,70f))),StrokePattern(LineStyle.DOTTED))
         assertEquals(listOf(3),arrow.pathBreaks)

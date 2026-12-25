@@ -4,7 +4,10 @@ See [current implementation and review gates](implementation-status.md).
 Dated entries below describe their own milestones. Later implementations
 supersede their forecasts and stored record versions.
 
-The private store writes snapshot 13, page 9 and draft 7 with managed assets.
+The private store writes snapshot 14, page 10 and draft 8 with managed assets.
+These versions support closed Magic arrowheads. Older records default to open
+heads. Both use the same explicit wing anchors and optional cubic shaft.
+New saves require the updated reader, even for notes without arrows.
 The broader recovery, asset, migration, and portable-format rules below remain
 the implementation contract. Read the architecture in [AGENTS.md](../AGENTS.md).
 Use the local

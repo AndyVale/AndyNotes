@@ -28,10 +28,27 @@ class CurvedArrowStorageTest {
         store.write(document)
         assertEquals(document,FileDocumentStore(root,dispatcher,{}).load("doc"))
         val manifest=File(root,"doc/revisions/00000000000000000001.json")
-        assertTrue(manifest.readText().contains("\"schemaVersion\":13"))
+        assertTrue(manifest.readText().contains("\"schemaVersion\":14"))
         manifest.writeText("interrupted")
         assertEquals(blank,FileDocumentStore(root,dispatcher,{}).load("doc"))
     }
+    @Test fun closedAndOpenHeadsSurviveReopenAndRecoveryTogether()=runTest {
+        val root=temporary.newFolder()
+        val dispatcher=StandardTestDispatcher(testScheduler)
+        val store=FileDocumentStore(root,dispatcher,{})
+        val blank=DocumentFactory.blankA4("doc","page","layer",0)
+        val arrows=listOf(false,true).map { closed ->
+            val shape=source.recognized(geometry.copy(closedArrowHead=closed),StrokePattern(),6)
+            StrokeTransform(dx=10f,dy=5f,scale=1.5f).apply(shape).withIdentity("arrow-$closed",3)
+        }
+        val doc=blank.copy(pages=listOf(blank.pages.single().copy(layers=listOf(NoteLayer("layer",arrows)))))
+        store.write(doc)
+        assertEquals(doc,FileDocumentStore(root,dispatcher,{}).load("doc"))
+        store.write(doc.copy(revision=1,updatedAtEpochMillis=1))
+        File(root,"doc/revisions/00000000000000000001.json").writeText("interrupted")
+        assertEquals(doc,FileDocumentStore(root,dispatcher,{}).load("doc"))
+    }
+
     @Test fun actualVersionSevenLegacyArrowRecordMigratesWithoutChangingItsProjection()=runTest {
         val root=temporary.newFolder();val dispatcher=StandardTestDispatcher(testScheduler)
         val store=FileDocumentStore(root,dispatcher,{})
@@ -45,7 +62,7 @@ class CurvedArrowStorageTest {
         val bytes=page.readBytes();java.nio.ByteBuffer.wrap(bytes).putInt(4,7)
         val sha=java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         File(page.parentFile,"$sha.page").writeBytes(bytes)
-        val prior=manifest.readText().replace("\"schemaVersion\":13","\"schemaVersion\":11").replace(page.nameWithoutExtension,sha)
+        val prior=manifest.readText().replace("\"schemaVersion\":14","\"schemaVersion\":11").replace(page.nameWithoutExtension,sha)
         manifest.writeText(prior)
         val reopened=checkNotNull(FileDocumentStore(root,dispatcher,{}).load("old"))
         assertEquals(document,reopened)

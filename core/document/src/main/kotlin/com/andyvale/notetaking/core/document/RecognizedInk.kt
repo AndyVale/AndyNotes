@@ -14,7 +14,12 @@ import kotlin.math.*
 /** Ellipse center + axis endpoints; arrow tail, tip, two wings, with an optional curved shaft.
  * Empty shafts retain the exact version-1 arrow projection; old saved heads are never regenerated.
  */
-@Serializable data class ShapeGeometry(val kind: ShapeKind, val anchors: List<NativePoint>,val arrowShaft:List<CubicBezier> = emptyList()) {
+@Serializable data class ShapeGeometry(
+    val kind:ShapeKind,
+    val anchors:List<NativePoint>,
+    val arrowShaft:List<CubicBezier> = emptyList(),
+    val closedArrowHead:Boolean = false,
+) {
     fun requireValid() = apply {
         require(anchors.size in 2..1000000)
         require(anchors.size == when(kind) {
@@ -24,6 +29,7 @@ import kotlin.math.*
             ShapeKind.FRAGMENT -> anchors.size
         })
         require(anchors.all { it.x.isFinite() && it.y.isFinite() && abs(it.x)<=100000 && abs(it.y)<=100000 })
+        require(!closedArrowHead || kind==ShapeKind.ARROW)
         require(arrowShaft.size<=32 && (arrowShaft.isEmpty() || kind==ShapeKind.ARROW))
         if(arrowShaft.isNotEmpty()) {
             require(arrowShaft.first().start==anchors[0] && arrowShaft.last().end==anchors[1])
@@ -44,12 +50,27 @@ import kotlin.math.*
                     .let { it.dropLast(1)+it.first() }
             }
             ShapeKind.TRIANGLE, ShapeKind.RECTANGLE -> anchors+anchors.first()
-            ShapeKind.ARROW -> shaftOutline()+listOf(anchors[2],anchors[1],anchors[3])
+            ShapeKind.ARROW -> if(closedArrowHead)closedArrowOutline()
+                else shaftOutline()+listOf(anchors[2],anchors[1],anchors[3])
             else -> anchors
         }
     }
     /** Break before the second wing: never paint the first wing twice or bridge the head. */
-    fun pathBreaks():List<Int> = if(kind==ShapeKind.ARROW)listOf(shaftOutline().size+1) else emptyList()
+    fun pathBreaks():List<Int> = if(kind==ShapeKind.ARROW && !closedArrowHead)listOf(shaftOutline().size+1) else emptyList()
+
+    /** Stop the shaft at the base. Traverse the triangle once without an interior line. */
+    private fun closedArrowOutline():List<NativePoint> {
+        val (_,tip,a,b)=anchors
+        val base=NativePoint((a.x+b.x)/2,(a.y+b.y)/2)
+        fun side(p:NativePoint)=(b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)
+        val shaft=shaftOutline()
+        // A tight hook can stay on the tip side of the base for its
+        // entire length. Only trim the local portion inside the head.
+        fun radius(p:NativePoint)=hypot(p.x-tip.x,p.y-tip.y)
+        val reach=max(radius(a),radius(b))
+        val end=shaft.indexOfLast { radius(it)>reach || side(it)*side(tip)<0 }.coerceAtLeast(0)
+        return shaft.take(end+1)+listOf(base,a,tip,b,base)
+    }
 
     private fun shaftOutline():List<NativePoint> {
         if(arrowShaft.isEmpty())return anchors.take(2)

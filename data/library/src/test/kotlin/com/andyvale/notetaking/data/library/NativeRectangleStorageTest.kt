@@ -33,7 +33,7 @@ class NativeRectangleStorageTest {
         val bytes=page.readBytes();java.nio.ByteBuffer.wrap(bytes).putInt(4,8)
         val hash=java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         java.io.File(page.parentFile,"$hash.page").writeBytes(bytes)
-        val previous=manifest.readText().replace("\"schemaVersion\":13","\"schemaVersion\":12").replace(page.nameWithoutExtension,hash)
+        val previous=manifest.readText().replace("\"schemaVersion\":14","\"schemaVersion\":12").replace(page.nameWithoutExtension,hash)
         manifest.writeText(previous)
         val migrated=FileDocumentStore(root,dispatcher,{})
         assertEquals(document,migrated.load("old"));migrated.write(document)

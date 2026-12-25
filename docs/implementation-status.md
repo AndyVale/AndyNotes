@@ -60,7 +60,7 @@ dots on a small selection. Lasso already picked the nearest corner.
 
 ## Storage and rollback
 
-Current writes use snapshot 13, page 9 and draft 7. The store retains older
+Current writes use snapshot 14, page 10 and draft 8. The store retains older
 readers and recovery records. A code rollback cannot convert newer private
 data. Test an older build only on compatible copies. See the [migration
 record](xopp-export.md#storage-and-downgrade-behavior).

@@ -42,7 +42,7 @@ class FileTextDraftRepositoryTest {
         val root=temporary.newFolder();val repo=FileTextDraftRepository(root,backgroundScope)
         val value=draft("Wrapped recovery").copy(widthPoints=80f,minimumHeightPoints=30f,heightPoints=60f,backgroundArgb=0x80ffff00)
         repo.save(value);runCurrent();advanceTimeBy(201);runCurrent()
-        assertTrue(File(root,"doc.json").readText().contains("\"version\":7"))
+        assertTrue(File(root,"doc.json").readText().contains("\"version\":8"))
         assertEquals(value,(FileTextDraftRepository(root,backgroundScope).read("doc") as DraftReadResult.Ready).draft)
         File(root,"doc.json").writeText("{\"version\":2,\"draft\":"+kotlinx.serialization.json.Json.encodeToString(value)+"}")
         assertEquals(value,(FileTextDraftRepository(root,backgroundScope).read("doc") as DraftReadResult.Ready).draft)
@@ -57,7 +57,7 @@ class FileTextDraftRepositoryTest {
             composingStart=2,composingEnd=10,paintedBounds=TextPaintedBounds(-5f,0f,800f,60f))
         repo.save(value);runCurrent();advanceTimeBy(201);runCurrent()
         assertEquals(value,(FileTextDraftRepository(root,backgroundScope).read("doc") as DraftReadResult.Ready).draft)
-        assertTrue(File(root,"doc.json").readText().contains("\"version\":7"))
+        assertTrue(File(root,"doc.json").readText().contains("\"version\":8"))
     }
     @Test fun deletingNoteRemovesPrivateDraftAndRejectsLateEditorWrites()=runTest {
         val root=temporary.newFolder();val repo=FileTextDraftRepository(root,backgroundScope)
