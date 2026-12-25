@@ -32,6 +32,16 @@ within the opening page before writing. Make several short pen strokes, pausing
 after the first save. Check the paper stays under the tip and that Previous
 and Next still move to the intended page. Repeat on a PDF and in Single page.
 
+## Text and selection controls
+
+In Plain and Markdown editing, the visible resize dot takes priority where it
+touches the toolbar. Overlapping targets use the nearest dot. The rest of the
+toolbar and the editable body retain their existing behavior. On the TCL tablet,
+the top-dot regressions in `RectangularTextDeviceTest` failed before this change
+and passed afterward. A short field also keeps its top edge fixed during a
+width-only resize. `SelectionOverlayTest` checks the four visible lasso corner
+dots on a small selection. Lasso already picked the nearest corner.
+
 ## Storage and rollback
 
 Current writes use snapshot 13, page 9 and draft 7. The store retains older

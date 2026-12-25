@@ -13,6 +13,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[35])
 class SelectionOverlayTest {
+    @Test fun crowdedSelectionCornersChooseTheDotUnderThePen() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        val dp=context.resources.displayMetrics.density
+        val overlay=SelectionOverlay(context) {}
+        overlay.layout(0,0,(600*dp).toInt(),(600*dp).toInt())
+        val frame=RectF(200*dp,200*dp,218*dp,217*dp)
+        overlay.update(frame,Matrix(),frame)
+        for(action in listOf(SelectionAction.SCALE_TL,SelectionAction.SCALE_TR,SelectionAction.SCALE_BL,SelectionAction.SCALE_BR)) {
+            val dot=overlay.actionBounds(action)
+            assertEquals(action,overlay.actionAt(dot.centerX(),dot.centerY()))
+        }
+    }
     @Test fun bottomActionsUseDuplicateCopyCutDeleteOrder() {
         val context=ApplicationProvider.getApplicationContext<Context>()
         val density=context.resources.displayMetrics.density

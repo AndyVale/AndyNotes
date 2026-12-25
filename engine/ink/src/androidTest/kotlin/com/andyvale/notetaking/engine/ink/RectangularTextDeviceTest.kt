@@ -161,6 +161,66 @@ class RectangularTextDeviceTest {
             s.onActivity { it.inkView.textDraft=null }
         }
     }
+    @Test fun markdownTopDotBeatsTheBottomOfTheToolbar() = resizeFromDot(markdown=true)
+    @Test fun plainTextTopDotBeatsTheBottomOfTheToolbar() = resizeFromDot(markdown=false)
+    private fun resizeFromDot(markdown:Boolean) {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            await(scenario) { it.isLaidOut }
+            var latest=TextDraft("doc","page","text","Resize",TextStyle(),100f,120f,
+                widthPoints=160f,minimumHeightPoints=72f,heightPoints=72f,
+                contentType=if(markdown)TextContentType.MARKDOWN else TextContentType.PLAIN)
+            scenario.onActivity {
+                val v=it.inkView
+                v.setPage(DocumentFactory.blankA4("doc","page","layer",0).pages.single())
+                v.tool=InkTool.WRITING
+                v.onTextDraftChanged={ draft -> latest=draft;v.textDraft=draft }
+                v.textDraft=latest
+            }
+            await(scenario) { it.textEditorForTesting.hasFocus() && it.textEditorForTesting.width>10 }
+            scenario.onActivity {
+                val v=it.inkView
+                val box=bounds(v)
+                val dp=v.resources.displayMetrics.density
+                // The top half of this dot overlaps the toolbar.
+                val x=if(markdown)box.right-dp else box.centerX()
+                val y=box.top-dp
+                send(v,MotionEvent.ACTION_DOWN,x,y)
+                send(v,MotionEvent.ACTION_MOVE,x+30*dp,y-20*dp)
+                send(v,MotionEvent.ACTION_UP,x+30*dp,y-20*dp)
+            }
+            await(scenario) { latest.yPoints<120f }
+            if(markdown)assertTrue(checkNotNull(latest.widthPoints)>160f) else assertEquals(160f,checkNotNull(latest.widthPoints),.01f)
+            assertEquals(100f,latest.xPoints,.01f)
+            assertEquals(192f,latest.yPoints+checkNotNull(latest.heightPoints),.1f)
+            scenario.onActivity { it.inkView.textDraft=null }
+        }
+    }
+    @Test fun rightDotOnAShortFieldChangesOnlyWidth() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            await(scenario) { it.isLaidOut }
+            var latest=TextDraft("doc","page","text","A",TextStyle(),100f,120f,
+                widthPoints=160f,minimumHeightPoints=22f,heightPoints=22f)
+            scenario.onActivity {
+                val v=it.inkView
+                v.setPage(DocumentFactory.blankA4("doc","page","layer",0).pages.single())
+                v.tool=InkTool.WRITING
+                v.onTextDraftChanged={ draft -> latest=draft;v.textDraft=draft }
+                v.textDraft=latest
+            }
+            await(scenario) { it.textEditorForTesting.hasFocus() && it.textEditorForTesting.width>10 }
+            scenario.onActivity {
+                val v=it.inkView
+                val box=bounds(v)
+                val dp=v.resources.displayMetrics.density
+                send(v,MotionEvent.ACTION_DOWN,box.right,box.centerY())
+                send(v,MotionEvent.ACTION_MOVE,box.right+30*dp,box.centerY()-20*dp)
+                send(v,MotionEvent.ACTION_UP,box.right+30*dp,box.centerY()-20*dp)
+            }
+            await(scenario) { checkNotNull(latest.widthPoints)>160f }
+            assertEquals(120f,latest.yPoints,.01f)
+            scenario.onActivity { it.inkView.textDraft=null }
+        }
+    }
     @Test fun ignoredPalmCancellationDoesNotCancelThePenResize() {
         ActivityScenario.launch(InkTestActivity::class.java).use { s ->
             await(s) { it.isLaidOut }

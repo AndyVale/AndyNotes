@@ -412,7 +412,7 @@ internal class TextWritingOverlay(context: Context, private val typesetter: Text
         contact=false;control=null;drag=null;gestureDraft=null;penActive=false
         if(interrupted!=null && draft!=null)requestLayoutForDraft()
     }
-    private fun hit(view:View,x:Float,y:Float)=x>=view.translationX && x<=view.translationX+view.width && y>=view.translationY && y<=view.translationY+view.height
+    private fun hit(view:View,x:Float,y:Float)=view.visibility==VISIBLE && x>=view.translationX && x<=view.translationX+view.width && y>=view.translationY && y<=view.translationY+view.height
     fun owns(event:MotionEvent):Boolean=contact || frame.contains(event.x,event.y) || buttons.any { hit(it,event.x,event.y) } || handles.any { hit(it,event.x,event.y) }
     /** Only receives stylus events or eligible contacts from the shared palm filter. */
     fun handle(event:MotionEvent):Boolean {
@@ -422,13 +422,25 @@ internal class TextWritingOverlay(context: Context, private val typesetter: Text
         val pen=event.getToolType(event.actionIndex)==MotionEvent.TOOL_TYPE_STYLUS
         if(event.actionMasked==MotionEvent.ACTION_DOWN) {
             penActive=pen;downX=event.x;downY=event.y;downAt=event.eventTime
-            control=buttons.firstOrNull { hit(it,event.x,event.y) }
-            val edge=minOf(kotlin.math.abs(event.x-frame.left),kotlin.math.abs(event.x-frame.right),kotlin.math.abs(event.y-frame.top),kotlin.math.abs(event.y-frame.bottom))
-            drag=if(control!=null || (frame.contains(event.x,event.y) && edge>4*dp))null
-                else handles.indexOfFirst { hit(it,event.x,event.y) }.takeIf { it>=0 }
-            if(control==null && drag==null && frame.contains(event.x,event.y)) {
-                val border=4*dp
-                if(event.x<frame.left+border || event.x>frame.right-border || event.y<frame.top+border || event.y>frame.bottom-border)drag=-1
+            // The dots are painted over the toolbar. Give the painted center a small
+            // margin, then preserve toolbar and caret access in the rest of the target.
+            val x=event.x
+            val y=event.y
+            fun distanceToDot(index:Int):Float {
+                val handle=handles[index]
+                return kotlin.math.hypot(x-(handle.translationX+handleSize/2),y-(handle.translationY+handleSize/2))
+            }
+            val nearest=handles.indices.filter { hit(handles[it],x,y) }.minByOrNull(::distanceToDot)
+            val onDot=nearest!=null && distanceToDot(nearest)<=6*dp
+            control=if(onDot)null else buttons.firstOrNull { hit(it,x,y) }
+            val edge=minOf(kotlin.math.abs(x-frame.left),kotlin.math.abs(x-frame.right),
+                kotlin.math.abs(y-frame.top),kotlin.math.abs(y-frame.bottom))
+            drag=when {
+                onDot -> nearest
+                control!=null || (frame.contains(x,y) && edge>4*dp) -> null
+                nearest!=null -> nearest
+                frame.contains(x,y) -> -1
+                else -> null
             }
             contact=control!=null || drag!=null || frame.contains(event.x,event.y)
             if(drag!=null) { gestureDraft=current;generation++;layoutJob?.cancel() }
