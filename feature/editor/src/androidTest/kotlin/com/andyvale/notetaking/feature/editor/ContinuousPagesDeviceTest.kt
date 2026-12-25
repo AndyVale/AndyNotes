@@ -411,6 +411,39 @@ class ContinuousPagesDeviceTest {
         input(view,MotionEvent.ACTION_UP,x-30,y,t,t+70,MotionEvent.TOOL_TYPE_FINGER)
     }
 
+    @Test fun undoAcceptsPageGapsAndMarginsButRejectsPointsAboveTheCanvas() {
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            val pages=List(2,::page)
+            var undos=0
+            scenario.onActivity {
+                it.surface.ink.onUndo={ undos++;true }
+                it.surface.showDocument(pages.first(),emptySet(),pages,true,"p0",0)
+            }
+            await(scenario) { it.ink.isLaidOut && it.ink.pageViewportBounds("p1")!=null }
+            scenario.onActivity {
+                val v=it.surface.ink
+                val first=checkNotNull(v.pageViewportBounds("p0"))
+                val second=checkNotNull(v.pageViewportBounds("p1"))
+                val gap=(first.bottom+second.top)/2
+                assertTrue(gap in 1f..v.height.toFloat() && gap>first.bottom && gap<second.top)
+                val time=SystemClock.uptimeMillis()
+                fun doubleTap(y:Float,t:Long) {
+                    twoFingerTap(v,v.width/2f,y,t)
+                    twoFingerTap(v,v.width/2f,y,t+160)
+                }
+                doubleTap(-5f,time)
+                assertEquals(0,undos)
+                doubleTap(gap,time+1000)
+                assertEquals(1,undos)
+                it.surface.showDocument(pages.first(),emptySet(),pages,false,"p0",1)
+                doubleTap(2f,time+2000)
+                assertEquals(2,undos)
+                doubleTap(-5f,time+3000)
+                assertEquals(2,undos)
+            }
+        }
+    }
+
     @Test fun lassoDragTransfersTheGroupToANeighbourAndGapDropCancels() {
         val stroke=DocumentElement.InkStroke("ink",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff193c90,2f,.1f),
             listOf(StrokeSample(250f,200f,0,.7f),StrokeSample(350f,200f,20,.8f)),0)

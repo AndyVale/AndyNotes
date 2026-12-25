@@ -41,10 +41,12 @@ stays under the tip. Use Previous and Next to confirm intentional navigation.
 
 The user confirmed [button shortcuts](pen-buttons.md) after identification,
 Plain and Markdown resize handles, cross-page lasso rendering and the balance
-between straight and curved [Magic arrows](magic-pen.md). The latest changes
-need two physical checks. Draw a fast arrow with a return that overshoots the
-shaft tip. After moving a selection, try a two-finger double-tap over the
-selection and on empty paper. The first pair should undo exactly one edit.
+between straight and curved [Magic arrows](magic-pen.md). Two physical checks remain.
+Draw a fast, deeply curved arrow with a retraced head. After a [cross-page
+move](imported-lasso-loading.md), immediately try a two-finger double-tap with
+both pages visible. The first pair should undo exactly one edit. Repeat over
+a selection, empty paper, a page gap and the canvas margin. The gesture works
+throughout the canvas in both page modes and excludes the toolbar.
 
 ## Text and selection controls
 

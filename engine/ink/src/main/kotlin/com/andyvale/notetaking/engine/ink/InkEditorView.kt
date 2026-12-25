@@ -307,7 +307,9 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     var onUndo: () -> Boolean = { false }
     private val undoDetector = TwoFingerUndoDetector(
         ViewConfiguration.get(context),
-        isOnCanvas = { x, y -> continuous?.hit(x,y)!=null || mapToDocument(x, y) },
+        // This view fills only the editor canvas. Paper margins and page gaps
+        // are valid for Undo. Toolbar and system chrome lie outside its bounds.
+        isOnCanvas = { x, y -> page!=null && x>=0 && y>=0 && x<width && y<height },
         onUndo = { onUndo() },
     )
     var onStrokeCompleted: (CapturedStroke) -> Boolean = { false }
