@@ -29,6 +29,11 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private val visibleFailures=hashSetOf<String>()
     private var viewportSelected:String?=null
     private var reportedPages=emptySet<String>()
+    private var pendingPageSwap=emptySet<String>()
+        set(value) {
+            field=value
+            ink.pagePublicationPending=value.isNotEmpty()
+        }
     var onInputActivityChanged:(Boolean)->Unit={}
     var onViewportPageChanged:(String)->Unit={}
     var onEditingPageChanged:(String)->Unit={}
@@ -99,13 +104,37 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         val prepared=geometry.await()
         PreparedEditorPage(page, prepared, bitmap, reuse?.text?.takeIf { sameBackground },prepared.preparationCpuMillis+prepared.nativePreparationMillis+renderMillis)
     }
+    // A cross-page move (including undo) changes two layer lists in one revision.
+    // Hold the existing views while the normal visible-page worker prepares both.
+    // Page additions, paper changes and single-page edits use the usual path.
+    private fun changedPair(page:NotePage,pages:List<NotePage>):Set<String> {
+        if(page.id !in reportedPages || pages.size!=documentPages.size || reportedPages.size<2)return emptySet()
+        val changed=mutableSetOf<String>()
+        for(id in reportedPages) {
+            val index=cache.indexOfPage(id) ?: return emptySet()
+            val next=pages.getOrNull(index) ?: return emptySet()
+            val old=documentPages[index]
+            if(old.id!=id || next.id!=id || old.background!=next.background || old.widthPoints!=next.widthPoints || old.heightPoints!=next.heightPoints)return emptySet()
+            if(old.layers!==next.layers)changed+=id
+        }
+        if(changed.isEmpty() && page.id in pendingPageSwap)return pendingPageSwap
+        return if(changed.size==2 && page.id in changed)changed else emptySet()
+    }
+
     fun showDocument(page:NotePage,selection:Set<String>,pages:List<NotePage>,scroll:Boolean,selected:String,navigation:Long) {
+        pendingPageSwap=when {
+            !scroll || !scrollMode -> emptySet()
+            pages!==documentPages -> changedPair(page,pages)
+            page.id in pendingPageSwap -> pendingPageSwap
+            else -> emptySet()
+        }
         if(scrollMode!=scroll) { visibleLoading?.cancel();visibleLoading=null;visibleFailures.clear();visibleIds=emptyList();reportedPages=emptySet() }
         scrollMode=scroll
         documentPages=pages
         ink.configurePages(pages,scroll,selected,navigation)
         if(scroll) {
             visibleIds=ink.visibleStackPages
+            if(!visibleIds.containsAll(pendingPageSwap))pendingPageSwap=emptySet()
             cache.setDemand(visibleIds.toSet(),page.id)
         } else cache.setDemand(emptySet(),null)
         showPage(page,selection,pages)
@@ -128,6 +157,15 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     }
     private fun refreshVisible() {
         if(!scrollMode)return
+        if(pendingPageSwap.isNotEmpty()) {
+            val waiting=pendingPageSwap.all { it in visibleIds && it !in visibleFailures } &&
+                pendingPageSwap.any { id -> cache.indexOfPage(id)?.let { cache.ready(documentPages[it]) }==null }
+            if(waiting)return
+            // No frame can be drawn between publishing the editing page and its
+            // siblings. A failure or viewport change falls back to normal retry.
+            pendingPageSwap=emptySet()
+            latestPage?.let { showPage(it,latestSelection,documentPages) }
+        }
         latestPage?.let { active -> cache.ready(active)?.let { ready ->
             if(!activePageAvailable || displayed?.let { compatible(it.source,active) }!=true)publish(ready)
         } }
@@ -151,8 +189,11 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
                         ensureActive()
                         if(documentPages.any { it.id==next.id && entry.matches(it) })cache.foregroundReady(entry)
                     } catch(cancelled:CancellationException) { throw cancelled }
-                    catch(_:OutOfMemoryError) { resources.onLowMemory();visibleFailures+=next.id }
-                    catch(_:Exception) { visibleFailures+=next.id }
+                    catch(_:OutOfMemoryError) {
+                        resources.onLowMemory()
+                        if(documentPages.any { compatible(it,next) })visibleFailures+=next.id
+                    }
+                    catch(_:Exception) { if(documentPages.any { compatible(it,next) })visibleFailures+=next.id }
                     refreshVisible()
                 }
             } finally { visibleLoading=null }
@@ -167,6 +208,12 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         latestPage = page; latestSelection = selection; documentPages = pages
         cache.updateDocument(pages, if(scrollMode)viewportSelected?.takeIf { id -> pages.any { it.id==id } } ?: page.id else page.id)
         if (moved) { textLoading?.cancel();textLoading=null;failedText=null;resources.refresh(recover = true) }
+        if(pendingPageSwap.isNotEmpty()) {
+            loading?.cancel()
+            loadingSource=null
+            cache.beginForegroundLoad()
+            return
+        }
         if (loading?.isActive == true && loadingSource?.let { compatible(it, page) || (keepsDisplayedInk(page) && penAppend(it, page)) } == true) return
         val ready = cache.ready(page)
         if (ready != null) {
@@ -272,6 +319,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         } else { ink.releaseVisibleResources();reportPages(emptySet());loading?.cancel();textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null }
     }
     override fun onDetachedFromWindow() {
+        pendingPageSwap=emptySet()
         resources.stop(); loading?.cancel(); textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null; cache.close(); scope.cancel()
         reportDisplayedPage(null)
         displayed = null; loadingSource = null; super.onDetachedFromWindow()

@@ -410,10 +410,14 @@ class ContinuousPagesDeviceTest {
         var pages=List(3,::page).toMutableList().also { it[0]=it[0].copy(layers=listOf(NoteLayer("l0",listOf(stroke)))) }.toList()
         var transferred=0
         var displayed=emptySet<String>()
+        val duringMove=mutableListOf<Set<String>>()
         ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val surface=activity.surface
-                surface.onDisplayedPagesChanged={displayed=it}
+                surface.onDisplayedPagesChanged={ pagesOnScreen ->
+                    displayed=pagesOnScreen
+                    if(transferred>0)duringMove+=pagesOnScreen
+                }
                 surface.showDocument(pages[0],setOf("ink"),pages,true,"p0",0)
                 surface.ink.onMoveSelectionToPage={source,destination,translation ->
                     val expected=translation.expected;val dx=translation.dx;val dy=translation.dy
@@ -421,6 +425,8 @@ class ContinuousPagesDeviceTest {
                     val result=doc.applyCommand(DocumentCommand.MoveElementsToPage("move",source,destination,expected,dx,dy,translation),1)
                     assertTrue(result is CommandResult.Applied)
                     pages=(result as CommandResult.Applied).document.pages;transferred++
+                    // Make preparation observable across a frame even for a single short stroke.
+                    surface.beforePagePreparation={ kotlinx.coroutines.delay(100) }
                     surface.showDocument(pages.first { it.id==destination.id },expected.keys,pages,true,destination.id,0)
                     true
                 }
@@ -444,7 +450,8 @@ class ContinuousPagesDeviceTest {
                 input(view,MotionEvent.ACTION_MOVE,x,targetY,time,time+20)
                 input(view,MotionEvent.ACTION_UP,x,targetY,time,time+40)
             }
-            await(scenario) { transferred==1 && it.ink.editingPageId=="p1" }
+            await(scenario) { transferred==1 && it.ink.editingPageId=="p1" && displayed.containsAll(listOf("p0","p1")) }
+            assertTrue("Visible pages during transfer: $duringMove",duringMove.all { it.containsAll(listOf("p0","p1")) })
             scenario.onActivity {
                 assertTrue(pages[0].layers.single().elements.isEmpty())
                 val moved=pages[1].layers.single().elements.single() as DocumentElement.InkStroke
@@ -455,6 +462,80 @@ class ContinuousPagesDeviceTest {
                     pages.first { p -> p.id==v.editingPageId }.layers.flatMap { l -> l.elements }.mapTo(hashSetOf()) { e -> e.id }
                 })
             }
+        }
+    }
+    @Test fun slowTransferRejectsStaleContactsAndSurvivesARepeatedSaveUpdate() =
+        delayedTransfer(undo=false,fail=false)
+
+    @Test fun undoSupersedesAPartlyPreparedTransfer() = delayedTransfer(undo=true,fail=false)
+
+    @Test fun failedTransferPreparationReleasesTheInputGateAndFallsBackToTheActivePage() =
+        delayedTransfer(undo=false,fail=true)
+
+    private fun delayedTransfer(undo:Boolean,fail:Boolean) {
+        val stroke=DocumentElement.InkStroke("transfer",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff193c90,2f,.1f),
+            listOf(StrokeSample(120f,120f,0,.7f),StrokeSample(220f,120f,20,.8f)),0)
+        fun withInk(i:Int)=page(i).copy(layers=listOf(NoteLayer("l$i",listOf(stroke))))
+        val before=listOf(withInk(0),page(1))
+        val after=listOf(page(0),withInk(1))
+        val pair=setOf("p0","p1")
+        var displayed=emptySet<String>()
+        val entered=CountDownLatch(1)
+        val release=kotlinx.coroutines.CompletableDeferred<Unit>()
+        var attempts=0
+        val captures=mutableListOf<String?>()
+        var down=0L
+        fun contact(surface:PdfEditorSurface,action:Int) {
+            val view=surface.ink
+            val target=checkNotNull(view.pageViewportBounds("p1"))
+            if(action==MotionEvent.ACTION_DOWN)down=SystemClock.uptimeMillis()-100
+            val step=when(action) { MotionEvent.ACTION_DOWN -> 0;MotionEvent.ACTION_MOVE -> 1;else -> 2 }
+            input(view,action,target.centerX()-20+step*20,target.centerY(),down,down+step*20)
+        }
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                val surface=it.surface
+                surface.applyResourceStateForTesting(PreloadResources(16*1024*1024,speculationAllowed=false))
+                surface.onDisplayedPagesChanged={ ids -> displayed=ids }
+                surface.ink.onStrokeCompleted={ capture -> captures+=capture.pageId;true }
+                surface.showDocument(before.first(),emptySet(),before,true,"p0",0)
+            }
+            await(scenario) { displayed==pair }
+            scenario.onActivity {
+                val surface=it.surface
+                surface.beforePagePreparation={ page ->
+                    if(page===after.last() && ++attempts==1) {
+                        entered.countDown()
+                        release.await()
+                        if(fail)throw java.io.IOException("synthetic transfer failure")
+                    }
+                }
+                surface.showDocument(after.last(),emptySet(),after,true,"p1",0)
+            }
+            assertTrue(entered.await(5,TimeUnit.SECONDS))
+            scenario.onActivity {
+                val surface=it.surface
+                surface.showDocument(after.last(),emptySet(),after,true,"p1",0)
+                assertEquals(pair,displayed)
+                assertTrue(surface.ink.pagePublicationPending)
+                contact(surface,MotionEvent.ACTION_DOWN)
+                if(undo)surface.showDocument(before.first(),emptySet(),before,true,"p0",0)
+                release.complete(Unit)
+            }
+            val expected=if(undo)"p0" else "p1"
+            await(scenario) { !it.ink.pagePublicationPending && it.ink.editingPageId==expected && displayed==pair }
+            scenario.onActivity {
+                val surface=it.surface
+                contact(surface,MotionEvent.ACTION_MOVE)
+                contact(surface,MotionEvent.ACTION_UP)
+                assertTrue(captures.isEmpty())
+                assertEquals(expected,surface.ink.editingPageId)
+                contact(surface,MotionEvent.ACTION_DOWN)
+                contact(surface,MotionEvent.ACTION_MOVE)
+                contact(surface,MotionEvent.ACTION_UP)
+            }
+            await(scenario) { captures.isNotEmpty() }
+            assertEquals(listOf("p1"),captures)
         }
     }
     @Test fun singleFingerCannotScrollAndExplicitNavigationDoesNotChangeZoom() {

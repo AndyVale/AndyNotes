@@ -29,6 +29,26 @@ physical widths, native opacity, text formatting and asset bytes are preserved;
 only the move requested by the user changes document coordinates. There is no
 storage migration in this fix.
 
+## Cross-page moves in Scroll pages
+
+A separate flicker occurred when a move changed two visible pages at once.
+The source could disappear while its replacement was being prepared. A heavier
+destination could also require preparation. A one-stroke transfer reproduced
+the gap on the TCL tablet without a repository or a save operation.
+
+The editor now keeps the displayed pair until the visible-page worker has both
+replacements for the latest revision. It uses the existing cache and publishes
+the two views together. Contacts during that short interval are ignored through
+lift so stale content cannot accept an edit. Moving away or encountering a
+preparation error returns to the ordinary page loading and retry behavior.
+The document command, persistence and history remain unchanged.
+
+`ContinuousPagesDeviceTest` checks the pages reported throughout a lasso drag,
+a delayed replacement, repeated publication of the same revision, undo during
+preparation, a failed preparation and fresh pen input. The tests check page
+availability using synthetic input. Physical review should also check for
+visible flashes with mixed content and PDF backgrounds.
+
 ## Verification
 
 The initial regression suite reproduced the problem with the exact pre-fix

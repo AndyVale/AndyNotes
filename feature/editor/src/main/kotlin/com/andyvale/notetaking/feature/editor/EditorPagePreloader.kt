@@ -75,7 +75,9 @@ internal class EditorPagePreloader(
         val moved=previousId != selected
         if (moved) {
             if (current >= 0 && index >= 0) direction = if (index >= current) 1 else -1
-            episode++; spent = 0.0; failures.clear();textFailures.clear(); foregroundLoading = true;lastInput=nowMillis()
+            episode++; spent = 0.0; failures.clear();textFailures.clear();lastInput=nowMillis()
+            // Scroll focus may follow a completed two-page publication by a frame.
+            foregroundLoading = value.getOrNull(index)?.let(::ready)==null
         }
         pages = value; current = index;indices=value.mapIndexed { i,page -> page.id to i }.toMap()
         if(moved || flight?.page?.let { inFlight -> value.none { sameSource(it,inFlight) } } == true)cancelWorker()
@@ -108,6 +110,7 @@ internal class EditorPagePreloader(
         }
     }
 
+    fun indexOfPage(id:String):Int? = indices[id]
     fun ready(page: NotePage): PreparedEditorPage? = cache[page.id]?.takeIf { it.matches(page) }
     fun reusable(page: NotePage): PreparedEditorPage? = cache[page.id]
     fun setViewportBytes(value: Long) { if(closed)return; if (viewportBytes != value) { viewportBytes = value; refreshWindow(); schedule() } }

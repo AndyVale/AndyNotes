@@ -92,6 +92,9 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     /** Synchronous true means the ready editing page was activated before input delivery. */
     var onActivatePage: (String) -> Boolean = { false }
     var onIsPageReady:(String)->Boolean={true}
+    /** A visible pair is still showing the previous revision during a cross-page edit. */
+    var pagePublicationPending:Boolean=false
+    private var interruptedByPublication=false
     fun setEditingPageAvailable(available:Boolean) {
         committedView.visibility=if(available)VISIBLE else INVISIBLE
         selection.overlay.visibility=if(available)VISIBLE else INVISIBLE
@@ -797,6 +800,12 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         if(active!=inputReportedActive) { inputReportedActive=active;onInputActivityChanged(active) }
     }
     override fun dispatchTouchEvent(event: MotionEvent):Boolean {
+        if(event.actionMasked==MotionEvent.ACTION_DOWN)interruptedByPublication=false
+        if(pagePublicationPending || interruptedByPublication) {
+            // Suppress the whole contact, including a lift after the swap.
+            interruptedByPublication=event.actionMasked!=MotionEvent.ACTION_UP && event.actionMasked!=MotionEvent.ACTION_CANCEL
+            return true
+        }
         pageEditHandoff?.let { handoff ->
             if(event.actionMasked==MotionEvent.ACTION_DOWN)cancelPageEditHandoff()
             else {

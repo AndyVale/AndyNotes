@@ -60,6 +60,21 @@ class EditorPagePreloaderTest {
         assertEquals(10,h.cache.snapshot.cachedPages)
         h.cache.close()
     }
+    @Test fun focusingAnAlreadyPublishedDestinationResumesNeighbourPreparation() = runTest {
+        val h=Harness(this,3)
+        h.cache.setBusy(true)
+        val destination=h.pages[1]
+        h.cache.setDemand(setOf(h.pages[0].id,destination.id),destination.id)
+        h.cache.beginForegroundLoad()
+        h.cache.foregroundReady(entry(destination))
+        // In a scroll stack the viewport can report the new focus a frame
+        // after both pages have already been published.
+        h.cache.updateDocument(h.pages,destination.id)
+        h.cache.setBusy(false)
+        advanceUntilIdle()
+        assertNotNull(h.cache.ready(h.pages[2]))
+        h.cache.close()
+    }
     @Test fun cancelledSpeculationDoesNotCancelTheVisiblePageWaitingForIt() = runTest {
         val h=Harness(this,3,200)
         advanceTimeBy(350)
