@@ -513,6 +513,18 @@ class ContinuousPagesDeviceTest {
                     // The destination page is published with the original selected identities.
                     pages.first { p -> p.id==v.editingPageId }.layers.flatMap { l -> l.elements }.mapTo(hashSetOf()) { e -> e.id }
                 })
+                // Tapping back on the source can change editing pages before
+                // the pen is dispatched. That tap must not add another edit.
+                view.tool=InkTool.PEN
+                view.penMode=PenMode.MAGIC
+                view.setSelectedStrokeIds(setOf("ink"))
+                var captures=0
+                view.onStrokeCompleted={ captures++;false }
+                val time=SystemClock.uptimeMillis()
+                input(view,MotionEvent.ACTION_DOWN,view.width/2f,tapY,time,time)
+                input(view,MotionEvent.ACTION_UP,view.width/2f,tapY,time,time+30)
+                assertEquals("p0",view.editingPageId)
+                assertEquals(0,captures)
             }
         }
     }

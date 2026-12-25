@@ -161,6 +161,10 @@ internal class LassoController(
         return true
     }
 
+    fun dismissSelection() {
+        if (!isCommitting && gesture==null && ids.isNotEmpty()) select(emptySet())
+    }
+
     fun owns(x:Float,y:Float)=hit(x,y)!=null
     /** Direct field contact uses the same local transform/atomic command path as lasso. */
     fun beginTextBody(event:MotionEvent,pen:Boolean,id:String) {

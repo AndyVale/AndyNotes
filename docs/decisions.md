@@ -287,7 +287,9 @@ Exclusive tap selection, and a centered minimum 240 × 160 dp interaction box.
 Controls/grab targets dock inside the canvas for off-page ink. The implementation
 uses a 6 dp tap allowance and existing platform movement slop. Selection is
 page-scoped, survives menus and same-page Undo for surviving identities, and
-clears on an outside pen contact while forwarding that contact to the current tool.
+clears on an outside pen contact or a released single-finger tap. With Pen
+active, the outside contact writes only if it goes beyond tap limits. This
+prevents an unintended Undo entry after releasing a lasso shortcut.
 
 API verification corrected an assumption in the plan: pinned Ink 1.0.0 exposes
 public outlines and mesh intersections, while raw mesh triangle access is

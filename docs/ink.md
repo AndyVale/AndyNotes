@@ -341,8 +341,10 @@ ambiguity and contacts withheld by Android remain device limits.
 
 Selection stays local to the current page; it creates no revision. Same-page
 updates prune missing IDs and keep surviving ones, refreshing rendered bounds.
-Tool/menu changes preserve selection. An outside pen DOWN clears it and starts
-the current tool with that same event. Geometry may move outside the physical
+Tool/menu changes preserve selection. A released outside finger tap deselects.
+With Pen active, an outside tap clears selection without writing a dot. An
+outside drag writes from initial contact, even after a [shortcut](pen-buttons.md)
+or a change of editing page. Geometry may move outside the physical
 page without clipping stored samples; page/canvas rendering clips remain in force.
 See [toolbar controls](editor-toolbar.md#lasso-controls--24-october-2026) and
 [verification evidence](testing.md#lasso-milestone-1--24-october-2026).

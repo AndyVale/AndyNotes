@@ -147,7 +147,8 @@ the canvas; a connected 48 dp grab pad appears if the geometric center moves
 outside its reachable dock position. This allows off-page ink to be moved back.
 All controls are clipped to the canvas and cannot cover the main toolbar.
 
-Pen contact outside clears selection and starts the current tool on that contact.
+An outside finger tap clears selection. An outside Pen tap clears it without
+adding ink. A Pen drag writes from the initial contact.
 Opening tool settings or paper settings keeps the selection. Page navigation
 clears it. Same-page edits and Undo retain surviving selected IDs and update bounds.
 

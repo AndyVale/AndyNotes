@@ -300,9 +300,13 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private var activeEraserRadius = EraserSize.DEFAULT.radiusPoints
     /** Eligible canvas tap or pen DOWN; does not consume or delay writing. */
     var onMenuDismissRequested: () -> Unit = {}
-    private val menuTapDetector = SingleFingerTapDetector(ViewConfiguration.get(context),
+    private val outsideFingerTap = SingleFingerTapDetector(ViewConfiguration.get(context),
         isInBounds = { x, y -> x >= 0f && y >= 0f && x < width && y < height },
-        onTap = { onMenuDismissRequested() })
+        onTap = { x, y ->
+            selection.dismissSelection()
+            if (textDraft != null || effectiveTool == InkTool.WRITING) requestWriting(x,y)
+            else onMenuDismissRequested()
+        })
     /** True only when Undo applied; blocked/no-op requests must break rolling taps. */
     var onUndo: () -> Boolean = { false }
     private val undoDetector = TwoFingerUndoDetector(
@@ -371,7 +375,6 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         val corners=floatArrayOf(box.left,box.top,box.right,box.bottom);viewToDocument.mapPoints(corners)
         writingOverlay.afterLayout { onTextRectangleRequested(corners[0],corners[1],(corners[2]-corners[0]).coerceAtLeast(1f),(corners[3]-corners[1]).coerceAtLeast(1f)) }
     },::requestWriting)
-    private val writingFingerTap=WritingTap(ViewConfiguration.get(context),false,::requestWriting)
     private fun textAt(x:Float,y:Float):DocumentElement.TextElement? {
         if(!mapToDocument(x,y))return null
         val px=mappedPoint[0];val py=mappedPoint[1]
@@ -391,7 +394,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
     private val textToolGesture=TextToolGesture(this,pdfText,pdfText::beginWord,pdfText::handle,
         { action -> if(textDraft!=null)writingOverlay.afterLayout { onSelectPageTextRequested(action) } else action() },
-        { writingPenTap.cancel();writingFingerTap.cancel();onMenuDismissRequested() },
+        { writingPenTap.cancel();outsideFingerTap.reset();onMenuDismissRequested() },
         { x,y -> if(mapToDocument(x,y))onPdfFeedback(context.getString(R.string.ink_pdf_tap_text)) })
 
     var penMode=com.andyvale.notetaking.core.document.PenMode.REGULAR
@@ -435,8 +438,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         failed = { onSelectionError() }, newIdentity = { newStrokeIdentity() })
     private val pasteHold = PenPasteHold(this,selection::canOfferPasteAt,
         activated = { x,y ->
-            patternedPen.cancel()
-            activeStrokeId?.let { strokePages.remove(it); inProgressView.cancelStroke(it,null) }
+            cancelProvisionalPen(null)
             clearInteractionState()
             selection.cancel()
             selection.showPaste(x,y)
@@ -472,6 +474,9 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private var activeDeviceId: Int? = null
     private var activeStrokeId: InProgressStrokeId? = null
     private var activeMode: ActiveMode? = null
+    private val dismissalRegion = TapRegion(ViewConfiguration.get(context))
+    private var dismissalTap = false
+    private var selectionBeforePageSwitch = false
     private var previousEraserX = 0f
     private var previousEraserY = 0f
     private var page: NotePage? = null
@@ -495,11 +500,10 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             if(writingFingerRoute!=null) {
                 writingOverlay.cancelContact();writingOverlay.viewportGestureActive=false;writingFingerRoute=null
             }
-            writingFingerTap.cancel()
             textToolGesture.cancel(onlyFinger=true)
             if(!pdfText.penActive)pdfText.cancel()
             selection.cancelFinger()
-            menuTapDetector.reset()
+            outsideFingerTap.reset()
             undoDetector.reset()
             cancelFingerNavigation(event)
             if (rollback) restoreGestureViewport()
@@ -733,8 +737,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             // Publishing a completed move changes the editing owner without
             // navigating. Keep an eligible two-finger tap across that boundary.
             if(!pagePublicationPending)undoDetector.reset()
-            menuTapDetector.reset()
-            textToolGesture.cancel();writingPenTap.cancel();writingFingerTap.cancel()
+            outsideFingerTap.reset()
+            textToolGesture.cancel();writingPenTap.cancel()
             if(!preserveFilteredContact) {
                 if(!pagePublicationPending)fingerFilter.reset()
                 cancelFingerNavigation()
@@ -793,11 +797,11 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         cancelPageEditHandoff()
         stopEdgeScroll()
         cancelTextLassoHandoff()
-        textToolGesture.cancel();writingPenTap.cancel();writingFingerTap.cancel()
+        textToolGesture.cancel();writingPenTap.cancel()
         writingOverlay.cancelContact();writingOverlay.viewportGestureActive=false;writingFingerRoute=null
         penContacts.reset();pendingPenCompletion.clear();pendingPenPublication.clear();shortcutRouter.releaseHolds();penButtons.reset();publishShortcut()
         if (!preserveUndoSequence) undoDetector.reset()
-        menuTapDetector.reset()
+        outsideFingerTap.reset()
         fingerFilter.reset()
         cancelFingerNavigation()
         restoreGestureViewport()
@@ -851,6 +855,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             if(event.actionMasked==MotionEvent.ACTION_DOWN) {
                 pageInputSuppressed=false
                 val pen=event.getToolType(event.actionIndex) in listOf(MotionEvent.TOOL_TYPE_STYLUS,MotionEvent.TOOL_TYPE_ERASER)
+                if(pen)selectionBeforePageSwitch=false
                 if(pen && !selection.owns(event.x,event.y)) {
                     val target=continuous?.hit(event.x,event.y)
                     if(target==null)pageInputSuppressed=true
@@ -867,6 +872,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
                             if(deferred)return true
                             cancelPageEditHandoff()
                         }
+                        // Activation may clear the selection before this DOWN reaches the pen.
+                        selectionBeforePageSwitch=selection.ids.isNotEmpty()
                         if(onActivatePage(target)) { viewportPageId=target;onEditingPageChanged(target) }
                         else pageInputSuppressed=true
                     } else { viewportPageId=target;onEditingPageChanged(target) }
@@ -1008,6 +1015,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         }
         if(textDraft!=null)return true
         if(!continuingInput && pasteHold.onEvent(event,effectiveTool==InkTool.PEN || effectiveTool==InkTool.LASSO)) return true
+        val selected=selection.ids.isNotEmpty()
         if (activeMode == null && (!continuingInput || effectiveTool==InkTool.LASSO) &&
             !(processingInput?.shortcut==true && (effectiveTool==InkTool.STROKE_ERASER || effectiveTool==InkTool.REGULAR_ERASER)) &&
             selection.handlePen(event, effectiveTool == InkTool.LASSO, allowEraser=processingInput?.nativeEraser==false,
@@ -1024,12 +1032,14 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             (actionToolType == MotionEvent.TOOL_TYPE_STYLUS ||
                 actionToolType == MotionEvent.TOOL_TYPE_ERASER)
         ) {
-            menuTapDetector.reset()
+            outsideFingerTap.reset()
             undoDetector.reset()
             cancelFingerNavigation(event)
             onMenuDismissRequested()
             motionPredictor.record(event)
-            return startInteraction(event)
+            val dismissed=selected || (continuous!=null && selectionBeforePageSwitch)
+            selectionBeforePageSwitch=false
+            return startInteraction(event, dismissed && !continuingInput)
         }
         if (activeMode == null) return true
         // Separate pen/touch devices can reuse the same pointer IDs. An unrelated touch
@@ -1040,6 +1050,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         if (event.actionMasked != MotionEvent.ACTION_CANCEL &&
             activeType != MotionEvent.TOOL_TYPE_STYLUS && activeType != MotionEvent.TOOL_TYPE_ERASER
         ) return true
+        if(dismissalTap && !dismissalRegion.contains(event,activeIndex) { _,_ -> true })dismissalTap=false
         if (activeMode != null) motionPredictor.record(event)
         return when (event.actionMasked) {
             MotionEvent.ACTION_MOVE -> updateInteraction(event)
@@ -1122,7 +1133,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         textToolGesture.cancel();pdfText.cancel()
         penContacts.reset();shortcutRouter.releaseHolds();penButtons.reset();publishShortcut()
         undoDetector.reset()
-        menuTapDetector.reset()
+        outsideFingerTap.reset()
         fingerFilter.reset()
         cancelFingerNavigation()
         gestureViewport = null
@@ -1141,7 +1152,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         super.onDetachedFromWindow()
     }
 
-    private fun startInteraction(event: MotionEvent): Boolean {
+    private fun startInteraction(event: MotionEvent, dismissedSelection:Boolean): Boolean {
         val pointerIndex = event.actionIndex
         val toolType = event.getToolType(pointerIndex)
         if (toolType != MotionEvent.TOOL_TYPE_STYLUS && toolType != MotionEvent.TOOL_TYPE_ERASER) {
@@ -1204,6 +1215,9 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             true
         } else {
             activeMode = ActiveMode.PEN
+            // Capture from DOWN so a real stroke never loses its first samples.
+            dismissalTap=dismissedSelection
+            if(dismissalTap)dismissalRegion.start(event,pointerIndex)
             if((config.pattern.style!=com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS || config.penMode==com.andyvale.notetaking.core.document.PenMode.MAGIC)) {
                 val brush=config.brush ?: penBrush
                 patternedPen.start(event,pointerIndex,com.andyvale.notetaking.core.document.InkBrush(
@@ -1253,7 +1267,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         }
         when (mode) {
             ActiveMode.PEN -> {
-                if(patternedPen.isCapturing) {
+                if(dismissalTap)cancelProvisionalPen(event)
+                else if(patternedPen.isCapturing) {
                     val index=event.findPointerIndex(activePointerId)
                     if(index>=0)patternedPen.finish(event,index)?.let { captured ->
                         val publication=requireNotNull(captured.pageId) to captured.samples
@@ -1289,12 +1304,16 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         }
     }
 
-    private fun cancelInteraction(event: MotionEvent?) {
+    private fun cancelProvisionalPen(event: MotionEvent?) {
         patternedPen.cancel()
         activeStrokeId?.let { strokeId ->
             strokePages.remove(strokeId)
             inProgressView.cancelStroke(strokeId, event)
         }
+    }
+
+    private fun cancelInteraction(event: MotionEvent?) {
+        cancelProvisionalPen(event)
         if (!committingEraser) {
             eraserGesture?.cancel(); eraserGesture = null; pendingPreview = null
             awaitingEraserPage = null
@@ -1309,6 +1328,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         activeDeviceId = null
         activeStrokeId = null
         activeMode = null
+        dismissalTap=false
         reportInputActivity()
     }
 
@@ -1430,14 +1450,13 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
 
     private enum class WritingFingerRoute { FIELD, SELECTION, OUTSIDE, VIEWPORT }
-    private var writingDownX=0f;private var writingDownY=0f
     private var writingFingerRoute:WritingFingerRoute?=null
 
     /** Capture the initial owner; never reinterpret a surviving navigation finger as a tap. */
     private fun handleWritingFingerEvent(event:MotionEvent,allowTap:Boolean) {
         if(event.actionMasked==MotionEvent.ACTION_DOWN) {
             gestureViewport=floatArrayOf(viewportScale,viewportPanX,viewportPanY);stackGesture=continuous?.snapshot()
-            writingDownX=event.x;writingDownY=event.y
+            outsideFingerTap.reset()
             writingFingerRoute=when {
                 !allowTap -> WritingFingerRoute.VIEWPORT // Restart after a rejected/canceled contact.
                 textDraft!=null && writingOverlay.owns(event) -> WritingFingerRoute.FIELD
@@ -1455,7 +1474,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         if(event.pointerCount>1) {
             if(writingFingerRoute!=WritingFingerRoute.VIEWPORT)writingOverlay.cancelContact()
             selection.cancelFinger()
-            textToolGesture.cancel(onlyFinger=true);pdfText.cancel();writingFingerTap.cancel();writingFingerRoute=WritingFingerRoute.VIEWPORT
+            textToolGesture.cancel(onlyFinger=true);pdfText.cancel();outsideFingerTap.reset();writingFingerRoute=WritingFingerRoute.VIEWPORT
             onMenuDismissRequested()
             writingOverlay.viewportGestureActive=true
         }
@@ -1464,13 +1483,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             WritingFingerRoute.SELECTION -> selection.handleFinger(event,editOnTap=true)
             WritingFingerRoute.OUTSIDE -> {
                 if(!textToolGesture.handle(event,false,textAt(event.x,event.y)==null)) {
-                    if(event.actionMasked==MotionEvent.ACTION_MOVE && kotlin.math.hypot(event.x-writingDownX,event.y-writingDownY)>ViewConfiguration.get(context).scaledTouchSlop) {
-                        // Like Pen/Eraser/Lasso, one finger cannot move the page.
-                        // Keep ownership until lift so this drag cannot become a deselection tap.
-                        writingFingerTap.cancel();writingFingerRoute=WritingFingerRoute.VIEWPORT
-                        writingOverlay.viewportGestureActive=true
-                        handlePageNavigation(event,allowTap && textDraft==null)
-                    } else writingFingerTap.handle(event)
+                    outsideFingerTap.onTouchEvent(event)
                 }
             }
             WritingFingerRoute.VIEWPORT -> if(event.actionMasked!=MotionEvent.ACTION_DOWN) {
@@ -1509,7 +1522,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         // The first finger can be over a selection. Keep the initial DOWN and
         // motion history so a second finger can take over without losing a tap.
         val selectionContact=selection.handleFinger(event)
-        if (allowUndo && !selectionContact) menuTapDetector.onTouchEvent(event) else menuTapDetector.reset()
+        if (allowUndo && !selectionContact) outsideFingerTap.onTouchEvent(event) else outsideFingerTap.reset()
         handlePageNavigation(event,allowUndo)
         if (event.actionMasked == MotionEvent.ACTION_UP) gestureViewport = null
     }

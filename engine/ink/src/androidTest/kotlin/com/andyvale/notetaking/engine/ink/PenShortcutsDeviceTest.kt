@@ -140,7 +140,31 @@ class PenShortcutsDeviceTest {
                 send(v,2,x-80,y-80,0);send(v,2,x+150,y+150,0);send(v,1,x+150,y+150)
             }
             await(s) { it.selectedStrokeIdsForTesting==setOf("dot") }
-            assertEquals(0,captures.get())
+            s.onActivity { activity ->
+                val v=activity.inkView
+                val x=v.width/2f
+                val y=(v.selectionBoundsForTesting.top-80*v.resources.displayMetrics.density).coerceAtLeast(24f)
+                // A tap after releasing the shortcut dismisses, including on
+                // the synchronous Magic path. With no selection a dot is ink.
+                for(mode in listOf(PenMode.REGULAR,PenMode.MAGIC)) {
+                    v.penMode=mode
+                    v.setSelectedStrokeIds(setOf("dot"))
+                    send(v,0,x,y);send(v,1,x+1,y)
+                    assertTrue(v.selectedStrokeIdsForTesting.isEmpty())
+                    assertEquals(0,captures.get())
+                }
+                send(v,0,x,y);send(v,1,x,y)
+                assertEquals(1,captures.get())
+                v.setSelectedStrokeIds(setOf("dot"))
+                val start=v.documentPointForTesting(x,y)
+                v.onStrokeCompleted={ capture ->
+                    assertEquals(start.first,capture.samples.first().xPoints,.01f)
+                    assertEquals(start.second,capture.samples.first().yPoints,.01f)
+                    captures.incrementAndGet();false
+                }
+                send(v,0,x,y);send(v,2,x+100,y);send(v,1,x,y)
+            }
+            await(s) { captures.get()==2 }
         }
     }
 }

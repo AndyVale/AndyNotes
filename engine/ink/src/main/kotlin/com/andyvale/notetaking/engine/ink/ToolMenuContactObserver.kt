@@ -10,7 +10,7 @@ import android.view.ViewConfiguration
  * its event owner is disposed. UI controls mark their consumed/out-of-bounds events ineligible.
  */
 class ToolMenuContactObserver(context: Context, private val onDismiss: () -> Unit) {
-    private val taps = SingleFingerTapDetector(ViewConfiguration.get(context), onTap = onDismiss)
+    private val taps = SingleFingerTapDetector(ViewConfiguration.get(context), onTap = { _, _ -> onDismiss() })
     private val profiles = PalmSizeProfiles(context)
     private val filter = FingerContactFilter(
         onEvent = { event, eligible -> if (eligible) taps.onTouchEvent(event) else taps.reset() },
@@ -35,17 +35,42 @@ class ToolMenuContactObserver(context: Context, private val onDismiss: () -> Uni
     }
 }
 
+/** Common tap limits for deselection and menus. Check batched motion as well as lift. */
+internal class TapRegion(configuration:ViewConfiguration) {
+    private val slopSquared=configuration.scaledTouchSlop.toFloat().let { it*it }
+    private var x=0f
+    private var y=0f
+    private var downTime=0L
+
+    fun start(event:MotionEvent,index:Int) {
+        x=event.getX(index)
+        y=event.getY(index)
+        downTime=event.eventTime
+    }
+
+    fun contains(event:MotionEvent,index:Int,inBounds:(Float,Float)->Boolean):Boolean {
+        if(index<0 || event.eventTime-downTime !in 0L until ViewConfiguration.getLongPressTimeout().toLong())return false
+        fun inside(px:Float,py:Float):Boolean {
+            val dx=px-x
+            val dy=py-y
+            return dx*dx+dy*dy<=slopSquared && inBounds(px,py)
+        }
+        if(!inside(event.getX(index),event.getY(index)))return false
+        for(h in 0 until event.historySize) {
+            if(!inside(event.getHistoricalX(index,h),event.getHistoricalY(index,h)))return false
+        }
+        return true
+    }
+}
+
 /** Recognizes a single eligible finger tap, waiting for UP so late palm rejection can win. */
 internal class SingleFingerTapDetector(
     configuration: ViewConfiguration,
     private val isInBounds: (Float, Float) -> Boolean = { _, _ -> true },
-    private val onTap: () -> Unit,
+    private val onTap: (Float, Float) -> Unit,
 ) {
-    private val slopSquared = configuration.scaledTouchSlop.toFloat().let { it * it }
+    private val region = TapRegion(configuration)
     private var pointerId = MotionEvent.INVALID_POINTER_ID
-    private var downTime = 0L
-    private var startX = 0f
-    private var startY = 0f
 
     fun reset() { pointerId = MotionEvent.INVALID_POINTER_ID }
 
@@ -56,29 +81,17 @@ internal class SingleFingerTapDetector(
         }
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             pointerId = event.getPointerId(0)
-            downTime = event.eventTime
-            startX = event.x
-            startY = event.y
+            region.start(event, 0)
         }
         if (pointerId == MotionEvent.INVALID_POINTER_ID) return
         if (event.pointerCount != 1 || event.getPointerId(0) != pointerId ||
-            event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER ||
-            event.eventTime - downTime !in 0L until ViewConfiguration.getLongPressTimeout().toLong()) {
+            event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER || !region.contains(event, 0, isInBounds)) {
             reset()
             return
         }
-        fun check(x: Float, y: Float): Boolean {
-            val dx = x - startX
-            val dy = y - startY
-            return dx * dx + dy * dy <= slopSquared && isInBounds(x, y)
-        }
-        if (!check(event.x, event.y)) { reset(); return }
-        for (h in 0 until event.historySize) {
-            if (!check(event.getHistoricalX(0, h), event.getHistoricalY(0, h))) { reset(); return }
-        }
         if (event.actionMasked == MotionEvent.ACTION_UP) {
             reset()
-            onTap()
+            onTap(event.x, event.y)
         }
     }
 }

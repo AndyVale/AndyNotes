@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 class FingerContactFilterTest {
     private var taps = 0
     private val tapDetector = SingleFingerTapDetector(
-        ViewConfiguration.get(ApplicationProvider.getApplicationContext<Context>()), onTap = { taps++ })
+        ViewConfiguration.get(ApplicationProvider.getApplicationContext<Context>()), onTap = { _, _ -> taps++ })
     private var undos = 0
     private val actions = mutableListOf<Int>()
     private val ids = mutableListOf<List<Int>>()

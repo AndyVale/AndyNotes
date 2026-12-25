@@ -223,7 +223,43 @@ class LassoDeviceTest {
         awaitIds(scenario,setOf("thick"))
     }
 
-    @Test fun rejectedMoveRestoresSelectionAndOutsidePenWritesOnFirstContact() = fixture { scenario ->
+    @Test fun onlyAReleasedOutsideFingerTapClearsSelectionWithoutEditing() = fixture { scenario ->
+        scenario.onActivity { activity ->
+            val v=activity.inkView
+            val x=v.width/2f;val y=v.height/2f
+            val center=v.documentPointForTesting(x,y)
+            val ids=setOf("dot")
+            v.setPage(blank().copy(layers=listOf(NoteLayer("layer",listOf(stroke("dot",center.first,center.second))))))
+            v.onStrokeCompleted={ error("A finger tap cannot write") }
+            v.onSelectionEdit={ _,_,_,_->error("Deselecting cannot edit the document") }
+            for(tool in listOf(InkTool.PEN,InkTool.LASSO,InkTool.WRITING)) {
+                v.tool=tool
+                v.setSelectedStrokeIds(ids)
+                val point=Contact(1,x,2f,MotionEvent.TOOL_TYPE_FINGER)
+                val pair=listOf(point,point.copy(id=2,x=x+80))
+                val t=SystemClock.uptimeMillis()
+                fun finger(action:Int,p:Contact=point)=send(v,action,t,listOf(p))
+                finger(MotionEvent.ACTION_DOWN)
+                finger(MotionEvent.ACTION_MOVE,point.copy(y=y))
+                finger(MotionEvent.ACTION_UP)
+                assertEquals(ids,v.selectedStrokeIdsForTesting)
+                finger(MotionEvent.ACTION_DOWN)
+                finger(MotionEvent.ACTION_CANCEL)
+                assertEquals(ids,v.selectedStrokeIdsForTesting)
+                finger(MotionEvent.ACTION_DOWN)
+                send(v,MotionEvent.ACTION_POINTER_DOWN or (1 shl 8),t,pair)
+                send(v,MotionEvent.ACTION_POINTER_UP or (1 shl 8),t,pair)
+                finger(MotionEvent.ACTION_UP)
+                assertEquals(ids,v.selectedStrokeIdsForTesting)
+                finger(MotionEvent.ACTION_DOWN)
+                assertEquals(ids,v.selectedStrokeIdsForTesting)
+                finger(MotionEvent.ACTION_UP)
+                assertTrue("Outside finger tap with $tool",v.selectedStrokeIdsForTesting.isEmpty())
+            }
+        }
+    }
+
+    @Test fun rejectedMoveRestoresSelectionAndOutsidePenDragWritesOnFirstContact() = fixture { scenario ->
         var ink=0
         scenario.onActivity { activity ->
             val v=activity.inkView
@@ -247,7 +283,7 @@ class LassoDeviceTest {
             val box=v.selectionBoundsForTesting
             // Stay on the physical page while outside the enlarged interaction box.
             val x=v.width/2f; val y=(box.top-80*v.resources.displayMetrics.density).coerceAtLeast(24f)
-            tap(v,x,y)
+            drag(v,x,y,x+80,y)
             assertTrue(v.selectedStrokeIdsForTesting.isEmpty())
         }
         await(scenario) { ink==1 }

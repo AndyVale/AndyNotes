@@ -65,6 +65,15 @@ it cannot immediately draw or clear the selection. Synthetic transition starts
 cannot click selection icons. Shortcut erasing takes priority over selection-box
 dragging; shortcut Lasso starts a fresh selection.
 
+Releasing a Hold shortcut restores the underlying tool. A selection stays
+available for moving or resizing. A short outside tap with one eligible finger
+clears it on lift, using the same tap test as Text. A drag, cancellation or
+second finger does not count as a dismissal. With Pen restored, an outside
+tap clears the selection without committing a dot, including across pages.
+A stroke that moves beyond touch slop keeps all samples from the initial
+contact. Tap again with no selection to deliberately write a dot. Deselecting
+does not add an Undo step.
+
 Finished pen delivery is asynchronous. A cross-tool transition waits for the
 finished SDK capture and its accepted page publication before starting geometry
 against that source. Consecutive writing stays on the existing fast path. Deferred
