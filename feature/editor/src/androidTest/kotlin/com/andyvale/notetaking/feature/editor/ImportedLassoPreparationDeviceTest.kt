@@ -48,6 +48,63 @@ class ImportedLassoPreparationDeviceTest {
         send(view,MotionEvent.ACTION_MOVE,x+50,y+20,t,t+20,tool)
         send(view,MotionEvent.ACTION_UP,x+50,y+20,t,t+40,tool)
     }
+    @Test fun regularEraserKeepsPageVisible() = erase(false, InkTool.REGULAR_ERASER)
+    @Test fun regularEraserKeepsScrollPageVisible() = erase(true, InkTool.REGULAR_ERASER)
+    @Test fun strokeEraserKeepsPageVisible() = erase(false, InkTool.STROKE_ERASER)
+    @Test fun strokeEraserKeepsScrollPageVisible() = erase(true, InkTool.STROKE_ERASER)
+
+    @Test fun mixedCutReusesMoreThan32PreparedFragments() = erase(false, InkTool.REGULAR_ERASER, 18)
+
+    private fun erase(scroll: Boolean, tool: InkTool, inkCount: Int = 0) {
+        val fixture = document(scroll)
+        val first = fixture.pages.first()
+        val layer = first.layers.single()
+        val strokes = List(inkCount) { index ->
+            val y = 250f + index * .1f
+            DocumentElement.InkStroke("ink-$index", InkBrush(InkBrushFamily.PRESSURE_PEN, 0xff000000, 6f, .01f),
+                listOf(StrokeSample(200f, y, 0, .5f), StrokeSample(400f, y, 100, .5f)), index.toLong())
+        }
+        val original = fixture.copy(pages = listOf(first.copy(layers = listOf(
+            layer.copy(elements = layer.elements + strokes)))) + fixture.pages.drop(1))
+        val page = original.pages.first()
+        var published = false
+        var missing = false
+        var needsWork = false
+        var count: Int? = null
+        var pressurePieces = 0
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity { it.surface.showDocument(page, emptySet(), original.pages, scroll, page.id, 0) }
+            await(scenario) { it.ink.visibility == View.VISIBLE && !it.ink.needsPagePreparation(page) }
+            scenario.onActivity { activity ->
+                val surface = activity.surface
+                val ink = surface.ink
+                surface.onDisplayedPagesChanged = { if (page.id !in it) missing = true }
+                ink.tool = tool
+                ink.onElementsErased = { edit ->
+                    val pieces = edit.replacements.mapValues { (id, parts) ->
+                        parts.mapIndexed { i, part -> part.withIdentity("$id-$i", part.captureOrderOrNull ?: 0L) }
+                    }
+                    val command = DocumentCommand.EraseElementParts("cut", page.id, edit.expected, pieces)
+                    val doc = (original.applyCommand(command, 1) as CommandResult.Applied).document
+                    val next = doc.pages.first()
+                    needsWork = ink.needsPagePreparation(next)
+                    surface.showDocument(next, emptySet(), doc.pages, scroll, page.id, 0)
+                    count = pieces["native"]?.size
+                    pressurePieces = pieces.values.flatten().count { it is DocumentElement.InkStroke }
+                    if (ink.visibility != View.VISIBLE) missing = true
+                    published = true
+                    true
+                }
+                drag(ink)
+            }
+            await(scenario) { published }
+            assertEquals(if (tool == InkTool.REGULAR_ERASER) 2 else 0, count)
+            assertEquals(inkCount * 2, pressurePieces)
+            assertFalse("Editing page disappeared during erase publication", missing)
+            assertFalse("Eraser geometry was already prepared", needsWork)
+        }
+    }
+
     @Test fun duplicateThenDragMovesOnlyCopiesInSingleMode()=duplicateThenDrag(false)
     @Test fun duplicateThenDragMovesOnlyCopiesInScrollMode()=duplicateThenDrag(true)
 

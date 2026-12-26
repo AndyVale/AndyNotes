@@ -56,6 +56,19 @@ updated recognition sufficient and confirmed that the extra Undo after a
 double-tap Undo works on paper, in page gaps and in margins. The toolbar
 is excluded.
 
+## Eraser page visibility
+
+On the TCL tablet the regular eraser removed the editing page from the
+displayed set during publication, even in a fixture with no saving. Both
+Single page and Scroll pages reproduced it. The stroke eraser kept the
+page visible in the same checks.
+
+The renderer reuses the eraser worker’s outlines when fragments receive
+new element IDs. It matches the immutable point and width lists and checks
+the remaining drawing properties. Prepared pressure-ink fragments also
+stay out of the threshold for rebuilding a page. The editor device suite
+covers both erasers and a mixed cut with 36 pressure-ink fragments.
+
 ## Text and selection controls
 
 Duplicate selects the new copies so the next drag leaves the originals in place.

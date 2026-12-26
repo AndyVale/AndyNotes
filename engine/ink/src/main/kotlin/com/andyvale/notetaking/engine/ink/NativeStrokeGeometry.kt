@@ -25,6 +25,18 @@ class NativeStrokeGeometry private constructor(
     fun draw(canvas: Canvas) {
         canvas.drawPath(path, paint)
     }
+    /** Committing a cut assigns a fresh ID without changing the worker's immutable geometry. */
+    internal fun matchesFragment(value: DocumentElement.NativeStroke): Boolean =
+        value.points === source.points && value.segmentWidths === source.segmentWidths &&
+            value.baseWidth == source.baseWidth && value.pattern == source.pattern &&
+            value.pathBreaks === source.pathBreaks && value.colorArgb == source.colorArgb &&
+            value.highlighter == source.highlighter
+
+    internal fun bindFragment(value: DocumentElement.NativeStroke): NativeStrokeGeometry {
+        require(matchesFragment(value))
+        return NativeStrokeGeometry(value, path, RectF(bounds), estimatedBytes)
+    }
+
     /** Color-only edits may share the immutable outline, never different geometry. */
     internal fun withColorSource(value:DocumentElement.NativeStroke):NativeStrokeGeometry {
         check(android.os.Looper.myLooper()!=android.os.Looper.getMainLooper())

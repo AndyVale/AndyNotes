@@ -1874,6 +1874,7 @@ private class CommittedInkView(context: Context) : View(context) {
     private var partialPreview: Map<String, List<Stroke>> = emptyMap()
     private var partialNative:Map<String,List<NativeStrokeGeometry>> = emptyMap()
     private var hiddenStrokeIds: Set<String> = emptySet()
+    private val cutOutlines = java.util.IdentityHashMap<List<com.andyvale.notetaking.core.document.NativePoint>, NativeStrokeGeometry>()
     private val preparedFragments = java.util.IdentityHashMap<List<com.andyvale.notetaking.core.document.StrokeSample>, Pair<Stroke, Int>>()
     var onPreviewDrawn: (() -> Unit)? = null
     var onLayerMemoryChanged:((Long)->Unit)?=null
@@ -1928,20 +1929,29 @@ private class CommittedInkView(context: Context) : View(context) {
     }
 
     var preparedPage:PreparedInkPage?=null
+    private fun preparedCut(page: NotePage, stroke: DocumentElement.NativeStroke): NativeStrokeGeometry? =
+        if (this.page?.id != page.id) null else cutOutlines[stroke.points]?.takeIf { it.matchesFragment(stroke) }
+
     fun needsPreparation(page:NotePage):Boolean {
         if(page.background is PageBackground.XoppPaper && (if(this.page?.id==page.id)nativePaper else retainedPages[page.id]?.nativePaper)?.matches(page)!=true)return true
         val graphicsAvailable=if(this.page?.id==page.id)graphicCache else retainedPages[page.id]?.graphics.orEmpty()
         if(page.layers.any { layer -> layer.elements.any { it is DocumentElement.NativeGraphic && graphicsAvailable[it.id]?.source !== it && selectionGraphic(page,it)==null } })return true
         val nativeAvailable=if(this.page?.id==page.id)nativeCache else retainedPages[page.id]?.nativeStrokes.orEmpty()
-        if(page.layers.any { layer -> layer.elements.any { it is DocumentElement.NativeStroke && nativeAvailable[it.id]?.source !== it && selectionNative(page,it)==null } })return true
+        if(page.layers.any { layer -> layer.elements.any { it is DocumentElement.NativeStroke && nativeAvailable[it.id]?.source !== it && selectionNative(page,it)==null && preparedCut(page,it)==null } })return true
         val available = retainedStrokes(page)
         val availableText=if(this.page?.id==page.id)textCache else retainedPages[page.id]?.texts.orEmpty()
         if(page.layers.any { layer -> layer.elements.any { it is DocumentElement.TextElement && availableText[it.id]?.source!==it && selectionText(page,it)==null } })return true
         var strokes=0;var samples=0L
         page.layers.forEach { layer -> layer.elements.forEach { element ->
             if(element is DocumentElement.InkStroke && available[element.id]?.domain !== element) {
-                strokes++;samples+=element.samples.size
-                if(strokes>32 || samples>4096)return true
+                // Prepared eraser meshes already have a synchronous publication path below.
+                val preparedCut = this.page?.id == page.id && partialPreview.isNotEmpty() &&
+                    preparedFragments.containsKey(element.samples)
+                if (!preparedCut) {
+                    strokes++
+                    samples += element.samples.size
+                    if (strokes > 32 || samples > 4096) return true
+                }
             }
         } }
         return false
@@ -2010,6 +2020,7 @@ private class CommittedInkView(context: Context) : View(context) {
             if(nativeCache[source.id]?.source !== source) {
                 nativeCache[source.id]=preparedPage?.nativeStrokes?.get(source.id)?.takeIf { it.source === source }
                     ?: selectionNative(page,source)
+                    ?: preparedCut(page,source)?.bindFragment(source)
                     ?: error("Native geometry must be prepared before publication.")
             }
         }
@@ -2059,6 +2070,7 @@ private class CommittedInkView(context: Context) : View(context) {
         selectionIds = emptySet(); selectionTransform = com.andyvale.notetaking.core.document.StrokeTransform(); selectionMatrix.reset(); selectionMeshes=emptyMap()
         partialPreview = emptyMap()
         partialNative = emptyMap()
+        cutOutlines.clear()
         preparedFragments.clear()
         pendingSelectionEdit?.let { edit ->
             val elements=allElements.associateBy { it.id }
@@ -2097,7 +2109,11 @@ private class CommittedInkView(context: Context) : View(context) {
         hiddenStrokeIds = preview.hidden
         partialPreview = preview.meshes
         partialNative = preview.nativeGeometry
+        cutOutlines.clear()
         preparedFragments.clear()
+        preview.nativeGeometry.values.forEach { pieces ->
+            pieces.forEach { cutOutlines[it.source.points] = it }
+        }
         preview.replacements.forEach { (id, pieces) -> pieces.forEachIndexed { i, piece ->
             preparedFragments[piece.samples] = preview.meshes.getValue(id)[i] to (cache[id]?.group ?: nextGroup++)
         } }
@@ -2269,6 +2285,7 @@ private class CommittedInkView(context: Context) : View(context) {
     override fun onDetachedFromWindow() {
         chunks.forEach { it.node.discardDisplayList(); it.dirty = true }
         pendingSelectionEdit=null
+        cutOutlines.clear()
         retainedPages.values.forEach { it.chunks.forEach { chunk -> chunk.node.discardDisplayList() } }
         retainedPages.clear()
         super.onDetachedFromWindow()
