@@ -14,8 +14,9 @@ styles and their compatibility foundation. [Magic recognition](magic-pen.md) and
 Long-press the existing Pen button. Three selectable icons preview Continuous,
 Dashed and Dotted, with accessible names and 48 dp minimum targets. Color and
 size controls remain. Style is app-wide and defaults to Continuous; sizes retain
-the existing per-note behavior. The global atomic preference record now writes
-version 3, reads versions 1–3, and defaults older records to Continuous. Existing
+the existing per-note behavior. [Writing tools](writing-tools.md) use global
+preference version 5, read versions 1–5 and default to Continuous, Regular
+and Pressure when older records lack those settings. Existing
 loading, failure and retry feedback applies to style writes as well as colors.
 Changing style affects future strokes, including when objects are selected.
 
@@ -107,9 +108,9 @@ Android Studio sync completed successfully, its selector analysis has no diagnos
 and the separate proof app was launched and visually reviewed on API 33. The IDE
 Run action was not used. Executed results and remaining physical-pen/desktop-erasure
 limits are recorded in
-[the evidence manifest](../testing/pen-styles/evidence/validation.json). The
-implementation remains a review candidate until approval; recognition and the
-production XOPP export milestone require separate approval.
+[the evidence manifest](../testing/pen-styles/evidence/validation.json).
+The user approved line styles after the pen-lift fix. Magic recognition
+and single-note XOPP export followed.
 
 ## Git isolation
 

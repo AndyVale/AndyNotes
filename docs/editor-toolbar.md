@@ -33,7 +33,7 @@ multi-finger gestures, rejected contacts, and canceled contacts keep menus open.
 Blank toolbar space uses the same filter and tap policy, respecting consumed UI
 contacts. Header/page actions
 close menus; Back closes a tool menu before navigating away. A common tool-menu
-container accepts tool-specific settings for future selectors/highlighters.
+container hosts the [pen width and highlighter settings](writing-tools.md).
 
 Pen settings include size, recent colors, pinned favorites, and a custom opaque
 color dialog with hue/saturation/brightness controls and hexadecimal entry. The

@@ -206,18 +206,30 @@ the retained nominal-width clipping semantics and unchanged document format.
 
 ## Tools and XOPP mapping
 
-### Implemented size sliders — 23 October 2026
+### Pen and eraser sizes
 
-Both tool sliders retain integer positions 0–100. Pen width spans 0.5–10 pt;
-whole-stroke eraser radius spans 2–40 pt. Position 40 produces a 1.45 pt pen
-(formerly position 10) and a 7.7 pt eraser radius (formerly position 15).
-Each uses a smooth power curve: the normalized position raised to
-`ln(0.10)/ln(0.40)` for the pen or `ln(0.15)/ln(0.40)` for the eraser.
-This gives small sizes more travel and progressively larger increments toward
-100, without a jump at 40. Labels continue to show slider positions, not points.
-Default positions remain 21 and 26 and therefore produce smaller tools under
-the new mapping. Existing strokes retain their stored physical widths; changing
-the slider mapping affects only subsequent input, without a storage migration.
+The sliders use integer positions 0–100. The pen follows a smooth curve through
+these nominal diameters, with progressively larger steps toward 100.
+
+| Position | Diameter | Reference |
+| --- | --- | --- |
+| 0 | 0.1 pt | Hairline |
+| 10 | ≈0.265 pt | New-note default, half the previous default width |
+| 20 | ≈0.529 pt | Previous default width |
+| 40 | 1.45 pt | Unchanged writing width |
+| 100 | 24 pt | One cell on the standard **Squares** page |
+
+Hover shows the nominal diameter. In Pressure mode, at medium pressure a tap at 100 fills about
+one grid cell across. Lighter or heavier pressure produces a narrower or wider
+mark. The scale stays the same in document points on all backgrounds and at
+every zoom level.
+
+Both eraser diameters match nominal pen width through position 20. Beyond
+20 a quadratic term widens them to 80 pt at 100. At 40 the diameter is
+4.95 pt. The sliders remain independent. All three tools start
+at 10 on new notes. Each note retains its [saved positions](persistent-tool-sizes.md).
+The new pen curve only applies to subsequent input. Existing strokes retain
+their stored physical widths without a migration.
 
 ### Regular eraser — 23 October 2026
 
@@ -251,7 +263,7 @@ pressure-brush tips remain device acceptance checks, not measured claims.
 
 ### Planned tools and exchange
 
-Start with fixed-width and pressure-sensitive pens and a highlighter. Brush
+See [writing tools](writing-tools.md) for the implemented pens and highlighter. Brush
 appearance must be evaluated on both the Android renderer and Xournal++ before
 being included in the compatible tool set. A decorative brush with no faithful
 `.xopp` representation is not automatically a compatible pen.

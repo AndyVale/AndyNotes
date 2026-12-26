@@ -26,7 +26,7 @@ for the resource-sized window and prepared-navigation measurements.
   transfers between pages. Physical palm and pen comfort still need review.
 - [Import file](docs/xopp-import.md) accepts the supported XOPP subset with
   explicitly selected dependencies. Unsupported content blocks publication.
-- **Review candidate:** single-note editable **Export XOPP**, targeting Xournal++
+- Single-note editable **Export XOPP**, targeting Xournal++
   1.3.8, with a complete directory, PDF dependencies, fingerprint-checked companion
   metadata, and optional standalone output. See [trial steps and compatibility
   limits](docs/xopp-export.md).
@@ -118,9 +118,12 @@ for the resource-sized window and prepared-navigation measurements.
   back affected viewport gestures. Optional debug calibration supplies a measured
   device-specific size filter; real palm acceptance remains pending. See
   [palm calibration](docs/testing.md#palm-rejection-and-calibration).
-- Pen and eraser size sliders favor small sizes with progressively increasing
-  increments. Position 40 matches the former pen position 10 and eraser position
-  15; endpoints remain 0.5–10 pt pen width and 2–40 pt eraser radius.
+- Long-press **Pen** to select Pressure or Fixed width independently of
+  Regular / Magic and line style. Pen width ranges from 0.1 to 24 pt.
+  Both eraser diameters match nominal pen width through 20, then widen to
+  80 pt at 100. New notes start at 10. Existing marks keep their widths.
+- **Highlighter** has an independent size and five translucent colors.
+  See [writing tools](docs/writing-tools.md) and [Magic pen](docs/magic-pen.md).
 - Ordered background saving of compact revision manifests and immutable page records. A saved label
   appears only after the revision is written, synced, published, and read back.
   The newest three revisions are retained for basic recovery.
