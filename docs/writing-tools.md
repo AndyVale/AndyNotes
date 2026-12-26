@@ -6,11 +6,18 @@ Dashed or Dotted lines. Changes apply to the next stroke. Fixed width
 uses the selected diameter throughout each mark, even as pressure varies.
 
 Tap **Highlighter** after Eraser to highlight. Long-press it to adjust its
-own size or choose yellow, green, blue, pink or orange. It starts at size
-80 in yellow. It always draws continuous, fixed-width marks. The pen keeps
+own size or choose a preset, a pinned or recent color, or a custom color
+using sliders or a hex value. It starts at size 80 in yellow. It always draws continuous, fixed-width marks. The pen keeps
 its own settings. A single highlight uses multiply blending at alpha 127/255
 so retracing within that stroke does not darken it. Lifting the stylus and
 making another pass builds up color.
+
+The toolbar swatches follow the active drawing tool. Pen and Highlighter share
+pins and recent colors, but each remembers its own selection. Highlighting keeps
+the same opacity for all colors. When editing text or recoloring a lasso
+selection, color taps still apply to that content first. New drawing tools
+declare a color target in `InkTool` and map it to their own selected color in
+`PenColorState`.
 
 The pen and both eraser sizes are [per note](persistent-tool-sizes.md).
 Width behavior and highlighter settings are global, like pen mode and line

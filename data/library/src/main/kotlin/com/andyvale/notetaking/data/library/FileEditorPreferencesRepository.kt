@@ -1,5 +1,6 @@
 package com.andyvale.notetaking.data.library
 
+import com.andyvale.notetaking.core.contracts.DrawingColorTarget
 import com.andyvale.notetaking.core.contracts.WritingOptions
 import android.content.Context
 import android.util.AtomicFile
@@ -85,7 +86,11 @@ internal class FileEditorPreferencesRepository(
         if(mutable.value.isLoading)return
         mutable.update { it.copy(lineStyle=style) };persist()
     }
-    override fun selectPenColor(argb: Int) = change { it.select(argb) }
+    override fun selectPenColor(argb: Int, target: DrawingColorTarget) {
+        if (mutable.value.isLoading) return
+        mutable.update { it.selectColor(target, argb) }
+        persist()
+    }
     override fun toggleFavoriteColor(argb: Int) = change { it.toggleFavorite(argb) }
     override fun retrySave() = persist()
 

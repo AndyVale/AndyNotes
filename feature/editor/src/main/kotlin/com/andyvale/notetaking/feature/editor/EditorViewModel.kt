@@ -1,5 +1,6 @@
 package com.andyvale.notetaking.feature.editor
 
+import com.andyvale.notetaking.core.contracts.DrawingColorTarget
 import com.andyvale.notetaking.core.document.StrokeTip
 import com.andyvale.notetaking.core.contracts.WritingOptions
 import com.andyvale.notetaking.core.document.withIdentity
@@ -575,17 +576,18 @@ class EditorViewModel @AssistedInject constructor(
             setWritingStyle((state.textDraft?.style ?: state.writingStyle).copy(colorArgb=argb.toLong() and 0xffffffffL))
             return
         }
+        val target = state.selectedTool.colorTarget
         if(state.selectedStrokeIds.isNotEmpty()) {
             val pageId=state.editingPageId ?: state.currentPageId ?: return
             val colorable=state.document?.pages?.firstOrNull { it.id==pageId }?.layers?.flatMap { it.elements }
                 ?.any { it.id in state.selectedStrokeIds && it !is DocumentElement.NativeGraphic }==true
-            if(!colorable) { preferences.selectPenColor(argb);return }
+            if(!colorable) { preferences.selectPenColor(argb, target ?: DrawingColorTarget.PEN);return }
             mutableUiState.update { it.copy(selectionColorRequest=SelectionColorRequest(identityGenerator.nextIdentity(),
                 pageId,state.selectedStrokeIds,argb or 0xFF000000.toInt())) }
             return
         }
-        preferences.selectPenColor(argb)
-        selectTool(InkTool.PEN)
+        preferences.selectPenColor(argb, target ?: DrawingColorTarget.PEN)
+        if (target == null) selectTool(InkTool.PEN)
     }
 
     fun toggleFavoriteColor(argb: Int) = preferences.toggleFavoriteColor(argb)

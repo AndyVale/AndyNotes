@@ -1,5 +1,6 @@
 package com.andyvale.notetaking.feature.editor
 
+import com.andyvale.notetaking.core.contracts.DrawingColorTarget
 import com.andyvale.notetaking.core.contracts.WritingOptions
 import com.andyvale.notetaking.core.document.DocumentHistory
 import com.andyvale.notetaking.core.document.HistoryDirection
@@ -179,6 +180,23 @@ class EditorViewModelTest {
         vm.setStrokeSelection(emptySet());vm.selectPenColor(0xFF445566.toInt());runCurrent()
         assertEquals(0xFF445566.toInt(),preferences.penColors.value.colors.selectedArgb)
         assertEquals(0xFF445566.toInt(),preferences.penColors.value.colors.recent.first())
+    }
+
+    @Test fun toolbarColorsFollowTheDrawingToolWithoutChangingTheOtherTool() = runTest(dispatcher.scheduler) {
+        val preferences = FakeColorPreferences()
+        val vm = EditorViewModel("document",FakeRepository(FakeDocumentSession(blankDocument())),SequenceIds(),preferences)
+        runCurrent()
+        vm.selectTool(InkTool.HIGHLIGHTER)
+        vm.selectPenColor(0xFF123456.toInt())
+        runCurrent()
+        assertEquals(InkTool.HIGHLIGHTER, vm.uiState.value.selectedTool)
+        assertEquals(0x7F123456, vm.uiState.value.penColors.writing.highlighterArgb)
+        assertEquals(0xFF000000.toInt(), vm.uiState.value.penColors.colors.selectedArgb)
+        vm.selectTool(InkTool.PEN)
+        vm.selectPenColor(0xFFABCDEF.toInt())
+        runCurrent()
+        assertEquals(0x7F123456, vm.uiState.value.penColors.writing.highlighterArgb)
+        assertEquals(0xFFABCDEF.toInt(), vm.uiState.value.penColors.colors.selectedArgb)
     }
 
     @Test fun pinnedColorRecolorsSelectionWithUndoRedoWithoutChangingPenOrRecentPreferences() = runTest(dispatcher.scheduler) {
@@ -852,7 +870,7 @@ private class FakeColorPreferences : com.andyvale.notetaking.core.contracts.Edit
     override fun selectWritingOptions(options: WritingOptions) { penColors.value=penColors.value.copy(writing=options) }
     override fun selectPenMode(mode:com.andyvale.notetaking.core.document.PenMode) { penColors.value=penColors.value.copy(penMode=mode) }
     override fun selectLineStyle(style: com.andyvale.notetaking.core.document.LineStyle) { penColors.value=penColors.value.copy(lineStyle=style) }
-    override fun selectPenColor(argb: Int) { penColors.value = penColors.value.copy(colors = penColors.value.colors.select(argb)) }
+    override fun selectPenColor(argb: Int, target: DrawingColorTarget) { penColors.value = penColors.value.selectColor(target, argb) }
     override fun toggleFavoriteColor(argb: Int) { penColors.value = penColors.value.copy(colors = penColors.value.colors.toggleFavorite(argb)) }
     private val noteSizes = mutableMapOf<String, MutableStateFlow<com.andyvale.notetaking.core.contracts.ToolSizeState>>()
     override fun toolSizes(documentId: String) = noteSizes.getOrPut(documentId) {

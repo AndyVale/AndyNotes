@@ -522,7 +522,8 @@ Implement the agreed strip between Pen/Eraser: three visible targets on compact
 windows, four from 600 dp width, with horizontal scrolling to all 12 pins. Reuse
 the existing Pen-menu swatch component and color-selection callback so lasso
 recoloring retains selection, Undo/Redo and unchanged pen/recent preferences.
-Without selection, a swatch selects Pen. The strip has independent scrolling and
+Swatches now follow the active drawing tool. Pen is the fallback outside
+drawing and text editing. The strip has independent scrolling and
 48 dp targets; it adds no tool framework or experimental layout dependency.
 
 Preference record version 2 is the one-time initialization marker. Missing or

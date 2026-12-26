@@ -48,15 +48,18 @@ class MagicPenUiTest {
         line(.4f)
         compose.waitUntil(15000) { session.state.value.document.pages.single().layers.single().elements.size==1 }
         compose.onNodeWithTag("highlighter_tool").performTouchInput { longClick() }
-        compose.onNodeWithText("Green").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("highlight_57ED89").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithTag("highlighter_tool").performClick()
         line(.5f)
+        compose.onNodeWithTag("pinned_color_1565C0").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("highlighter_tool").assertIsSelected()
         line(.6f)
         compose.waitUntil(15000) { session.state.value.document.pages.single().layers.single().elements.size==3 }
         val saved=checkNotNull(repository.durableSnapshot(id)).pages.single().layers.single().elements
         val marks=saved.map { it as DocumentElement.NativeStroke }
         assertFalse(marks.first().highlighter)
-        assertTrue(marks.drop(1).all { it.highlighter && it.colorArgb==0x7F57ED89L && it.baseWidth>marks.first().baseWidth })
+        assertTrue(marks.drop(1).all { it.highlighter && it.baseWidth>marks.first().baseWidth })
+        assertEquals(listOf(0x7F57ED89L, 0x7F1565C0L),marks.drop(1).map { it.colorArgb })
         assertTrue(marks.all { it.segmentWidths.isEmpty() && it.sourceInk!!.samples.map { s -> s.pressure }.distinct().size>1 })
     }
 

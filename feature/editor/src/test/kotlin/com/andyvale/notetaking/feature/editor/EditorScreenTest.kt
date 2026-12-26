@@ -1,5 +1,6 @@
 package com.andyvale.notetaking.feature.editor
 
+import com.andyvale.notetaking.core.contracts.DrawingColorTarget
 import android.app.Application
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
@@ -154,16 +155,22 @@ class EditorScreenTest {
                 onSelectPenSize={},onSelectEraserSize={},onStrokeCompleted={false},onStrokesErased={false},
                 onPreviousPage={},onNextPage={},onAddPage={},onDeletePage={},onConfirmPageDeletion={},
                 onDismissPageDeletion={},onChangeBackground={},onUndo={},onRetrySave={},showInkSurface=false,
+                onSelectPenColor={ state.value=state.value.copy(penColors=state.value.penColors.selectColor(DrawingColorTarget.HIGHLIGHTER,it)) },
                 onWritingOptions={ state.value=state.value.copy(penColors=state.value.penColors.copy(writing=it)) })
         } }
         composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
         composeRule.onNodeWithText("Fixed width").performClick()
         composeRule.onNodeWithTag("pen_tool").performClick()
         composeRule.onNodeWithTag("highlighter_tool").performTouchInput { longClick() }
-        composeRule.onNodeWithText("Blue").performScrollTo().performClick()
+        composeRule.onNodeWithTag("highlight_55CFFF").performScrollTo().performClick()
         assertEquals(InkTool.HIGHLIGHTER,state.value.selectedTool)
         assertTrue(state.value.penColors.writing.fixedWidth)
         assertEquals(0x7F55CFFF,state.value.penColors.writing.highlighterArgb)
+        composeRule.onNodeWithTag("custom_color").performScrollTo().performClick()
+        composeRule.onNodeWithTag("color_hex").performScrollTo().performTextReplacement("123456")
+        composeRule.onNodeWithTag("apply_custom_color").performClick()
+        composeRule.onNodeWithTag("color_123456").performScrollTo().assertIsSelected()
+        assertEquals(0x7F123456,state.value.penColors.writing.highlighterArgb)
         assertEquals(0xFF000000.toInt(),state.value.penColors.colors.selectedArgb)
     }
 

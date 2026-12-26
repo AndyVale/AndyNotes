@@ -122,7 +122,9 @@ for the resource-sized window and prepared-navigation measurements.
   Regular / Magic and line style. Pen width ranges from 0.1 to 24 pt.
   Both eraser diameters match nominal pen width through 20, then widen to
   80 pt at 100. New notes start at 10. Existing marks keep their widths.
-- **Highlighter** has an independent size and five translucent colors.
+- **Highlighter** has an independent size and five presets. Pen and Highlighter
+  share favorites, recent colors and the custom picker. Each remembers its own
+  color. Toolbar swatches keep the current drawing tool active.
   See [writing tools](docs/writing-tools.md) and [Magic pen](docs/magic-pen.md).
 - Ordered background saving of compact revision manifests and immutable page records. A saved label
   appears only after the revision is written, synced, published, and read back.

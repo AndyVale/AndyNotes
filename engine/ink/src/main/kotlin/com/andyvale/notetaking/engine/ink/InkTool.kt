@@ -1,18 +1,19 @@
 package com.andyvale.notetaking.engine.ink
 
+import com.andyvale.notetaking.core.contracts.DrawingColorTarget
 import com.andyvale.notetaking.core.document.StrokeTip
 import com.andyvale.notetaking.core.document.PageBackground
 
-enum class InkTool {
-    PEN,
-    HIGHLIGHTER,
+enum class InkTool(val colorTarget: DrawingColorTarget? = null) {
+    PEN(DrawingColorTarget.PEN),
+    HIGHLIGHTER(DrawingColorTarget.HIGHLIGHTER),
     LASSO,
     TEXT,
     WRITING,
     STROKE_ERASER,
     REGULAR_ERASER;
 
-    val drawsInk get() = this == PEN || this == HIGHLIGHTER
+    val drawsInk get() = colorTarget != null
 }
 
 @JvmInline

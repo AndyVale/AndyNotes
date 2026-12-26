@@ -59,6 +59,9 @@ data class WritingOptions(
     }
 }
 
+/** Shared opaque swatches, with each drawing tool retaining its own selected color. */
+enum class DrawingColorTarget { PEN, HIGHLIGHTER }
+
 data class PenColorState(
     val colors: PenColorPreferences = PenColorPreferences(),
     val isLoading: Boolean = false,
@@ -66,7 +69,23 @@ data class PenColorState(
     val penMode: com.andyvale.notetaking.core.document.PenMode = com.andyvale.notetaking.core.document.PenMode.REGULAR,
     val writing: WritingOptions = WritingOptions(),
     val lineStyle: com.andyvale.notetaking.core.document.LineStyle = com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS,
-)
+) {
+    fun swatch(target: DrawingColorTarget): Int = when (target) {
+        DrawingColorTarget.PEN -> colors.selectedArgb
+        DrawingColorTarget.HIGHLIGHTER -> writing.highlighterArgb or 0xFF000000.toInt()
+    }
+
+    fun selectColor(target: DrawingColorTarget, argb: Int): PenColorState {
+        val palette = colors.select(argb)
+        return when (target) {
+            DrawingColorTarget.PEN -> copy(colors = palette)
+            DrawingColorTarget.HIGHLIGHTER -> copy(
+                colors = palette.copy(selectedArgb = colors.selectedArgb),
+                writing = writing.copy(highlighterArgb = (palette.selectedArgb and 0xFFFFFF) or 0x7F000000),
+            )
+        }
+    }
+}
 
 /** Global colors and per-note sizes; writes outlive editors without changing note revisions. */
 interface EditorPreferencesRepository {
@@ -74,7 +93,7 @@ interface EditorPreferencesRepository {
     fun selectWritingOptions(options: WritingOptions)
     fun selectPenMode(mode: com.andyvale.notetaking.core.document.PenMode)
     fun selectLineStyle(style: com.andyvale.notetaking.core.document.LineStyle)
-    fun selectPenColor(argb: Int)
+    fun selectPenColor(argb: Int, target: DrawingColorTarget = DrawingColorTarget.PEN)
     fun toggleFavoriteColor(argb: Int)
     fun toolSizes(documentId: String): StateFlow<ToolSizeState>
     fun selectPenSize(documentId: String, value: Int)

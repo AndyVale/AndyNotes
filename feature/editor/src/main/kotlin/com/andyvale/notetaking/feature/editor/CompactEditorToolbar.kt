@@ -1,5 +1,6 @@
 package com.andyvale.notetaking.feature.editor
 
+import com.andyvale.notetaking.core.contracts.DrawingColorTarget
 import com.andyvale.notetaking.core.contracts.WritingOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -106,12 +107,17 @@ internal fun CompactEditorToolbar(
     val configuration=LocalConfiguration.current
     val singleToolRow=configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
         configuration.screenHeightDp<500
-    val selectedPage = state.document?.pages?.firstOrNull { it.id == state.currentPageId }
+    val selectedPage = state.document?.pages?.firstOrNull { it.id == (state.editingPageId ?: state.currentPageId) }
     val selectedColors = remember(selectedPage?.layers, state.selectedStrokeIds) {
         if (state.selectedStrokeIds.isEmpty()) emptySet() else selectedPage?.layers
             ?.flatMap { it.elements }?.filter { it !is DocumentElement.NativeGraphic }
             ?.filter { it.id in state.selectedStrokeIds }?.map { it.colorArgb.toInt() }?.toSet().orEmpty()
     }
+    val editingText = state.textDraft != null || state.selectedTool == InkTool.WRITING
+    val selectionActive = editingText || state.selectedStrokeIds.isNotEmpty()
+    val selectionColor = if (editingText) (state.textDraft?.style ?: state.writingStyle).colorArgb.toInt()
+        else selectedColors.singleOrNull()?.or(0xFF000000.toInt())
+    val toolColor = state.penColors.swatch(state.selectedTool.colorTarget ?: DrawingColorTarget.PEN)
     Column(Modifier.fillMaxWidth().testTag("editor_toolbar")) {
         Row(Modifier.fillMaxWidth().height(56.dp*LocalDensity.current.fontScale.coerceAtLeast(1f))
             .dismissOnFilteredContact { onOpenTool(null) }
@@ -183,14 +189,12 @@ internal fun CompactEditorToolbar(
                     "pen_size_slider") { onSelectPenSize(PenSize(it)) }
                 PenColorMenu(state.penColors, onSelectPenColor, onToggleFavoriteColor, onRetryColors,
                     sizeSaveFailed=state.toolSizes.saveFailed,
-                    selectionActive=state.selectedStrokeIds.isNotEmpty() || state.textDraft!=null || effectiveTool==InkTool.WRITING,
-                    selectionColor=if(state.textDraft!=null || effectiveTool==InkTool.WRITING)(state.textDraft?.style ?: state.writingStyle).colorArgb.toInt() else selectedColors.singleOrNull())
+                    selectionActive = selectionActive, selectionColor = selectionColor)
             }
             if (state.penColors.colors.favorites.isNotEmpty()) {
                 PinnedColorStrip(state.penColors, pinnedSlots,
-                    selectedColor = if(state.textDraft!=null || effectiveTool==InkTool.WRITING)(state.textDraft?.style ?: state.writingStyle).colorArgb.toInt()
-                        else if (state.selectedStrokeIds.isNotEmpty()) selectedColors.singleOrNull() else state.penColors.colors.selectedArgb,
-                    selectionActive = state.selectedStrokeIds.isNotEmpty() || state.textDraft!=null || effectiveTool==InkTool.WRITING,
+                    selectedColor = if (selectionActive) selectionColor else toolColor,
+                    selectionActive = selectionActive,
                     onSelect = { onOpenTool(null); onSelectPenColor(it) })
             }
             ToolMenuButton("eraser_tool", stringResource(if (effectiveEraser == InkTool.REGULAR_ERASER)
@@ -224,22 +228,15 @@ internal fun CompactEditorToolbar(
                 onLongClick = { onSelectTool(InkTool.HIGHLIGHTER); onOpenTool("highlighter") }) {
                 ToolSizeSlider(writing.highlighterSize, stringResource(R.string.editor_highlighter_size, writing.highlighterSize),
                     "highlighter_size_slider") { onWritingOptions(writing.copy(highlighterSize = it)) }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row {
                     for ((argb, label) in highlighterColors) {
-                        FilterChip(
-                            selected = writing.highlighterArgb == argb,
-                            onClick = { onWritingOptions(writing.copy(highlighterArgb = argb)) },
-                            enabled = !state.penColors.isLoading,
-                            leadingIcon = { Surface(Modifier.size(18.dp), shape = CircleShape, color = Color(argb)) {} },
-                            label = { Text(stringResource(label)) },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        )
+                        val rgb = argb or 0xFF000000.toInt()
+                        PenColorSwatch(rgb, if (selectionActive) selectionColor else toolColor,
+                            !state.penColors.isLoading, onSelectPenColor, "highlight_${hexColor(rgb)}", stringResource(label))
                     }
                 }
-                if (state.penColors.saveFailed) {
-                    Text(stringResource(R.string.editor_colors_save_failed), color = MaterialTheme.colorScheme.error)
-                    TextButton(onRetryColors) { Text(stringResource(R.string.editor_retry_save_action)) }
-                }
+                PenColorMenu(state.penColors, onSelectPenColor, onToggleFavoriteColor, onRetryColors,
+                    selectionActive = selectionActive, selectionColor = selectionColor, toolColor = toolColor)
             }
             ToolMenuButton("lasso_tool", stringResource(R.string.editor_lasso_tool), R.drawable.ic_lasso,
                 selected = effectiveTool == InkTool.LASSO, expanded = openTool == "lasso",

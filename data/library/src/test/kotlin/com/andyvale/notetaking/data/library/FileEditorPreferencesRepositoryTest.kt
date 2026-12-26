@@ -1,5 +1,6 @@
 package com.andyvale.notetaking.data.library
 
+import com.andyvale.notetaking.core.contracts.DrawingColorTarget
 import com.andyvale.notetaking.core.contracts.PenColorPreferences
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,6 +21,26 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class FileEditorPreferencesRepositoryTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test fun highlighterSharesRecentsAndPinsWithoutChangingSavedPenColor() = runTest {
+        val file = File(temporary.root, "palette.json")
+        val first = FileEditorPreferencesRepository(file, this)
+        advanceUntilIdle()
+        val pen = 0xFF123456.toInt()
+        val custom = 0xFFABCDEF.toInt()
+        first.selectPenColor(pen)
+        first.selectPenColor(custom, DrawingColorTarget.HIGHLIGHTER)
+        assertEquals(custom, first.penColors.value.colors.recent.first())
+        first.toggleFavoriteColor(custom)
+        advanceUntilIdle()
+        val reopened = FileEditorPreferencesRepository(file, this)
+        advanceUntilIdle()
+        val state = reopened.penColors.value
+        assertEquals(pen, state.colors.selectedArgb)
+        assertEquals(0x7FABCDEF, state.writing.highlighterArgb)
+        assertTrue(custom in state.colors.favorites)
+        assertFalse(custom in state.colors.recent)
+    }
 
     @Test fun missingPreferencesPersistTheInitialPinsAndUnpinAllNeverReseeds() = runTest {
         val file=File(temporary.root,"fresh.json")

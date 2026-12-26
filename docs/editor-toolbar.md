@@ -291,7 +291,8 @@ four. Swipe the strip to reach the remaining pins, up to the existing total of
 menu still pins/unpins colors and updates the strip immediately. An empty pinned
 list removes the strip.
 
-Without stroke selection, tapping a pin selects Pen and that color. With a lasso
+While drawing, tapping a pin changes the active tool's color and keeps its
+opacity. With no drawing tool or text active, the fallback is Pen. With a lasso
 selection, it uses the same contextual recoloring path as the Pen menu: selected
 strokes keep their identities/selection, and one completed recolor is one Undo
 entry, with Redo support. Saved pen color, recent queue and favorites remain
