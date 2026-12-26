@@ -890,11 +890,27 @@ class EditorViewModel @AssistedInject constructor(
 
     private fun movePageSelection(offset: Int) {
         val document = mutableUiState.value.document ?: return
-        val currentIndex = document.pages.indexOfFirst { it.id == currentPage()?.id }
+        val currentId = currentPage()?.id ?: return
+        val currentIndex = document.pages.indexOfFirst { it.id == currentId }
         if (currentIndex < 0) return
         val target = (currentIndex + offset).coerceIn(document.pages.indices)
+        showPage(document.pages[target].id)
+    }
+
+    fun showPage(pageId: String) {
         mutableUiState.update {
-            it.copy(currentPageId = document.pages[target].id, editingPageId=document.pages[target].id, pageNavigationToken=it.pageNavigationToken+1, selectedStrokeIds = emptySet(), selectionColorRequest=null, pendingHistory=null, undoSequenceToken=it.undoSequenceToken+1, message = null)
+            val pages = it.document?.pages ?: return@update it
+            if (pages.none { page -> page.id == pageId }) return@update it
+            it.copy(
+                currentPageId = pageId,
+                editingPageId = pageId,
+                pageNavigationToken = it.pageNavigationToken + 1,
+                selectedStrokeIds = emptySet(),
+                selectionColorRequest = null,
+                pendingHistory = null,
+                undoSequenceToken = it.undoSequenceToken + 1,
+                message = null,
+            )
         }
     }
 

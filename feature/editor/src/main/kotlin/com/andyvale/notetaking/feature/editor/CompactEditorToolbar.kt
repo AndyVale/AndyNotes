@@ -2,6 +2,8 @@ package com.andyvale.notetaking.feature.editor
 
 import com.andyvale.notetaking.core.contracts.DrawingColorTarget
 import com.andyvale.notetaking.core.contracts.WritingOptions
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -91,6 +93,7 @@ internal fun CompactEditorToolbar(
     onWritingStyle:(com.andyvale.notetaking.core.document.TextStyle)->Unit = {},
     onWritingAnchorPlaced:(LayoutCoordinates)->Unit = {},
     onCommitText:()->Unit = {}, onCancelText:()->Unit = {}, onRetryTextDraft:()->Unit = {},
+    onPageEntry: () -> Unit = {},
 ) {
     val effectiveTool=state.buttonTool ?: state.selectedTool
     val effectiveEraser=state.buttonTool?.takeIf { it==InkTool.STROKE_ERASER || it==InkTool.REGULAR_ERASER } ?: state.eraserTool
@@ -240,8 +243,15 @@ internal fun CompactEditorToolbar(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ToolbarIcon(R.drawable.ic_page_previous, R.string.editor_previous_page_action,
                     "previous_page", pageIndex > 0, onPreviousPage)
-                Text(stringResource(R.string.editor_page_status, if (count == 0) 0 else pageIndex + 1, count),
-                    style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("page_status"))
+                Box(
+                    Modifier.testTag("page_status").sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clickable(enabled = count > 1, onClickLabel = stringResource(R.string.editor_history_go_to_page),
+                            onClick = onPageEntry),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(stringResource(R.string.editor_page_status, if (count == 0) 0 else pageIndex + 1, count),
+                        style = MaterialTheme.typography.labelLarge)
+                }
                 ToolbarIcon(R.drawable.ic_page_next, R.string.editor_next_page_action,
                     "next_page", pageIndex + 1 < count, onNextPage)
             }

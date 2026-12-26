@@ -163,6 +163,7 @@ fun EditorRoute(
         onStrokePartsErased = viewModel::eraseStrokeParts,
         onPreviousPage = viewModel::showPreviousPage,
         onNextPage = viewModel::showNextPage,
+        onShowPage = viewModel::showPage,
         onAddPage = viewModel::addPage,
         onDeletePage = viewModel::requestPageDeletion,
         onConfirmPageDeletion = viewModel::confirmPageDeletion,
@@ -256,6 +257,7 @@ fun EditorScreen(
     onCommitText:()->Unit = {}, onCancelText:()->Unit = {}, onStayText:()->Unit = {},
     onRestoreText:()->Unit = {}, onDiscardRecoveredText:()->Unit = {}, onRetryTextDraft:()->Unit = {},
     onElementSelectionEdit: ((String,Map<String,DocumentElement>,Map<String,DocumentElement?>,Map<String,List<DocumentElement>>)->Boolean)? = null,
+    onShowPage: (String) -> Unit = {},
     onViewportPageChanged:(String)->Unit={},
     onEditingPageChanged:(String)->Unit={},
     onTransferSelection:(com.andyvale.notetaking.core.document.NotePage,com.andyvale.notetaking.core.document.NotePage,com.andyvale.notetaking.core.document.PreparedElementTranslation)->Boolean={_,_,_->false},
@@ -291,6 +293,20 @@ fun EditorScreen(
     val currentPageIndex = document?.pages?.indexOfFirst { it.id == state.currentPageId }
         ?.takeIf { it >= 0 } ?: 0
     val currentPage = document?.pages?.getOrNull(currentPageIndex)
+    var showPageEntry by rememberSaveable { mutableStateOf(false) }
+    var pageWidthFits by remember(state.visualization.mode) { mutableStateOf(false) }
+    var canvasBusy by remember { mutableStateOf(false) }
+    fun jump(index: Int) {
+        val id = document?.pages?.getOrNull(index)?.id ?: return
+        openTool = null
+        leaveText { onShowPage(id) }
+    }
+    if (showPageEntry && document != null) {
+        PageEntryDialog(currentPageIndex, document.pages.size, onDismiss = { showPageEntry = false }) {
+            showPageEntry = false
+            jump(it)
+        }
+    }
     val dismissTool by androidx.compose.runtime.rememberUpdatedState<() -> Unit>({ openTool = null })
     val openToolSettings:(String?)->Unit={ next ->
         if(openTool=="writing" && next==null && state.textDraft!=null)textFocusToken++
@@ -318,6 +334,7 @@ fun EditorScreen(
                 onToggleFavoriteColor = onToggleFavoriteColor,
                 onRetryColors = onRetryColorPreferences,
                 onPreviousPage = { openTool = null; leaveText(onPreviousPage) },
+                onPageEntry = { openTool = null; showPageEntry = true },
                 onNextPage = { openTool = null; leaveText(onNextPage) },
                 onAddPage = { openTool = null; leaveText(onAddPage) },
                 onDeletePage = { openTool = null; leaveText(onDeletePage) },
@@ -419,7 +436,11 @@ fun EditorScreen(
                             view.onElementSelectionEdit=onElementSelectionEdit
                             view.inputResetToken=state.inputResetToken
                             view.undoSequenceToken=state.undoSequenceToken
-                            surface.onInputActivityChanged=onInputActivityChanged
+                            surface.onPageWidthFits = { pageWidthFits = it }
+                            surface.onInputActivityChanged = {
+                                canvasBusy = it
+                                onInputActivityChanged(it)
+                            }
                             surface.feedback=onPdfFeedback
                             surface.onDisplayedPagesChanged=onDisplayedPagesChanged
                             surface.onViewportPageChanged=onViewportPageChanged
@@ -471,6 +492,14 @@ fun EditorScreen(
                             .fillMaxSize()
                             .padding(24.dp)
                             .background(Color.White),
+                    )
+                }
+                if (document != null && document.pages.size > 1 && pageWidthFits &&
+                    state.visualization.mode == com.andyvale.notetaking.core.contracts.PageVisualizationMode.SCROLL_PAGES
+                ) {
+                    PageScrollbar(
+                        currentPageIndex, document.pages.size, Modifier.align(Alignment.CenterEnd),
+                        canDrag = { !canvasBusy || state.textDraft != null }, onJump = ::jump,
                     )
                 }
                 if(openTool=="writing")AnchoredWritingMenu(writingAnchor) {

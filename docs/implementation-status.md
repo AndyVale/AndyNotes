@@ -38,11 +38,14 @@ export and reimport workflow on their example. Coverage remains limited to the
 larger system fonts remain open.
 
 On a large PDF, the user found annotation responsive once the page loaded.
-Page loading and long-distance navigation remain slow. Two requested controls
-are pending for large documents. A side scrollbar should let the user scrub
-quickly across pages in Scroll pages. Tapping the current page number should
-allow a direct jump by entering a one-based page number. Check both with a
-jump to page 170 and measure loading separately from writing responsiveness.
+Page loading can still be slow. In both page modes, tap the page count to
+enter a page number from 1 through the document length, then press Go.
+In Scroll pages, a right-side thumb appears for multi-page documents when
+the full width of the current page is visible. Drag the thumb with a finger
+or stylus to preview a page number. Only release navigates. The rest of the
+edge stays available for writing. The tablet test uses 200 blank pages and
+checks page 170 in both modes. Large PDF loading and physical stylus handling
+still need separate review.
 
 To repeat the viewport check in either page mode, zoom and pan down before the
 first stroke. Pause for the first save, write again and check that the paper

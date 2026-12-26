@@ -31,6 +31,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private var reportedPages=emptySet<String>()
     private var pendingPageSwap=emptySet<String>()
     var onInputActivityChanged:(Boolean)->Unit={}
+    var onPageWidthFits: (Boolean) -> Unit = {}
     var onViewportPageChanged:(String)->Unit={}
     var onEditingPageChanged:(String)->Unit={}
     var beforeEditingPage:((()->Unit)->Unit)={it()}
@@ -55,6 +56,8 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         addView(ink, LayoutParams(-1, -1)); addView(status, LayoutParams(-1, -1)); status.visibility = GONE
         ink.onViewportChanged={ ids,selected ->
             if(scrollMode) {
+                val bounds = selected?.let(ink::pageViewportBounds)
+                onPageWidthFits(bounds != null && bounds.left >= -0.5f && bounds.right <= ink.width + 0.5f)
                 visibleIds=ids
                 if(viewportSelected!=selected) { viewportSelected=selected;selected?.let(onViewportPageChanged) }
                 selected?.let { cache.updateDocument(documentPages,it) }

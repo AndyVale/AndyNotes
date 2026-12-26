@@ -6,6 +6,9 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.test.*
+import androidx.compose.ui.geometry.Offset
+import com.andyvale.notetaking.core.document.DocumentFactory
+import java.util.UUID
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.andyvale.notetaking.core.contracts.*
@@ -114,6 +117,87 @@ class ViewportUiTest {
             assertEquals(saved.revision + 1, checkNotNull(repository.durableSnapshot(id)).revision)
             assertEquals(positioned, bounds())
             compose.onNodeWithText("Back").performClick()
+        } finally {
+            visualization.select(previous)
+            repository.deleteDocument(id)
+        }
+    }
+
+    @Test fun longPageNavigation(): Unit = runBlocking {
+        check(instrumentation.targetContext.packageName.endsWith(".xoppexportproof"))
+        hilt.inject()
+        val previous = visualization.state.first { !it.isLoading }.mode
+        val id = UUID.randomUUID().toString()
+        val title = "Navigation proof ${System.nanoTime()}"
+        val base = DocumentFactory.blankA4(id, "page", "layer", 0)
+        val pages = List(200) { DocumentFactory.blankA4(id, "page-$it", "layer-$it", 0).pages.single() }
+        assertTrue(repository.importDocument(base.copy(title = title, pages = pages), null) is CreateDocumentOutcome.Created)
+        try {
+            for (mode in listOf(PageVisualizationMode.SCROLL_PAGES, PageVisualizationMode.SINGLE_PAGE)) {
+                visualization.select(mode)
+                val open = hasContentDescription("Open note $title")
+                compose.waitUntil(10_000) { compose.onAllNodesWithTag("library_grid").fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithTag("library_grid").performScrollToNode(open)
+                compose.onNode(open).performClick()
+                compose.waitUntil(10_000) { compose.onAllNodesWithTag("ink_surface").fetchSemanticsNodes().isNotEmpty() }
+                val status = compose.onNodeWithTag("page_status")
+                val thumb = compose.onNodeWithTag("page_thumb")
+                if (mode == PageVisualizationMode.SCROLL_PAGES) {
+                    compose.waitUntil(10_000) { compose.onAllNodesWithTag("page_thumb").fetchSemanticsNodes().isNotEmpty() }
+                    val start = thumb.fetchSemanticsNode().boundsInRoot.center
+                    val bottom = compose.onNodeWithTag("ink_surface").fetchSemanticsNode().boundsInRoot.bottom
+                    compose.onRoot().performTouchInput {
+                        down(start)
+                        moveTo(Offset(start.x, bottom / 2))
+                        cancel()
+                    }
+                    status.assertTextEquals("1/200")
+                    compose.onNodeWithTag("page_preview").assertDoesNotExist()
+                    compose.onRoot().performTouchInput {
+                        down(start)
+                        moveTo(Offset(start.x, bottom / 2))
+                    }
+                    status.assertTextEquals("1/200")
+                    compose.onRoot().performTouchInput {
+                        moveTo(Offset(start.x, bottom - 1f))
+                    }
+                    compose.onNodeWithTag("page_preview").assertTextEquals("200/200")
+                    status.assertTextEquals("1/200")
+                    compose.onRoot().performTouchInput { up() }
+                    status.assertTextEquals("200/200")
+                } else thumb.assertDoesNotExist()
+                status.performClick()
+                val input = compose.onNodeWithTag("page_number")
+                for (value in listOf("0", "201", "9999999999999", "2.5")) {
+                    input.performTextReplacement(value)
+                    compose.onNodeWithTag("page_go").assertIsNotEnabled()
+                }
+                input.performTextReplacement("170")
+                input.performImeAction()
+                status.assertTextEquals("170/200")
+                compose.waitUntil(10_000) {
+                    compose.runOnIdle {
+                        val ink = checkNotNull(compose.activity.window.decorView.findInk())
+                        ink.editingPageId == pages[169].id &&
+                            (mode == PageVisualizationMode.SINGLE_PAGE || pages[169].id in ink.visibleStackPages)
+                    }
+                }
+                if (mode == PageVisualizationMode.SCROLL_PAGES) {
+                    thumb.assertIsDisplayed()
+                    compose.onNodeWithTag("ink_surface").performTouchInput {
+                        val span = Offset(width * 0.1f, 0f)
+                        pinch(center - span, center - span * 3f, center + span, center + span * 3f)
+                    }
+                    compose.waitUntil(5_000) {
+                        compose.onAllNodesWithTag("page_thumb").fetchSemanticsNodes().isEmpty()
+                    }
+                    compose.runOnIdle {
+                        val ink = checkNotNull(compose.activity.window.decorView.findInk())
+                        assertTrue(checkNotNull(ink.pageViewportBounds(pages[169].id)).width() > ink.width)
+                    }
+                }
+                compose.onNodeWithText("Back").performClick()
+            }
         } finally {
             visualization.select(previous)
             repository.deleteDocument(id)

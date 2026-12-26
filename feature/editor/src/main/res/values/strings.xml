@@ -166,4 +166,8 @@
     <string name="stroke_width_behavior">Width behavior</string>
     <string name="stroke_line_style">Line style</string>
     <string name="highlighter_presets">Highlighter presets</string>
+    <string name="editor_page_range">Page number (1–%1$d)</string>
+    <string name="editor_page_invalid">Enter a number from 1 to %1$d.</string>
+    <string name="editor_page_go">Go</string>
+    <string name="editor_page_scroll">Drag to jump to a page</string>
 </resources>
