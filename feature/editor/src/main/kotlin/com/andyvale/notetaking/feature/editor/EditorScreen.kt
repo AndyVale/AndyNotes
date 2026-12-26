@@ -294,7 +294,7 @@ fun EditorScreen(
         ?.takeIf { it >= 0 } ?: 0
     val currentPage = document?.pages?.getOrNull(currentPageIndex)
     var showPageEntry by rememberSaveable { mutableStateOf(false) }
-    var pageWidthFits by remember(state.visualization.mode) { mutableStateOf(false) }
+    val scrollPosition = remember(state.visualization.mode) { mutableStateOf<Float?>(null) }
     var canvasBusy by remember { mutableStateOf(false) }
     fun jump(index: Int) {
         val id = document?.pages?.getOrNull(index)?.id ?: return
@@ -436,7 +436,7 @@ fun EditorScreen(
                             view.onElementSelectionEdit=onElementSelectionEdit
                             view.inputResetToken=state.inputResetToken
                             view.undoSequenceToken=state.undoSequenceToken
-                            surface.onPageWidthFits = { pageWidthFits = it }
+                            surface.onScrollPosition = { scrollPosition.value = it }
                             surface.onInputActivityChanged = {
                                 canvasBusy = it
                                 onInputActivityChanged(it)
@@ -494,12 +494,16 @@ fun EditorScreen(
                             .background(Color.White),
                     )
                 }
-                if (document != null && document.pages.size > 1 && pageWidthFits &&
+                if (document != null && document.pages.size > 1 &&
                     state.visualization.mode == com.andyvale.notetaking.core.contracts.PageVisualizationMode.SCROLL_PAGES
                 ) {
                     PageScrollbar(
                         currentPageIndex, document.pages.size, Modifier.align(Alignment.CenterEnd),
-                        canDrag = { !canvasBusy || state.textDraft != null }, onJump = ::jump,
+                        position = scrollPosition,
+                        canDrag = { !canvasBusy || state.textDraft != null },
+                        previewIndex = { inputOwner.view?.previewPageIndex(it) ?: currentPageIndex },
+                        onScroll = { inputOwner.view?.scrollToFraction(it) },
+                        onJump = ::jump,
                     )
                 }
                 if(openTool=="writing")AnchoredWritingMenu(writingAnchor) {

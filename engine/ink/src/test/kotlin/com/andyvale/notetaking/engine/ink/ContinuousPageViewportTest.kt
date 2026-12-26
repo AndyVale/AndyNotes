@@ -6,6 +6,19 @@ import org.junit.Test
 
 class ContinuousPageViewportTest {
     private fun page(id:String,w:Float=200f,h:Float=300f)=NotePage(id,w,h,PageBackground.Blank,listOf(NoteLayer("l$id",emptyList())))
+    @Test fun scrollFractionFollowsPhysicalDistanceAcrossUnequalPages() {
+        val v = ContinuousPageViewport(10f)
+        v.update(listOf(page("short"), page("long", h = 900f)), 220, 300)
+        v.scrollTo(.25f)
+        assertEquals(-224f, v.viewTop("short"), .001f)
+        assertEquals(1, v.previewIndex(.25f))
+        assertEquals(.25f, checkNotNull(v.scrollFraction), .0001f)
+        v.scrollTo(1f)
+        assertEquals(290f, v.viewTop("long") + 900f, .001f)
+        v.zoom(.1f, 0f, 0f, 0f, 0f)
+        assertNull(v.scrollFraction)
+    }
+
     @Test fun sharedPhysicalScalePreservesMixedSizesAndGapHitTesting() {
         val v=ContinuousPageViewport(10f);v.update(listOf(page("a"),page("b",100f,100f)),220,500)
         assertEquals(1.0,v.scale,0.0001)

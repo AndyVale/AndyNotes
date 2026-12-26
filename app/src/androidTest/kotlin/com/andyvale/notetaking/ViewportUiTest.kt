@@ -124,7 +124,7 @@ class ViewportUiTest {
     }
 
     @Test fun longPageNavigation(): Unit = runBlocking {
-        check(instrumentation.targetContext.packageName.endsWith(".xoppexportproof"))
+        check(instrumentation.targetContext.packageName.endsWith(".uitest"))
         hilt.inject()
         val previous = visualization.state.first { !it.isLoading }.mode
         val id = UUID.randomUUID().toString()
@@ -164,7 +164,27 @@ class ViewportUiTest {
                     compose.onNodeWithTag("page_preview").assertTextEquals("200/200")
                     status.assertTextEquals("1/200")
                     compose.onRoot().performTouchInput { up() }
-                    status.assertTextEquals("200/200")
+                    compose.waitUntil(5_000) {
+                        compose.onAllNodesWithText("200/200").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    val end = thumb.fetchSemanticsNode().boundsInRoot.center
+                    val travel = end.y - start.y
+                    // A long slow drag crosses page boundaries without lifting or snapping.
+                    compose.onRoot().performTouchInput {
+                        down(end)
+                        moveTo(end - Offset(0f, travel * .05f), 400)
+                    }
+                    val intermediate = status.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text
+                    assertTrue(intermediate.substringBefore('/').toInt() in 188..192)
+                    compose.onRoot().performTouchInput { moveTo(end - Offset(0f, travel * .10f), 400) }
+                    val beforeRelease = compose.runOnIdle {
+                        checkNotNull(compose.activity.window.decorView.findInk()?.scrollFraction)
+                    }
+                    assertEquals(.90f, beforeRelease, .002f)
+                    compose.onRoot().performTouchInput { up() }
+                    compose.runOnIdle {
+                        assertEquals(beforeRelease, checkNotNull(compose.activity.window.decorView.findInk()?.scrollFraction), .0001f)
+                    }
                 } else thumb.assertDoesNotExist()
                 status.performClick()
                 val input = compose.onNodeWithTag("page_number")

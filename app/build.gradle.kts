@@ -24,8 +24,11 @@ android {
 
     buildTypes {
         debug {
-            // Synthetic XOPP acceptance installs alongside the production app and cannot open its files.
-            if (providers.gradleProperty("xoppExportProof").orNull == "true") {
+            // Isolate synthetic UI tests from the user's library and settings.
+            if (providers.gradleProperty("isolatedUiTest").orNull == "true") {
+                applicationIdSuffix = ".uitest"
+                manifestPlaceholders["applicationLabel"] = "NoteTaking UI test"
+            } else if (providers.gradleProperty("xoppExportProof").orNull == "true") {
                 applicationIdSuffix = ".xoppexportproof"
                 manifestPlaceholders["applicationLabel"]="NoteTaking XOPP export proof"
             } else if (providers.gradleProperty("xoppImportProof").orNull == "true") {

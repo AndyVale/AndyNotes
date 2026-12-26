@@ -70,9 +70,14 @@ internal fun PageScrollbar(
     index: Int,
     count: Int,
     modifier: Modifier,
+    position: State<Float?>,
     canDrag: () -> Boolean,
+    previewIndex: (Float) -> Int,
+    onScroll: (Float) -> Unit,
     onJump: (Int) -> Unit,
 ) {
+    val fraction = position.value ?: return
+    val scroll by rememberUpdatedState(onScroll)
     val allowed by rememberUpdatedState(canDrag)
     val jump by rememberUpdatedState(onJump)
     val label = stringResource(R.string.editor_page_scroll)
@@ -81,11 +86,9 @@ internal fun PageScrollbar(
         val travel = constraints.maxHeight - with(androidx.compose.ui.platform.LocalDensity.current) { thumbHeight.roundToPx() }
         if (travel <= 0) return@BoxWithConstraints
         val last = count - 1
-        val start = travel * (index.toFloat() / last)
-        var preview by remember(index, count, travel) { mutableStateOf<Float?>(null) }
-        val top = preview ?: start
-        fun target(y: Float) = (y / travel * last).roundToInt()
-        val status = stringResource(R.string.editor_page_status, target(top) + 1, count)
+        var preview by remember(count, travel) { mutableStateOf<Float?>(null) }
+        val top = (preview ?: fraction) * travel
+        val status = stringResource(R.string.editor_page_status, (preview?.let(previewIndex) ?: index) + 1, count)
         // Only the thumb participates in hit testing. The rest of the edge belongs to the canvas.
         Box(Modifier.offset { IntOffset(0, top.roundToInt()) }.size(48.dp, thumbHeight)
             .testTag("page_thumb")
@@ -95,11 +98,13 @@ internal fun PageScrollbar(
                 progressBarRangeInfo = ProgressBarRangeInfo(index.toFloat(), 0f..last.toFloat())
                 setProgress { jump(it.roundToInt().coerceIn(0, last)); true }
             }
-            .pointerInput(index, count, travel) {
+            .pointerInput(position, count, travel) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
                     if (!allowed()) return@awaitEachGesture
+                    val start = position.value ?: return@awaitEachGesture
+                    val speed = ScrollSpeed(down.uptimeMillis, start, count)
                     var dy = 0f
                     try {
                         while (true) {
@@ -108,12 +113,11 @@ internal fun PageScrollbar(
                             dy += change.positionChange().y
                             change.consume()
                             if (abs(dy) > viewConfiguration.touchSlop || preview != null) {
-                                preview = (start + dy).coerceIn(0f, travel.toFloat())
+                                val target = (start + dy / travel).coerceIn(0f, 1f)
+                                preview = target
+                                if (!change.pressed || !speed.defer(change.uptimeMillis, target)) scroll(target)
                             }
-                            if (!change.pressed) {
-                                preview?.let { target(it) }?.takeIf { it != index }?.let(jump)
-                                break
-                            }
+                            if (!change.pressed) break
                         }
                     } finally {
                         preview = null
@@ -135,5 +139,22 @@ internal fun PageScrollbar(
                     .testTag("page_preview"), color = colors.inverseOnSurface)
             }
         }
+    }
+}
+
+// Once a fast sweep begins, keep rendering paused until release, even if the user
+// slows down to fine-tune the destination. Slow movement can span the whole track.
+internal class ScrollSpeed(private var time: Long, private var origin: Float, private val count: Int) {
+    private var deferred = false
+
+    fun defer(now: Long, fraction: Float): Boolean {
+        val elapsed = (now - time).coerceAtLeast(1)
+        val distance = abs(fraction - origin)
+        if (distance * count >= 2 && distance * 1000 >= elapsed * 0.4f) deferred = true
+        if (elapsed >= 100) {
+            time = now
+            origin = fraction
+        }
+        return deferred
     }
 }

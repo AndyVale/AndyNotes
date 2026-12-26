@@ -5,7 +5,7 @@ import kotlin.math.abs
 
 /** Stack geometry uses double precision; only viewport-relative coordinates become screen floats. */
 internal class ContinuousPageViewport(private val margin: Float, private val gapPoints: Double = 16.0) {
-    data class Bounds(val page: NotePage, val left: Double, val top: Double) {
+    data class Bounds(val index: Int, val page: NotePage, val left: Double, val top: Double) {
         val right get() = left + page.widthPoints
         val bottom get() = top + page.heightPoints
     }
@@ -33,7 +33,7 @@ internal class ContinuousPageViewport(private val margin: Float, private val gap
             pages = value
             widest = value.maxOfOrNull { it.widthPoints.toDouble() } ?: 1.0
             var y = 0.0
-            bounds = value.map { p -> Bounds(p, (widest - p.widthPoints) / 2, y).also { y += p.heightPoints + gapPoints } }
+            bounds = value.mapIndexed { index, p -> Bounds(index, p, (widest - p.widthPoints) / 2, y).also { y += p.heightPoints + gapPoints } }
             totalHeight = (y - gapPoints).coerceAtLeast(1.0)
             byId = bounds.associateBy { it.page.id }
         }
@@ -61,6 +61,20 @@ internal class ContinuousPageViewport(private val margin: Float, private val gap
         left = focusX - x * scale; top = focusY - y * scale
         clamp()
     }
+    // Scroll through physical page heights and gaps, including partial pages at either end.
+    private val travel get() = (totalHeight * scale + 2 * margin - height).coerceAtLeast(0.0)
+    val scrollFraction: Float?
+        get() = if (travel > 0) ((margin - top) / travel).toFloat().coerceIn(0f, 1f) else null
+
+    private fun topAt(fraction: Float) = margin - fraction.coerceIn(0f, 1f) * travel
+
+    fun scrollTo(fraction: Float) { top = topAt(fraction) }
+
+    fun previewIndex(fraction: Float): Int {
+        val y = (height / 2.0 - topAt(fraction)) / scale
+        return nearestAt(y, null)?.let { byId[it]?.index } ?: 0
+    }
+
     fun jump(id: String) { page(id)?.let { top = margin - it.top * scale; clamp() } }
     fun hit(x: Float, y: Float): String? {
         val px = (x - left) / scale; val py = (y - top) / scale
@@ -76,7 +90,9 @@ internal class ContinuousPageViewport(private val margin: Float, private val gap
     }
     fun nearest(x: Float, y: Float, previous: String?): String? {
         hit(x, y)?.let { return it }
-        val py = (y - top) / scale
+        return nearestAt((y - top) / scale, previous)
+    }
+    private fun nearestAt(py: Double, previous: String?): String? {
         fun distance(b: Bounds) = when { py < b.top -> b.top - py; py > b.bottom -> py - b.bottom; else -> 0.0 }
         val insertion=firstEndingAfter(py)
         val closest=listOfNotNull(bounds.getOrNull(insertion-1),bounds.getOrNull(insertion)).minByOrNull(::distance) ?: return null

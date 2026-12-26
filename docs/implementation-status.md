@@ -41,11 +41,18 @@ On a large PDF, the user found annotation responsive once the page loaded.
 Page loading can still be slow. In both page modes, tap the page count to
 enter a page number from 1 through the document length, then press Go.
 In Scroll pages, a right-side thumb appears for multi-page documents when
-the full width of the current page is visible. Drag the thumb with a finger
-or stylus to preview a page number. Only release navigates. The rest of the
-edge stays available for writing. The tablet test uses 200 blank pages and
-checks page 170 in both modes. Large PDF loading and physical stylus handling
-still need separate review.
+the current page fits horizontally and the document can scroll vertically.
+Drag slowly with a finger or stylus to scroll continuously, including within
+a page. A rapid sweep over multiple pages previews the destination and waits
+for release before moving there. The rest of the edge stays available for
+writing. The initial speed threshold is 40% of the track per second with at
+least two average page lengths of movement in a sample window.
+
+The tablet test uses 200 blank pages and checks slow movement, fast jumps,
+cancellation, zoom visibility and page 170 in both modes. Build it with
+`-PisolatedUiTest=true` and run `ViewportUiTest#longPageNavigation` against
+the temporary `.uitest` package. Use the original app for physical review.
+Large PDF loading and physical stylus handling still need separate review.
 
 To repeat the viewport check in either page mode, zoom and pan down before the
 first stroke. Pause for the first save, write again and check that the paper

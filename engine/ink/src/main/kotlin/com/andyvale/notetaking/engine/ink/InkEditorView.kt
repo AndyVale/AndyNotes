@@ -119,6 +119,17 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     val editingPageId: String? get() = page?.id
     val visibleStackPages: List<String> get() = continuous?.visible().orEmpty()
     val continuousMode: Boolean get() = continuous != null
+    val scrollFraction: Float? get() = continuous?.scrollFraction
+    fun previewPageIndex(fraction: Float): Int = continuous?.previewIndex(fraction) ?: 0
+
+    /** Same transform and page demand as a pan, without snapping to a page boundary. */
+    fun scrollToFraction(fraction: Float) {
+        val viewport = continuous ?: return
+        viewport.scrollTo(fraction)
+        centerSelectionPending = true
+        updateTransforms(width, height)
+    }
+
     fun pageViewportBounds(id:String):RectF? {
         val viewport=continuous ?: return null
         val b=viewport.page(id) ?: return null
