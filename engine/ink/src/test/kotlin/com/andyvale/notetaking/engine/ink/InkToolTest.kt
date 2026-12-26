@@ -1,5 +1,6 @@
 package com.andyvale.notetaking.engine.ink
 
+import com.andyvale.notetaking.core.document.PageBackground
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -7,21 +8,30 @@ import org.junit.Test
 
 class InkToolTest {
     @Test
-    fun penSize_mapsCompleteUiRangeToDocumentPoints() {
-        assertEquals(0.5f, PenSize(0).points, 0f)
-        assertEquals(10f, PenSize(100).points, 0f)
+    fun penSize_spansHairlineToOneGridSquare() {
+        assertEquals(0.1f, PenSize(0).points, 0f)
+        assertEquals(PageBackground.SquareGrid().spacingPoints, PenSize(100).points, 0f)
+    }
+
+    @Test
+    fun penSize_defaultsToTenAtHalfThePreviousWidth() {
+        assertEquals(PenSize(10), PenSize.DEFAULT)
+        assertEquals(0.5291596f, PenSize(20).points, 0f)
+        assertEquals(PenSize(20).points / 2, PenSize.DEFAULT.points, 0f)
     }
 
     @Test
     fun eraserSize_mapsCompleteUiRangeToDocumentRadius() {
-        assertEquals(2f, EraserSize(0).radiusPoints, 0f)
+        for (position in 0..20) {
+            assertEquals(PenSize(position).points, 2 * EraserSize(position).radiusPoints, 0f)
+        }
         assertEquals(40f, EraserSize(100).radiusPoints, 0f)
     }
 
     @Test
-    fun position40_matchesRequestedFormerLinearSizes() {
+    fun position40_preservesPenWidthAndWidensBothErasers() {
         assertEquals(1.45f, PenSize(40).points, 0.00001f)
-        assertEquals(7.7f, EraserSize(40).radiusPoints, 0.00001f)
+        assertEquals(2.475f, EraserSize(40).radiusPoints, 0.00001f)
     }
 
     @Test

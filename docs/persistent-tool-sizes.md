@@ -17,6 +17,14 @@ reads version 1 records up to 1 KiB. It derives filenames from stable document
 IDs. Missing records use defaults. Unsupported or corrupt records produce a
 load error. This format is independent of the [document schema](storage-and-formats.md).
 
+## Precision range
+
+Pen diameter ranges from 0.1 to 24 document points. At position 10 it is
+about 0.265 pt. Position 20 restores the previous default of about 0.529 pt.
+Both eraser diameters match nominal pen width through 20, then grow to 80 pt
+at 100. Saved slider positions stay unchanged, so previously chosen positions
+can give a different size on the next contact. Existing marks keep their width.
+
 ## Review and try
 
 Use the corrected isolated TCL app **NoteTaking per-note sizes**, package

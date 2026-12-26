@@ -1,7 +1,6 @@
 package com.andyvale.notetaking.engine.ink
 
-import kotlin.math.ln
-import kotlin.math.pow
+import com.andyvale.notetaking.core.document.PageBackground
 
 enum class InkTool {
     PEN,
@@ -18,15 +17,36 @@ value class PenSize(val value: Int) {
         require(value in MIN_VALUE..MAX_VALUE)
     }
 
+    /** Nominal diameter in document points, before stylus pressure is applied. */
     val points: Float
-        get() = MIN_POINTS + penSizeFraction(value) * (MAX_POINTS - MIN_POINTS)
+        get() = pointsByPosition[value]
 
     companion object {
         const val MIN_VALUE = 0
         const val MAX_VALUE = 100
         val DEFAULT = PenSize(10)
-        private const val MIN_POINTS = 0.5f
-        private const val MAX_POINTS = 10f
+
+        // Fit one smooth curve through the five widths using Lagrange interpolation.
+        // Compute it once so hover and capture only look up the selected diameter.
+        private val pointsByPosition = run {
+            val previousDefault = 0.5291596 // Position 10 on the former 0.5–10 pt scale.
+            val anchors = listOf(
+                MIN_VALUE to 0.1,
+                DEFAULT.value to previousDefault / 2,
+                20 to previousDefault,
+                40 to 1.45,
+                MAX_VALUE to PageBackground.DEFAULT_SPACING_POINTS.toDouble(),
+            )
+            FloatArray(MAX_VALUE + 1) { position ->
+                anchors.sumOf { (x, width) ->
+                    var term = width
+                    for ((other, _) in anchors) {
+                        if (other != x) term *= (position - other).toDouble() / (x - other)
+                    }
+                    term
+                }.toFloat()
+            }
+        }
     }
 }
 
@@ -36,29 +56,21 @@ value class EraserSize(val value: Int) {
         require(value in MIN_VALUE..MAX_VALUE)
     }
 
+    /** Match the pen diameter for precision, then widen smoothly to the original maximum. */
     val radiusPoints: Float
-        get() = MIN_RADIUS_POINTS + eraserSizeFraction(value) *
-            (MAX_RADIUS_POINTS - MIN_RADIUS_POINTS)
+        get() {
+            val extra = (value - PRECISION_END).coerceAtLeast(0).toFloat() / (MAX_VALUE - PRECISION_END)
+            return PenSize(value).points / 2 + extra * extra * (MAX_RADIUS_POINTS - PenSize(MAX_VALUE).points / 2)
+        }
 
     companion object {
-        const val MIN_VALUE = 0
-        const val MAX_VALUE = 100
+        const val MIN_VALUE = PenSize.MIN_VALUE
+        const val MAX_VALUE = PenSize.MAX_VALUE
         val DEFAULT = EraserSize(10)
-        private const val MIN_RADIUS_POINTS = 2f
+        private const val PRECISION_END = 20
         private const val MAX_RADIUS_POINTS = 40f
     }
 }
-
-// f(0.4) equals the old linear fraction. Exponents above one give small sizes
-// more slider travel, with a smoothly increasing increment toward the maximum.
-private val penSizeExponent = ln(0.10) / ln(0.40)
-private val eraserSizeExponent = ln(0.15) / ln(0.40)
-
-private fun penSizeFraction(value: Int): Float =
-    (value / 100.0).pow(penSizeExponent).toFloat()
-
-private fun eraserSizeFraction(value: Int): Float =
-    (value / 100.0).pow(eraserSizeExponent).toFloat()
 
 data class CapturedStroke(
     val brush: com.andyvale.notetaking.core.document.InkBrush,

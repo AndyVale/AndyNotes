@@ -9,9 +9,11 @@ import com.andyvale.notetaking.core.document.DocumentElement
 import com.andyvale.notetaking.core.document.DocumentFactory
 import com.andyvale.notetaking.core.document.InkBrush
 import com.andyvale.notetaking.core.document.InkBrushFamily
+import com.andyvale.notetaking.core.document.PageBackground
 import com.andyvale.notetaking.core.document.StrokeSample
 import com.andyvale.notetaking.core.document.intersectsEraser
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
@@ -323,6 +325,36 @@ class InkEditorViewDeviceTest {
                 dispatchStylusTap(view, x, y, 0.5f)
             }
             assertTrue(done.await(5,TimeUnit.SECONDS))
+        }
+    }
+
+    @Test
+    fun penSizeEndpoints_captureHairlineAndGridSizedDotsAtMediumPressure() {
+        val grid = PageBackground.SquareGrid()
+        val taps = LinkedBlockingQueue<CapturedStroke>()
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            awaitInkSurfaceLayout(scenario)
+            scenario.onActivity { activity ->
+                activity.inkView.setPage(blankPage().copy(background = grid))
+                activity.inkView.onStrokeCompleted = { taps.add(it) }
+            }
+
+            fun dotDiameter(position: Int, pressure: Float): Float {
+                scenario.onActivity { activity ->
+                    val view = activity.inkView
+                    view.penSize = PenSize(position)
+                    dispatchStylusTap(view, view.width / 2f, view.height / 2f, pressure)
+                }
+                val tap = requireNotNull(taps.poll(5, TimeUnit.SECONDS)) { "Missing tap at $position" }
+                assertEquals(PenSize(position).points, tap.brush.sizePoints, 0f)
+                val stroke = DocumentElement.InkStroke("dot", tap.brush, tap.samples, 0)
+                return requireNotNull(stroke.toSdkStroke().shape.computeBoundingBox()).width
+            }
+
+            val hairline = dotDiameter(0, 0.5f)
+            assertTrue("Expected a hairline dot, got $hairline pt", hairline in 0.05f..0.11f)
+            assertTrue(dotDiameter(0, 0.05f) > 0f)
+            assertEquals(grid.spacingPoints, dotDiameter(100, 0.5f), 0.25f)
         }
     }
 
@@ -697,7 +729,8 @@ class InkEditorViewDeviceTest {
             assertInk(true,true,true)
             scenario.onActivity { activity ->
                 activity.inkView.tool=InkTool.REGULAR_ERASER
-                activity.inkView.regularEraserSize=EraserSize(0)
+                // A 0.1 pt cut can be subpixel at page fit. Use a visible gap for the pixel assertion.
+                activity.inkView.regularEraserSize=EraserSize(40)
                 dispatchStylusTap(activity.inkView,x,y,0.5f)
             }
             awaitEraserIdle(scenario)
@@ -823,7 +856,7 @@ class InkEditorViewDeviceTest {
             family = InkBrushFamily.PRESSURE_PEN,
             colorArgb = 0xFF000000,
             sizePoints = PenSize.DEFAULT.points,
-            epsilonPoints = 0.1f,
+            epsilonPoints = 0.01f,
         ),
         samples = listOf(
             StrokeSample(10f, 100f, 0, pressure = pressure),
@@ -839,7 +872,7 @@ class InkEditorViewDeviceTest {
             family = InkBrushFamily.PRESSURE_PEN,
             colorArgb = 0xFF000000,
             sizePoints = PenSize(0).points,
-            epsilonPoints = 0.1f,
+            epsilonPoints = 0.01f,
         ),
         samples = listOf(StrokeSample(xPoints, yPoints, 0, pressure = 0.5f)),
         captureOrder = 0,
