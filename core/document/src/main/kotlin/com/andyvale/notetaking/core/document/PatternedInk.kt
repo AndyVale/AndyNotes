@@ -5,7 +5,9 @@ fun pressurePenWidth(sizePoints:Float, pressure:Float?):Float = sizePoints *
     (pressure?.let { 0.45f + 1.15f * ((it-0.05f)/0.95f).coerceIn(0f,1f) } ?: 1f)
 
 /** Capture-time rendering choice. Native vectors store exact widths and the highlighter flag. */
-enum class StrokeTip { PRESSURE, FIXED, HIGHLIGHTER }
+enum class StrokeTip(val pressure: Boolean, val highlights: Boolean = false) {
+    PRESSURE(true), FIXED(false), HIGHLIGHTER(false, true), PRESSURE_HIGHLIGHTER(true, true)
+}
 
 fun DocumentElement.InkStroke.patterned(pattern: StrokePattern): DocumentElement.NativeStroke =
     vectorStroke(pattern, StrokeTip.PRESSURE)
@@ -13,10 +15,10 @@ fun DocumentElement.InkStroke.patterned(pattern: StrokePattern): DocumentElement
 /** Retain observed pressure even when the visible mark has a constant width. */
 fun DocumentElement.InkStroke.vectorStroke(pattern: StrokePattern, tip: StrokeTip): DocumentElement.NativeStroke {
     require(tip != StrokeTip.PRESSURE || pattern.style != LineStyle.CONTINUOUS)
-    val highlighter = tip == StrokeTip.HIGHLIGHTER
+    val highlighter = tip.highlights
     require(!highlighter || pattern.style == LineStyle.CONTINUOUS)
     val points = samples.map { NativePoint(it.xPoints, it.yPoints) }.let { if (it.size == 1) it + it else it }
-    val widths = if (tip == StrokeTip.PRESSURE) List(points.size - 1) {
+    val widths = if (tip.pressure) List(points.size - 1) {
         pressurePenWidth(brush.sizePoints, samples[it].pressure)
     } else emptyList()
     val color = if (highlighter) (brush.colorArgb and 0xffffffL) or 0x7f000000L else brush.colorArgb and 0xffffffffL

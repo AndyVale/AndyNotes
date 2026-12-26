@@ -51,6 +51,8 @@ data class ToolSizeState(
 data class WritingOptions(
     val fixedWidth: Boolean = false,
     val highlighterSize: Int = 80,
+    val highlighterFixed: Boolean = true,
+    val highlighterMode: com.andyvale.notetaking.core.document.PenMode = com.andyvale.notetaking.core.document.PenMode.REGULAR,
     val highlighterArgb: Int = 0x7FFFF000,
 ) {
     init {

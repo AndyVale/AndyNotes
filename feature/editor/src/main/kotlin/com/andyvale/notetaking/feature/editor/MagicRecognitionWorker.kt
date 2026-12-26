@@ -32,8 +32,11 @@ internal class MagicRecognitionWorker(
                     recognizer.recognize(candidate.source)?.let {
                         val shape = candidate.source.recognized(it, candidate.pattern, recognizer.version)
                         val original = candidate.expected as? DocumentElement.NativeStroke
-                        val replacement = if (original != null && original.segmentWidths.isEmpty())
-                            shape.copy(baseWidth = original.baseWidth) else shape
+                        val replacement = if (original == null) shape else shape.copy(
+                            baseWidth = if (original.segmentWidths.isEmpty()) original.baseWidth else shape.baseWidth,
+                            highlighter = original.highlighter,
+                            colorArgb = original.colorArgb,
+                        )
                         replacement to NativeStrokeGeometry.prepare(replacement)
                     }
                 }

@@ -23,7 +23,7 @@ class LineStylePreferencesTest {
         advanceUntilIdle()
         val before=first.penColors.value
         assertFalse(before.writing.fixedWidth)
-        val options=before.writing.copy(fixedWidth=true,highlighterSize=51,highlighterArgb=0x7F00FF80)
+        val options=before.writing.copy(fixedWidth=true,highlighterSize=51,highlighterFixed=false,highlighterMode=com.andyvale.notetaking.core.document.PenMode.MAGIC,highlighterArgb=0x7F00FF80)
         first.selectWritingOptions(options)
         advanceUntilIdle()
         val reopened=FileEditorPreferencesRepository(file,this)

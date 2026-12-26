@@ -18,9 +18,12 @@ class MagicRecognitionDeviceTest {
     @Test fun workerPreparedReplacementKeepsCanvasReadyAndEditable() = checkReplacement(StrokeTip.PRESSURE)
     @Test fun fixedWidthMagicPreservesNominalWidth() = checkReplacement(StrokeTip.FIXED)
 
+    @Test fun magicHighlightKeepsTranslucencyAndPressureWidth() = checkReplacement(StrokeTip.PRESSURE_HIGHLIGHTER)
+
     private fun checkReplacement(tip: StrokeTip) {
         val blank=DocumentFactory.blankA4("doc","page","layer",0)
-        val expectedSource=source.vectorStroke(StrokePattern(LineStyle.DOTTED),tip)
+        val pattern = if (tip.highlights) StrokePattern() else StrokePattern(LineStyle.DOTTED)
+        val expectedSource=source.vectorStroke(pattern,tip)
         var document=(blank.applyCommand(DocumentCommand.EditElements("add","page",emptyMap(),emptyMap(),mapOf("layer" to listOf(expectedSource))),1) as CommandResult.Applied).document
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
         var worker:MagicRecognitionWorker?=null
@@ -43,7 +46,7 @@ class MagicRecognitionDeviceTest {
                         published=true
                     }
                     worker!!.setInputActive(true)
-                    worker!!.enqueue("page",expectedSource,source,StrokePattern(LineStyle.DOTTED))
+                    worker!!.enqueue("page",expectedSource,source,pattern)
                 }
                 assertTrue(started.await(10,TimeUnit.SECONDS))
                 scenario.onActivity { assertFalse(published);assertEquals(View.VISIBLE,it.surface.ink.visibility) }
@@ -54,7 +57,9 @@ class MagicRecognitionDeviceTest {
                     val saved=document.pages.single().layers.single().elements.single() as DocumentElement.NativeStroke
                     assertEquals(if (tip == StrokeTip.FIXED) 1f else pressurePenWidth(1f,.5f),saved.baseWidth,.0001f)
                     assertSame(source,saved.recognition!!.original)
-                    assertEquals(LineStyle.DOTTED,saved.pattern.style)
+                    assertEquals(pattern,saved.pattern)
+                    assertEquals(tip.highlights,saved.highlighter)
+                    assertEquals(expectedSource.colorArgb,saved.colorArgb)
                     assertEquals("capture",saved.id)
                     assertEquals("page",it.surface.ink.editingPageId)
                 }

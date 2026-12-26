@@ -47,7 +47,7 @@ class FileEditorPreferencesRepositoryTest {
         val first=FileEditorPreferencesRepository(file,this);advanceUntilIdle()
         assertEquals(PenColorPreferences.INITIAL_FAVORITES,first.penColors.value.colors.favorites)
         assertFalse(first.penColors.value.colors.recent.any { it in first.penColors.value.colors.favorites })
-        assertTrue(file.readText().contains("\"version\":5"))
+        assertTrue(file.readText().contains("\"version\":6"))
         first.penColors.value.colors.favorites.forEach(first::toggleFavoriteColor)
         advanceUntilIdle()
         val reopened=FileEditorPreferencesRepository(file,this);advanceUntilIdle()

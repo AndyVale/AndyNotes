@@ -106,9 +106,10 @@ internal class FileEditorPreferencesRepository(
                 val state = mutable.value
                 val colors = state.colors
                 try {
-                    val bytes = Json.encodeToString(Record(version = 5, penMode=state.penMode, lineStyle = state.lineStyle, selected = colors.selectedArgb,
+                    val bytes = Json.encodeToString(Record(version = 6, penMode=state.penMode, lineStyle = state.lineStyle, selected = colors.selectedArgb,
                         fixedWidth = state.writing.fixedWidth, highlighterSize = state.writing.highlighterSize,
                         highlighterArgb = state.writing.highlighterArgb,
+                        highlighterFixed = state.writing.highlighterFixed, highlighterMode = state.writing.highlighterMode,
                         favorites = colors.favorites, recent = colors.recent)).encodeToByteArray()
                     if (bytes.size > MAX_BYTES) throw IOException("Preferences too large")
                     val output = file.startWrite()
@@ -131,12 +132,14 @@ internal class FileEditorPreferencesRepository(
         val favorites: List<Int>, val recent: List<Int>,
         val fixedWidth: Boolean = false,
         val highlighterSize: Int = WritingOptions().highlighterSize,
+        val highlighterFixed: Boolean = true,
+        val highlighterMode: com.andyvale.notetaking.core.document.PenMode = com.andyvale.notetaking.core.document.PenMode.REGULAR,
         val highlighterArgb: Int = WritingOptions().highlighterArgb,
         val penMode: com.andyvale.notetaking.core.document.PenMode = com.andyvale.notetaking.core.document.PenMode.REGULAR,
         val lineStyle: com.andyvale.notetaking.core.document.LineStyle = com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS) {
-        fun writing() = WritingOptions(fixedWidth, highlighterSize, highlighterArgb)
+        fun writing() = WritingOptions(fixedWidth, highlighterSize, highlighterFixed, highlighterMode, highlighterArgb)
         fun colors(): PenColorPreferences {
-            require(version in 1..5 && recent.size <= 8)
+            require(version in 1..6 && recent.size <= 8)
             val all = favorites + recent + selected
             require(all.all { it ushr 24 == 255 })
             require(favorites.distinct() == favorites && recent.distinct() == recent)

@@ -18,18 +18,18 @@ class StrokePatternStorageTest {
         val root=temporary.newFolder()
         val dispatcher=StandardTestDispatcher(testScheduler)
         val blank=DocumentFactory.blankA4("doc","page","layer",0)
-        val strokes=listOf(StrokeTip.FIXED, StrokeTip.HIGHLIGHTER).mapIndexed { index,tip ->
+        val strokes=listOf(StrokeTip.FIXED, StrokeTip.HIGHLIGHTER, StrokeTip.PRESSURE_HIGHLIGHTER).mapIndexed { index,tip ->
             source().copy(id=tip.name,captureOrder=index.toLong()).vectorStroke(StrokePattern(),tip)
         }
         val document=blank.copy(pages=listOf(blank.pages.single().copy(layers=listOf(NoteLayer("layer",strokes)))))
         FileDocumentStore(root,dispatcher,{}).write(document)
         assertEquals(document,FileDocumentStore(root,dispatcher,{}).load("doc"))
         for (stroke in strokes) {
-            assertEquals(stroke.id=="HIGHLIGHTER",stroke.highlighter)
+            assertEquals(stroke.id.contains("HIGHLIGHTER"),stroke.highlighter)
             val pieces=stroke.eraseNativePart(15f,0f,15f,0f,0.1f)
             assertEquals(2,pieces.size)
             pieces.forEach {
-                assertTrue(it.segmentWidths.isEmpty())
+                assertEquals(stroke.id=="PRESSURE_HIGHLIGHTER",it.segmentWidths.isNotEmpty())
                 assertEquals(1f,it.baseWidth,0f)
                 assertEquals(source().samples,it.sourceInk?.samples)
                 assertEquals(stroke.colorArgb,it.colorArgb)

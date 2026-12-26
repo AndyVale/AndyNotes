@@ -15,7 +15,9 @@ import kotlin.math.hypot
 internal class PatternedPenView(context:Context):View(context) {
     private data class Segment(val path:Path,val width:Float)
     private class Capture(val brush:InkBrush,val pattern:StrokePattern,val pageId:String,val inputTransform:Matrix,val started:Long,val penMode:PenMode,val tip:StrokeTip) {
-        val continuousPath = if (tip != StrokeTip.PRESSURE && pattern.style == LineStyle.CONTINUOUS) Path() else null
+        // Combine the round caps into one filled outline before applying translucent paint.
+        val pressureHighlight = if (tip == StrokeTip.PRESSURE_HIGHLIGHTER) Path() else null
+        val continuousPath = if (!tip.pressure && pattern.style == LineStyle.CONTINUOUS) Path() else null
         val samples=ArrayList<StrokeSample>()
         val segments=ArrayList<Segment>()
         var distance=0.0
@@ -24,6 +26,8 @@ internal class PatternedPenView(context:Context):View(context) {
     private val pending=ArrayList<Capture>()
     private val transform=Matrix()
     private val position=FloatArray(2)
+    private val center = Path()
+    private val outline = Path()
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { style=Paint.Style.STROKE;strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND }
     val isCapturing get()=active!=null
     init { importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO }
@@ -55,6 +59,17 @@ internal class PatternedPenView(context:Context):View(context) {
                 continue
             }
             val a=previous ?: sample
+            val highlight = capture.pressureHighlight
+            if (highlight != null) {
+                center.rewind()
+                center.moveTo(a.xPoints, a.yPoints)
+                center.lineTo(sample.xPoints, sample.yPoints)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = pressurePenWidth(capture.brush.sizePoints, a.pressure)
+                paint.getFillPath(center, outline)
+                highlight.addPath(outline)
+                continue
+            }
             val vector=DocumentElement.NativeStroke("wet",listOf(NativePoint(a.xPoints,a.yPoints),NativePoint(sample.xPoints,sample.yPoints)),
                 capture.brush.sizePoints,if (capture.tip == StrokeTip.FIXED) emptyList() else listOf(pressurePenWidth(capture.brush.sizePoints,a.pressure)),capture.brush.colorArgb and 0xffffffffL,false,capture.pattern.advanced(capture.distance))
             vector.visibleMarks().forEach { mark ->
@@ -85,9 +100,11 @@ internal class PatternedPenView(context:Context):View(context) {
             concat(transform)
             fun draw(capture:Capture) {
                 paint.color=capture.brush.colorArgb.toInt()
-                val highlight = capture.tip == StrokeTip.HIGHLIGHTER
+                val highlight = capture.tip.highlights
                 paint.alpha = if (highlight) 127 else 255
                 paint.blendMode = if (highlight) android.graphics.BlendMode.MULTIPLY else android.graphics.BlendMode.SRC_OVER
+                paint.style = if (capture.pressureHighlight == null) Paint.Style.STROKE else Paint.Style.FILL
+                capture.pressureHighlight?.let { drawPath(it, paint) }
                 // One path keeps self-overlap translucent, just like the committed vector.
                 capture.continuousPath?.let {
                     paint.strokeWidth = capture.brush.sizePoints

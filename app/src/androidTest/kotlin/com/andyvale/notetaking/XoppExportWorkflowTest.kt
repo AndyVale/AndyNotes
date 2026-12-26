@@ -93,7 +93,7 @@ class XoppExportWorkflowTest {
     @Test fun fixedWidthAndHighlighterRetainWidthsAndRawInput():Unit=runBlocking {
         val id=UUID.randomUUID().toString()
         val base=DocumentFactory.blankA4(id,"page","layer",0)
-        val elements=listOf(StrokeTip.FIXED,StrokeTip.HIGHLIGHTER).mapIndexed { index,tip ->
+        val elements=listOf(StrokeTip.FIXED,StrokeTip.HIGHLIGHTER,StrokeTip.PRESSURE_HIGHLIGHTER).mapIndexed { index,tip ->
             val y=100f+index*30
             val brush=InkBrush(InkBrushFamily.PRESSURE_PEN,0xfffff000,if(index==0) .265f else 12f,.01f)
             DocumentElement.InkStroke(tip.name,brush,

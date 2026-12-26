@@ -7,7 +7,9 @@ uses the selected diameter throughout each mark, even as pressure varies.
 
 Tap **Highlighter** after Eraser to highlight. Long-press it to adjust its
 own size or choose a preset, a pinned or recent color, or a custom color
-using sliders or a hex value. It starts at size 80 in yellow. It always draws continuous, fixed-width marks. The pen keeps
+using sliders or a hex value. It starts at size 80 in yellow. It always draws continuous marks. Regular and Fixed width are the defaults.
+Magic and Pressure are independent from the pen. Recognized shapes keep
+the highlight color and use average pressure in Pressure mode. The pen keeps
 its own settings. A single highlight uses multiply blending at alpha 127/255
 so retracing within that stroke does not darken it. Lifting the stylus and
 making another pass builds up color.
@@ -21,13 +23,13 @@ declare a color target in `InkTool` and map it to their own selected color in
 
 The pen and both eraser sizes are [per note](persistent-tool-sizes.md).
 Width behavior and highlighter settings are global, like pen mode and line
-style. Editor preferences write version 5 and read versions 1–5. Older
+style. Editor preferences write version 6 and read versions 1–6. Older
 preferences default to pressure. No note migration is needed.
 
 ## Geometry and review
 
 Fixed strokes and highlights use editable physical vectors with constant
-width and the original stylus input attached. Pressure remains available
+or pressure-derived segment widths and the original stylus input attached. Pressure remains available
 for provenance. The source brush describes capture and the vector defines
 the visible width, color and highlighter flag. This path connects observed
 points directly. It does not use continuous AndroidX Ink pressure smoothing.

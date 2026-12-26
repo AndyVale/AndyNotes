@@ -563,7 +563,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         val selected=override?.tool ?: tool
         val highlighting = selected == InkTool.HIGHLIGHTER
         val tip = when {
-            highlighting -> StrokeTip.HIGHLIGHTER
+            highlighting -> if (writingOptions.highlighterFixed) StrokeTip.HIGHLIGHTER else StrokeTip.PRESSURE_HIGHLIGHTER
             writingOptions.fixedWidth -> StrokeTip.FIXED
             else -> StrokeTip.PRESSURE
         }
@@ -572,7 +572,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             if(eraserTool==InkTool.REGULAR_ERASER)regularEraserSize.radiusPoints else eraserSize.radiusPoints,
             override!=null,override==null && !shortcutRouter.configuredHeldSignal && !shortcutRouter.eraserSignalConfigured,
             if (highlighting) com.andyvale.notetaking.core.document.StrokePattern() else com.andyvale.notetaking.core.document.StrokePattern(lineStyle),
-            if (highlighting) com.andyvale.notetaking.core.document.PenMode.REGULAR else penMode, tip)
+            if (highlighting) writingOptions.highlighterMode else penMode, tip)
     }
     private fun publishShortcut() {
         if((shortcutRouter.effective?.tool ?: tool)!=InkTool.WRITING)textToolGesture.cancel()
