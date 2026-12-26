@@ -48,6 +48,53 @@ class ImportedLassoPreparationDeviceTest {
         send(view,MotionEvent.ACTION_MOVE,x+50,y+20,t,t+20,tool)
         send(view,MotionEvent.ACTION_UP,x+50,y+20,t,t+40,tool)
     }
+    @Test fun duplicateThenDragMovesOnlyCopiesInSingleMode()=duplicateThenDrag(false)
+    @Test fun duplicateThenDragMovesOnlyCopiesInScrollMode()=duplicateThenDrag(true)
+
+    private fun duplicateThenDrag(scroll:Boolean) {
+        var doc=document(scroll)
+        val originals=doc.pages.first().layers.single().elements
+        var selection=originals.map { it.id }.toSet()
+        var edits=0
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val surface=activity.surface
+                val ink=surface.ink
+                fun display() = surface.showDocument(doc.pages.first(),selection,doc.pages,scroll,"page",0)
+                ink.tool=InkTool.LASSO
+                ink.onSelectionChanged={ selection=it }
+                ink.onElementSelectionEdit={ page,expected,replacements,insertions ->
+                    val command=DocumentCommand.EditElements("edit-$edits",page,expected,replacements,insertions)
+                    doc=(doc.applyCommand(command,edits+1L) as CommandResult.Applied).document
+                    edits++
+                    display()
+                    true
+                }
+                display()
+            }
+            await(scenario) { it.ink.visibility==View.VISIBLE && !it.ink.needsPagePreparation(doc.pages.first()) }
+            scenario.onActivity { activity ->
+                val buttons=ArrayList<View>()
+                val label=activity.getString(com.andyvale.notetaking.engine.ink.R.string.ink_selection_duplicate)
+                activity.surface.ink.findViewsWithText(buttons,label,View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                assertTrue(buttons.single().performClick())
+            }
+            await(scenario) { edits==1 }
+            val copies=doc.pages.first().layers.single().elements.drop(originals.size)
+            assertEquals(originals.size,copies.size)
+            assertEquals(copies.map { it.id }.toSet(),selection)
+            scenario.onActivity { drag(it.surface.ink,MotionEvent.TOOL_TYPE_FINGER) }
+            await(scenario) { edits==2 }
+            val moved=doc.pages.first().layers.single().elements
+            assertEquals(originals,moved.take(originals.size))
+            assertEquals(originals.size+copies.size,moved.size)
+            copies.zip(moved.drop(originals.size)).forEach { (before,after) ->
+                assertEquals(before.id,after.id)
+                assertNotEquals(before,after)
+            }
+        }
+    }
+
     @Test fun repeatedImportedMovesDoNotInvalidateTheWholePageInSingleMode()=moves(false)
     @Test fun repeatedImportedMovesDoNotInvalidateTheWholePageInScrollMode()=moves(true)
     @Test fun eligibleFingerMovesUseTheSamePreparedPublication()=moves(false,MotionEvent.TOOL_TYPE_FINGER)

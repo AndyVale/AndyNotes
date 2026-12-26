@@ -231,7 +231,11 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         if (!ink.needsPagePreparation(page) && (paper || backgroundReusable) && loading?.isActive != true) {
             ink.updatePageSelection(page, selection)
             val entry = PreparedEditorPage(page, ink.preparationSnapshot(page), old?.bitmap?.takeIf { backgroundReusable }, old?.text?.takeIf { backgroundReusable })
-            publish(entry); cache.currentReady(entry); if(scrollMode)cache.foregroundReady(entry); ensureText(entry)
+            // Binding above may have selected new copies. Rebinding would restore the old selection.
+            displayBoundPage(entry)
+            cache.currentReady(entry)
+            if(scrollMode)cache.foregroundReady(entry)
+            ensureText(entry)
             return
         }
         val keepInk = keepsDisplayedInk(page)
@@ -282,14 +286,18 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private fun publish(entry: PreparedEditorPage) {
         android.os.Trace.beginSection("Editor.publishPrepared")
         try {
-        ink.publishPreparedPage(entry.source, entry.ink, latestSelection)
+            ink.publishPreparedPage(entry.source, entry.ink, latestSelection)
+            displayBoundPage(entry)
+        } finally { android.os.Trace.endSection() }
+    }
+
+    private fun displayBoundPage(entry: PreparedEditorPage) {
         activePageAvailable=true;ink.setEditingPageAvailable(true)
         ink.setPdfBackground(entry.source.id, entry.bitmap)
         entry.text?.let { ink.setPdfText(entry.source.id, it) }
         displayed = entry; ink.visibility = VISIBLE; status.visibility = GONE
         reportDisplayedPage(entry.source.id)
         if(scrollMode) { refreshVisible();loadVisible() }
-        } finally { android.os.Trace.endSection() }
     }
     private fun ensureText(entry: PreparedEditorPage) {
         val pdf = entry.source.background as? PageBackground.Pdf ?: return
