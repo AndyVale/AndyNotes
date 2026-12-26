@@ -1,14 +1,18 @@
 package com.andyvale.notetaking.engine.ink
 
+import com.andyvale.notetaking.core.document.StrokeTip
 import com.andyvale.notetaking.core.document.PageBackground
 
 enum class InkTool {
     PEN,
+    HIGHLIGHTER,
     LASSO,
     TEXT,
     WRITING,
     STROKE_ERASER,
-    REGULAR_ERASER,
+    REGULAR_ERASER;
+
+    val drawsInk get() = this == PEN || this == HIGHLIGHTER
 }
 
 @JvmInline
@@ -79,4 +83,5 @@ data class CapturedStroke(
     val pageId: String? = null,
     val pattern: com.andyvale.notetaking.core.document.StrokePattern = com.andyvale.notetaking.core.document.StrokePattern(),
     val penMode: com.andyvale.notetaking.core.document.PenMode = com.andyvale.notetaking.core.document.PenMode.REGULAR,
+    val tip: StrokeTip = StrokeTip.PRESSURE,
 )

@@ -153,4 +153,13 @@
     <string name="editor_xopp_metadata_warning">The shapes and text remain editable in Xournal++, but this file omits original pen samples, Magic shape information and the original Markdown/text-field structure. Use directory export to preserve that companion data.</string>
     <string name="editor_import_notice">Import notice</string>
     <string name="editor_ok">OK</string>
+    <string name="editor_fixed_width">Fixed width</string>
+    <string name="editor_pressure">Pressure</string>
+    <string name="editor_highlighter">Highlighter</string>
+    <string name="editor_highlighter_size">Highlighter size %1$d</string>
+    <string name="highlight_yellow">Yellow</string>
+    <string name="highlight_green">Green</string>
+    <string name="highlight_blue">Blue</string>
+    <string name="highlight_pink">Pink</string>
+    <string name="highlight_orange">Orange</string>
 </resources>

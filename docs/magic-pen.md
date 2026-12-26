@@ -1,14 +1,13 @@
-# Magic pen — milestone 2 review candidate
+# Magic pen
 
 Milestone 1, including its pen-lift publication fix, was approved on 7 November
 2026. This milestone adds Regular / Magic to the existing Pen long-press menu.
 The three line-style icons, color and size controls remain independent. Mode is
-remembered app-wide. [Single-note XOPP export](xopp-export.md) is a separate
-milestone 3 review candidate.
+remembered app-wide. [Single-note XOPP export](xopp-export.md) followed in milestone 3.
 
 ## Behavior and fitting
 
-Regular preserves pressure-sensitive freehand. Magic commits that same source
+Regular keeps the selected [width behavior](writing-tools.md). Magic commits that same source
 immediately and recognizes after lift, one completed contact per candidate.
 Supported fits are lines, circles, ellipses, rectangles, triangles and arrows
 with open or closed heads. Fits retain orientation and remain unfilled. Uncertain input, exceptions,
@@ -134,8 +133,8 @@ revision rather than treating a geometry reduction as reduced stored content.
 Selection, clipboard, movement between pages, recoloring, supported transforms and
 whole/partial erasing use the existing physical-vector command paths. Partial
 erasure creates explicit editable vector fragments with retained capture provenance
-and advanced physical pattern phase. Magic widths are uniform, computed from the
-average recorded pressure; Regular pressure variation is unchanged.
+and advanced physical pattern phase. Magic shapes use one uniform width. Pressure mode uses average recorded pressure.
+Fixed width uses the nominal pen diameter, regardless of observed pressure.
 
 ## Persistence and exchange
 

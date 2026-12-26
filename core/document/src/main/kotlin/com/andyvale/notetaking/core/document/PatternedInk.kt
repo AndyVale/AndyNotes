@@ -4,13 +4,23 @@ package com.andyvale.notetaking.core.document
 fun pressurePenWidth(sizePoints:Float, pressure:Float?):Float = sizePoints *
     (pressure?.let { 0.45f + 1.15f * ((it-0.05f)/0.95f).coerceIn(0f,1f) } ?: 1f)
 
-/** Source samples remain separate from derived physical vector geometry. */
-fun DocumentElement.InkStroke.patterned(pattern:StrokePattern):DocumentElement.NativeStroke {
-    require(pattern.style!=LineStyle.CONTINUOUS)
-    val points=samples.map { NativePoint(it.xPoints,it.yPoints) }.let { if(it.size==1)it+it else it }
-    return DocumentElement.NativeStroke(id,points,brush.sizePoints,
-        List(points.size-1) { pressurePenWidth(brush.sizePoints,samples[minOf(it,samples.lastIndex)].pressure) },
-        brush.colorArgb and 0xffffffffL,false,pattern,this).requireValid()
+/** Capture-time rendering choice. Native vectors store exact widths and the highlighter flag. */
+enum class StrokeTip { PRESSURE, FIXED, HIGHLIGHTER }
+
+fun DocumentElement.InkStroke.patterned(pattern: StrokePattern): DocumentElement.NativeStroke =
+    vectorStroke(pattern, StrokeTip.PRESSURE)
+
+/** Retain observed pressure even when the visible mark has a constant width. */
+fun DocumentElement.InkStroke.vectorStroke(pattern: StrokePattern, tip: StrokeTip): DocumentElement.NativeStroke {
+    require(tip != StrokeTip.PRESSURE || pattern.style != LineStyle.CONTINUOUS)
+    val highlighter = tip == StrokeTip.HIGHLIGHTER
+    require(!highlighter || pattern.style == LineStyle.CONTINUOUS)
+    val points = samples.map { NativePoint(it.xPoints, it.yPoints) }.let { if (it.size == 1) it + it else it }
+    val widths = if (tip == StrokeTip.PRESSURE) List(points.size - 1) {
+        pressurePenWidth(brush.sizePoints, samples[it].pressure)
+    } else emptyList()
+    val color = if (highlighter) (brush.colorArgb and 0xffffffL) or 0x7f000000L else brush.colorArgb and 0xffffffffL
+    return DocumentElement.NativeStroke(id, points, brush.sizePoints, widths, color, highlighter, pattern, this).requireValid()
 }
 
 /** XOPP has no phase field and rounds custom intervals to two decimals on desktop save. */

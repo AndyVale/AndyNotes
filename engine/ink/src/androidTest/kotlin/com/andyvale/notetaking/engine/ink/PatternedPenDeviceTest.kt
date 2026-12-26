@@ -75,6 +75,27 @@ class PatternedPenDeviceTest {
         assertEquals(2.35f,pieces[1].pattern.phasePoints,0.0001f)
         assertEquals(6f,pieces[1].visibleMarks().first().points.last().x,0.0001f)
     }
+    @Test fun fixedDotAndHighlightOverTextKeepRoundCapsAndReadableBlack() {
+        val source=DocumentElement.InkStroke("tip",InkBrush(InkBrushFamily.PRESSURE_PEN,0xffffff00,8f,.01f),
+            listOf(StrokeSample(5f,10f,0,.1f),StrokeSample(25f,10f,20,1f),StrokeSample(5f,10f,40,.2f)),0)
+        val image=Bitmap.createBitmap(32,32,Bitmap.Config.ARGB_8888)
+        try {
+            val canvas=Canvas(image)
+            image.eraseColor(Color.WHITE)
+            val dot=source.copy(samples=source.samples.take(1)).vectorStroke(StrokePattern(),StrokeTip.FIXED)
+            NativeStrokeGeometry.prepare(dot).draw(canvas)
+            assertEquals(Color.YELLOW,image.getPixel(5,10))
+            image.eraseColor(Color.WHITE)
+            canvas.drawRect(10f,0f,14f,30f,android.graphics.Paint().apply { color=Color.BLACK })
+            val highlight=NativeStrokeGeometry.prepare(source.vectorStroke(StrokePattern(),StrokeTip.HIGHLIGHTER))
+            highlight.draw(canvas)
+            assertEquals(Color.BLACK,image.getPixel(12,10))
+            assertTrue(Color.blue(image.getPixel(18,10)) in 126..130)
+            highlight.draw(canvas)
+            assertTrue(Color.blue(image.getPixel(18,10)) in 62..66)
+        } finally { image.recycle() }
+    }
+
     @Test fun aPatternedTapHasVisibleRoundGeometry() {
         val source=DocumentElement.InkStroke("tap",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff000000,2f,0.01f),listOf(StrokeSample(10f,10f,0,1f)),0)
         val geometry=NativeStrokeGeometry.prepare(source.patterned(StrokePattern(LineStyle.DOTTED)))
@@ -107,6 +128,39 @@ class PatternedPenDeviceTest {
             }
         }
     }
+    @Test fun fixedAndHighlightCaptureFreezeSettingsAndKeepRawPressure() {
+        ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+            awaitInkSurfaceLayout(scenario)
+            scenario.onActivity { activity ->
+                val view=activity.inkView
+                view.setPage(DocumentFactory.blankA4("doc","page","layer",0).pages.single())
+                val captures=mutableListOf<CapturedStroke>()
+                view.onStrokeCompleted={ captures.add(it); false }
+                val x=view.width/2f
+                val y=view.height/2f
+                for (highlight in listOf(false,true)) {
+                    view.tool=if (highlight) InkTool.HIGHLIGHTER else InkTool.PEN
+                    view.writingOptions=view.writingOptions.copy(fixedWidth=true,highlighterSize=70)
+                    view.penMode=PenMode.MAGIC
+                    view.lineStyle=LineStyle.DASHED
+                    val now=SystemClock.uptimeMillis()
+                    send(view,MotionEvent.ACTION_DOWN,now,now,x,y,.1f)
+                    view.writingOptions=view.writingOptions.copy(fixedWidth=false,highlighterSize=20)
+                    send(view,MotionEvent.ACTION_UP,now,now+40,x+100,y,1f)
+                }
+                val (fixed,marker)=captures
+                assertEquals(StrokeTip.FIXED,fixed.tip)
+                assertEquals(LineStyle.DASHED,fixed.pattern.style)
+                assertEquals(PenMode.MAGIC,fixed.penMode)
+                assertEquals(StrokeTip.HIGHLIGHTER,marker.tip)
+                assertEquals(LineStyle.CONTINUOUS,marker.pattern.style)
+                assertEquals(PenMode.REGULAR,marker.penMode)
+                assertEquals(PenSize(70).points,marker.brush.sizePoints,0f)
+                captures.forEach { assertEquals(listOf(.1f,1f),it.samples.map { s -> s.pressure }) }
+            }
+        }
+    }
+
     @Test fun canceledPatternedInputDoesNotCommit() {
         ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
             awaitInkSurfaceLayout(scenario)

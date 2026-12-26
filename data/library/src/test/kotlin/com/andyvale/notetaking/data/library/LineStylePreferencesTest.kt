@@ -15,6 +15,22 @@ import org.robolectric.annotation.Config
 @Config(sdk=[35])
 class LineStylePreferencesTest {
     @get:Rule val temporary=TemporaryFolder()
+    @Test fun writingOptionsUpgradeWithoutChangingPenColorOrMode()=runTest {
+        val file=temporary.newFile("tools.json").apply {
+            writeText("""{"version":4,"selected":-16777216,"favorites":[],"recent":[],"penMode":"MAGIC"}""")
+        }
+        val first=FileEditorPreferencesRepository(file,this)
+        advanceUntilIdle()
+        val before=first.penColors.value
+        assertFalse(before.writing.fixedWidth)
+        val options=before.writing.copy(fixedWidth=true,highlighterSize=51,highlighterArgb=0x7F00FF80)
+        first.selectWritingOptions(options)
+        advanceUntilIdle()
+        val reopened=FileEditorPreferencesRepository(file,this)
+        advanceUntilIdle()
+        assertEquals(before.copy(writing=options),reopened.penColors.value)
+    }
+
     @Test fun legacyModeDefaultsToRegularAndMagicIsIndependentOfStyle()=runTest {
         val file=File(temporary.root,"magic.json").apply { writeText("""{"version":3,"selected":-16777216,"favorites":[],"recent":[],"lineStyle":"DOTTED"}""") }
         val first=FileEditorPreferencesRepository(file,this);advanceUntilIdle()

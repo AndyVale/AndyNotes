@@ -15,9 +15,12 @@ class MagicRecognitionDeviceTest {
     private val source=DocumentElement.InkStroke("capture",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff123456,1f,.01f),
         List(30) { StrokeSample(40f+it*4,100f+it%2,it*10L,.5f) },0)
     private val geometry=ShapeGeometry(ShapeKind.LINE,listOf(NativePoint(40f,100f),NativePoint(156f,100f)))
-    @Test fun workerPreparedReplacementKeepsCanvasReadyAndEditable() {
+    @Test fun workerPreparedReplacementKeepsCanvasReadyAndEditable() = checkReplacement(StrokeTip.PRESSURE)
+    @Test fun fixedWidthMagicPreservesNominalWidth() = checkReplacement(StrokeTip.FIXED)
+
+    private fun checkReplacement(tip: StrokeTip) {
         val blank=DocumentFactory.blankA4("doc","page","layer",0)
-        val expectedSource=source.patterned(StrokePattern(LineStyle.DOTTED))
+        val expectedSource=source.vectorStroke(StrokePattern(LineStyle.DOTTED),tip)
         var document=(blank.applyCommand(DocumentCommand.EditElements("add","page",emptyMap(),emptyMap(),mapOf("layer" to listOf(expectedSource))),1) as CommandResult.Applied).document
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
         var worker:MagicRecognitionWorker?=null
@@ -49,6 +52,7 @@ class MagicRecognitionDeviceTest {
                 await(scenario) { published }
                 scenario.onActivity {
                     val saved=document.pages.single().layers.single().elements.single() as DocumentElement.NativeStroke
+                    assertEquals(if (tip == StrokeTip.FIXED) 1f else pressurePenWidth(1f,.5f),saved.baseWidth,.0001f)
                     assertSame(source,saved.recognition!!.original)
                     assertEquals(LineStyle.DOTTED,saved.pattern.style)
                     assertEquals("capture",saved.id)

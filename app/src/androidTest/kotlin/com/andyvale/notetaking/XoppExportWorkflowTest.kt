@@ -90,6 +90,21 @@ class XoppExportWorkflowTest {
         assertNotNull(restored.importedCompanion)
     }
 
+    @Test fun fixedWidthAndHighlighterRetainWidthsAndRawInput():Unit=runBlocking {
+        val id=UUID.randomUUID().toString()
+        val base=DocumentFactory.blankA4(id,"page","layer",0)
+        val elements=listOf(StrokeTip.FIXED,StrokeTip.HIGHLIGHTER).mapIndexed { index,tip ->
+            val y=100f+index*30
+            val brush=InkBrush(InkBrushFamily.PRESSURE_PEN,0xfffff000,if(index==0) .265f else 12f,.01f)
+            DocumentElement.InkStroke(tip.name,brush,
+                listOf(StrokeSample(100f,y,0,.1f),StrokeSample(200f,y,50,.95f)),index.toLong())
+                .vectorStroke(StrokePattern(),tip)
+        }
+        val doc=base.copy(title="Writing tools",pages=listOf(base.pages.single().copy(layers=listOf(NoteLayer("layer",elements)))))
+        assertTrue(repository.importDocument(doc,null) is CreateDocumentOutcome.Created)
+        roundTrip(id)
+    }
+
     @Test fun closedArrowRestoresItsCurveAndTriangleFromCompanion():Unit=runBlocking {
         roundTrip(fixture(closed=true))
     }

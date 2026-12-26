@@ -147,6 +147,26 @@ class EditorScreenTest {
         composeRule.onNodeWithTag("pinned_color_00000C").assertIsNotEnabled()
     }
 
+    @Test fun penWidthAndHighlighterChoicesAreIndependent() {
+        val state = mutableStateOf(EditorUiState(isLoading=false, document=DocumentFactory.blankA4("doc","page","layer",0)))
+        composeRule.setContent { MaterialTheme {
+            EditorScreen(state.value,onBack={},onSelectTool={state.value=state.value.copy(selectedTool=it)},
+                onSelectPenSize={},onSelectEraserSize={},onStrokeCompleted={false},onStrokesErased={false},
+                onPreviousPage={},onNextPage={},onAddPage={},onDeletePage={},onConfirmPageDeletion={},
+                onDismissPageDeletion={},onChangeBackground={},onUndo={},onRetrySave={},showInkSurface=false,
+                onWritingOptions={ state.value=state.value.copy(penColors=state.value.penColors.copy(writing=it)) })
+        } }
+        composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
+        composeRule.onNodeWithText("Fixed width").performClick()
+        composeRule.onNodeWithTag("pen_tool").performClick()
+        composeRule.onNodeWithTag("highlighter_tool").performTouchInput { longClick() }
+        composeRule.onNodeWithText("Blue").performScrollTo().performClick()
+        assertEquals(InkTool.HIGHLIGHTER,state.value.selectedTool)
+        assertTrue(state.value.penColors.writing.fixedWidth)
+        assertEquals(0x7F55CFFF,state.value.penColors.writing.highlighterArgb)
+        assertEquals(0xFF000000.toInt(),state.value.penColors.colors.selectedArgb)
+    }
+
     @Test fun toolbarPinsSitBetweenPenAndEraserAndDisappearWhenUnpinned() {
         val state=mutableStateOf(EditorUiState(isLoading=false,document=DocumentFactory.blankA4("doc","page","layer",0),
             penColors=PenColorState(PenColorPreferences(favorites=PenColorPreferences.INITIAL_FAVORITES,recent=emptyList()))))
@@ -304,8 +324,8 @@ class EditorScreenTest {
         }
         composeRule.onNodeWithTag("pen_size_slider").assertDoesNotExist()
         composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
-        composeRule.onNodeWithTag("color_1565C0").performClick()
-        composeRule.onNodeWithTag("toggle_favorite_color").performClick()
+        composeRule.onNodeWithTag("color_1565C0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("toggle_favorite_color").performScrollTo().performClick()
         assertEquals(listOf(0xFF1565C0.toInt()), state.value.penColors.colors.favorites)
         composeRule.onNodeWithTag("custom_color").performScrollTo().performClick()
         composeRule.onNodeWithTag("color_hex").performScrollTo().performTextReplacement("GGGGGG")

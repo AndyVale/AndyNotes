@@ -47,17 +47,31 @@ data class ToolSizeState(
     val saveFailed: Boolean = false,
 )
 
+/** Global writing options. Highlighter color includes the native 50% alpha. */
+data class WritingOptions(
+    val fixedWidth: Boolean = false,
+    val highlighterSize: Int = 80,
+    val highlighterArgb: Int = 0x7FFFF000,
+) {
+    init {
+        require(highlighterSize in 0..100)
+        require(highlighterArgb ushr 24 == 127)
+    }
+}
+
 data class PenColorState(
     val colors: PenColorPreferences = PenColorPreferences(),
     val isLoading: Boolean = false,
     val saveFailed: Boolean = false,
     val penMode: com.andyvale.notetaking.core.document.PenMode = com.andyvale.notetaking.core.document.PenMode.REGULAR,
+    val writing: WritingOptions = WritingOptions(),
     val lineStyle: com.andyvale.notetaking.core.document.LineStyle = com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS,
 )
 
 /** Global colors and per-note sizes; writes outlive editors without changing note revisions. */
 interface EditorPreferencesRepository {
     val penColors: StateFlow<PenColorState>
+    fun selectWritingOptions(options: WritingOptions)
     fun selectPenMode(mode: com.andyvale.notetaking.core.document.PenMode)
     fun selectLineStyle(style: com.andyvale.notetaking.core.document.LineStyle)
     fun selectPenColor(argb: Int)

@@ -1,5 +1,6 @@
 package com.andyvale.notetaking.feature.editor
 
+import com.andyvale.notetaking.core.contracts.WritingOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,6 +70,14 @@ import com.andyvale.notetaking.engine.ink.InkTool
 import com.andyvale.notetaking.engine.ink.PenSize
 import kotlin.math.roundToInt
 
+private val highlighterColors = listOf(
+    0x7FFFF000 to R.string.highlight_yellow,
+    0x7F57ED89 to R.string.highlight_green,
+    0x7F55CFFF to R.string.highlight_blue,
+    0x7FFF74BA to R.string.highlight_pink,
+    0x7FFFA033 to R.string.highlight_orange,
+)
+
 /** Tools supply their own popup content; page actions do not reserve permanent settings rows. */
 @Composable
 internal fun CompactEditorToolbar(
@@ -79,6 +88,7 @@ internal fun CompactEditorToolbar(
     onRetryColors: () -> Unit, onPreviousPage: () -> Unit, onNextPage: () -> Unit,
     onAddPage: () -> Unit, onDeletePage: () -> Unit, onPaper: () -> Unit, onUndo: () -> Unit,
     onLassoSettings: (LassoSettings) -> Unit,
+    onWritingOptions: (WritingOptions) -> Unit = {},
     onSelectPenMode: (com.andyvale.notetaking.core.document.PenMode)->Unit = {},
     onSelectLineStyle: (com.andyvale.notetaking.core.document.LineStyle)->Unit = {},
     onExportPdf: (PdfExportMode)->Unit = {},
@@ -150,12 +160,24 @@ internal fun CompactEditorToolbar(
         }
         EditorToolRow(singleToolRow,Modifier.fillMaxWidth().padding(horizontal = 24.dp)
             .dismissOnFilteredContact { onOpenTool(null) }) {
+            val writing = state.penColors.writing
             ToolMenuButton("pen_tool", stringResource(R.string.editor_pen_tool), R.drawable.ic_pen,
                 selected = effectiveTool == InkTool.PEN, expanded = openTool == "pen",
                 onClick = { onSelectTool(InkTool.PEN); onOpenTool(null) },
                 onLongClick = { if(state.textDraft==null && effectiveTool!=InkTool.WRITING)onSelectTool(InkTool.PEN); onOpenTool("pen") }) {
                 Text(stringResource(R.string.editor_pen_mode), style = MaterialTheme.typography.labelMedium)
                 PenModeSelector(state.penColors.penMode,!state.penColors.isLoading,onSelectPenMode)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (fixed in listOf(false, true)) {
+                        FilterChip(
+                            selected = writing.fixedWidth == fixed,
+                            onClick = { onWritingOptions(writing.copy(fixedWidth = fixed)) },
+                            enabled = !state.penColors.isLoading,
+                            label = { Text(stringResource(if (fixed) R.string.editor_fixed_width else R.string.editor_pressure)) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        )
+                    }
+                }
                 PenLineStyleSelector(state.penColors.lineStyle,!state.penColors.isLoading,onSelectLineStyle)
                 ToolSizeSlider(state.penSize.value, stringResource(R.string.editor_pen_size_value, state.penSize.value),
                     "pen_size_slider") { onSelectPenSize(PenSize(it)) }
@@ -192,6 +214,29 @@ internal fun CompactEditorToolbar(
                 ToolSizeSlider(size.value, stringResource(R.string.editor_eraser_size_value, size.value),
                     "eraser_size_slider") { onSelectEraserSize(EraserSize(it)) }
                 if (state.toolSizes.saveFailed || state.penColors.saveFailed) {
+                    Text(stringResource(R.string.editor_colors_save_failed), color = MaterialTheme.colorScheme.error)
+                    TextButton(onRetryColors) { Text(stringResource(R.string.editor_retry_save_action)) }
+                }
+            }
+            ToolMenuButton("highlighter_tool", stringResource(R.string.editor_highlighter), R.drawable.ic_highlighter,
+                selected = effectiveTool == InkTool.HIGHLIGHTER, expanded = openTool == "highlighter",
+                onClick = { onSelectTool(InkTool.HIGHLIGHTER); onOpenTool(null) },
+                onLongClick = { onSelectTool(InkTool.HIGHLIGHTER); onOpenTool("highlighter") }) {
+                ToolSizeSlider(writing.highlighterSize, stringResource(R.string.editor_highlighter_size, writing.highlighterSize),
+                    "highlighter_size_slider") { onWritingOptions(writing.copy(highlighterSize = it)) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((argb, label) in highlighterColors) {
+                        FilterChip(
+                            selected = writing.highlighterArgb == argb,
+                            onClick = { onWritingOptions(writing.copy(highlighterArgb = argb)) },
+                            enabled = !state.penColors.isLoading,
+                            leadingIcon = { Surface(Modifier.size(18.dp), shape = CircleShape, color = Color(argb)) {} },
+                            label = { Text(stringResource(label)) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+                if (state.penColors.saveFailed) {
                     Text(stringResource(R.string.editor_colors_save_failed), color = MaterialTheme.colorScheme.error)
                     TextButton(onRetryColors) { Text(stringResource(R.string.editor_retry_save_action)) }
                 }

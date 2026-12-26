@@ -28,7 +28,38 @@ class MagicPenUiTest {
     @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
     @javax.inject.Inject lateinit var repository:DocumentRepository
     private val instrumentation=InstrumentationRegistry.getInstrumentation()
-    @Before fun inject() { check(instrumentation.targetContext.packageName.endsWith(".xoppproof"));hilt.inject() }
+    @Before fun inject() { check(instrumentation.targetContext.packageName.endsWith(".xoppproof") || instrumentation.targetContext.packageName.endsWith(".xoppexportproof"));hilt.inject() }
+    @Test fun fixedWidthAndHighlighterCommitIndependentMarks():Unit=runBlocking {
+        val title="Synthetic tools ${System.nanoTime()}"
+        val id=(repository.createBlankDocument(title) as CreateDocumentOutcome.Created).documentId
+        val session=(repository.openDocument(id) as OpenDocumentOutcome.Opened).session
+        compose.waitUntil(15000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Open note $title").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("pen_tool").fetchSemanticsNodes().isNotEmpty() }
+        fun line(y:Float)=compose.runOnIdle {
+            val ink=checkNotNull(findInk(compose.activity.window.decorView))
+            draw(ink,List(31) { i -> ink.width*.4f+i*ink.width*.2f/30 to ink.height*y })
+        }
+        compose.onNodeWithTag("pen_tool").performTouchInput { longClick() }
+        compose.onNodeWithText("Regular").performClick()
+        compose.onNodeWithText("Fixed width").performClick().assertIsSelected()
+        compose.onNodeWithContentDescription("Continuous line").performClick()
+        compose.onNodeWithTag("pen_tool").performClick()
+        line(.4f)
+        compose.waitUntil(15000) { session.state.value.document.pages.single().layers.single().elements.size==1 }
+        compose.onNodeWithTag("highlighter_tool").performTouchInput { longClick() }
+        compose.onNodeWithText("Green").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("highlighter_tool").performClick()
+        line(.5f)
+        line(.6f)
+        compose.waitUntil(15000) { session.state.value.document.pages.single().layers.single().elements.size==3 }
+        val saved=checkNotNull(repository.durableSnapshot(id)).pages.single().layers.single().elements
+        val marks=saved.map { it as DocumentElement.NativeStroke }
+        assertFalse(marks.first().highlighter)
+        assertTrue(marks.drop(1).all { it.highlighter && it.colorArgb==0x7F57ED89L && it.baseWidth>marks.first().baseWidth })
+        assertTrue(marks.all { it.segmentWidths.isEmpty() && it.sourceInk!!.samples.map { s -> s.pressure }.distinct().size>1 })
+    }
+
     @Test fun menuAndStylusCaptureRecognizeContinuousAndDottedShapes():Unit=runBlocking {
         val title="Synthetic Magic UI proof ${System.nanoTime()}"
         val id=(repository.createBlankDocument(title) as CreateDocumentOutcome.Created).documentId

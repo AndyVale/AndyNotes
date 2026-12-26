@@ -1,5 +1,6 @@
 package com.andyvale.notetaking.feature.editor
 
+import com.andyvale.notetaking.core.contracts.WritingOptions
 import com.andyvale.notetaking.core.document.overflows
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -147,6 +148,7 @@ fun EditorRoute(
         onSelectTool = viewModel::selectTool,
         onSelectPenSize = viewModel::selectPenSize,
         onSelectLineStyle = viewModel::selectLineStyle,
+        onWritingOptions = viewModel::selectWritingOptions,
         onSelectPenMode = viewModel::selectPenMode,
         onInputActivityChanged = viewModel::setInputActive,
         onSelectEraserSize = viewModel::selectEraserSize,
@@ -210,6 +212,7 @@ fun EditorScreen(
     onRenameDocument: (String) -> Unit = {},
     onSelectPenColor: (Int) -> Unit = {},
     onInputActivityChanged: (Boolean) -> Unit = {},
+    onWritingOptions: (WritingOptions) -> Unit = {},
     onSelectPenMode: (com.andyvale.notetaking.core.document.PenMode) -> Unit = {},
     onSelectLineStyle: (com.andyvale.notetaking.core.document.LineStyle) -> Unit = {},
     onToggleFavoriteColor: (Int) -> Unit = {},
@@ -308,6 +311,7 @@ fun EditorScreen(
                 onSelectTool = { tool -> if(tool==InkTool.WRITING && state.textDraft!=null)Unit else leaveText { onSelectTool(tool) } },
                 onSelectPenSize = { size -> leaveText { onSelectPenSize(size) } },
                 onSelectLineStyle = onSelectLineStyle,
+                onWritingOptions = onWritingOptions,
                 onSelectPenMode = onSelectPenMode,
                 onSelectEraserSize = { size -> leaveText { onSelectEraserSize(size) } },
                 onSelectPenColor = { color -> if(state.textDraft!=null || state.selectedTool==InkTool.WRITING)onSelectPenColor(color) else leaveText { onSelectPenColor(color) } },
@@ -436,6 +440,7 @@ fun EditorScreen(
                             view.manualToolToken=state.manualToolToken
                             view.restorePenLatch(state.penButtonLatch)
                             view.stageRecognizedGeometry(state.recognizedGeometry)
+                            view.writingOptions = state.penColors.writing
                             view.penMode = state.penColors.penMode
                             view.lineStyle = state.penColors.lineStyle
                             view.penSize = state.penSize

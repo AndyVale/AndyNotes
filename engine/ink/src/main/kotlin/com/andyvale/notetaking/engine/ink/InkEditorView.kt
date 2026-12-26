@@ -1,5 +1,7 @@
 package com.andyvale.notetaking.engine.ink
 
+import com.andyvale.notetaking.core.document.StrokeTip
+import com.andyvale.notetaking.core.contracts.WritingOptions
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -225,6 +227,13 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             if(value==InkTool.STROKE_ERASER || value==InkTool.REGULAR_ERASER) selection.dismissPaste()
             refreshHoverPreview()
         }
+    var writingOptions = WritingOptions()
+        set(value) {
+            if (field == value) return
+            field = value
+            highlighterBrush = createHighlighterBrush()
+            refreshHoverPreview()
+        }
     var penSize: PenSize = PenSize.DEFAULT
         set(value) {
             if (field == value) return
@@ -287,8 +296,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private fun resumeDeferredInput() {
         post {
             while (deferredInput.isNotEmpty() && eraserGesture?.finished != true && awaitingEraserPage == null && !selection.isCommitting) {
-                val front=deferredInput.peekFirst()
-                if(front.config.tool!=InkTool.PEN && waitingForPen())break
+                val front=deferredInput.peekFirst() ?: break
+                if(!front.config.tool.drawsInk && waitingForPen())break
                 val next = deferredInput.removeFirst()
                 replayingInput=true
                 try { dispatchLogicalInput(next.event,next.config,next.continuation) } finally { replayingInput=false;next.event.recycle() }
@@ -552,11 +561,18 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         shortcutRouter.baseTool=tool;shortcutRouter.currentEraser=eraserTool
         val override=shortcutRouter.effective
         val selected=override?.tool ?: tool
-        return PenInputConfiguration(selected,override?.lasso ?: lassoSettings,penBrush,
+        val highlighting = selected == InkTool.HIGHLIGHTER
+        val tip = when {
+            highlighting -> StrokeTip.HIGHLIGHTER
+            writingOptions.fixedWidth -> StrokeTip.FIXED
+            else -> StrokeTip.PRESSURE
+        }
+        return PenInputConfiguration(selected,override?.lasso ?: lassoSettings,if (highlighting) highlighterBrush else penBrush,
             if(selected==InkTool.REGULAR_ERASER)regularEraserSize.radiusPoints else eraserSize.radiusPoints,
             if(eraserTool==InkTool.REGULAR_ERASER)regularEraserSize.radiusPoints else eraserSize.radiusPoints,
             override!=null,override==null && !shortcutRouter.configuredHeldSignal && !shortcutRouter.eraserSignalConfigured,
-            com.andyvale.notetaking.core.document.StrokePattern(lineStyle),penMode)
+            if (highlighting) com.andyvale.notetaking.core.document.StrokePattern() else com.andyvale.notetaking.core.document.StrokePattern(lineStyle),
+            if (highlighting) com.andyvale.notetaking.core.document.PenMode.REGULAR else penMode, tip)
     }
     private fun publishShortcut() {
         if((shortcutRouter.effective?.tool ?: tool)!=InkTool.WRITING)textToolGesture.cancel()
@@ -621,6 +637,9 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         isStylusScaleEnabled = false
     }
 
+    private fun createHighlighterBrush() = PressurePenBrush.create(
+        PenSize(writingOptions.highlighterSize).points, writingOptions.highlighterArgb or Color.BLACK, PEN_EPSILON_POINTS)
+    private var highlighterBrush = createHighlighterBrush()
     private var penBrush: Brush = createPenBrush(penSize)
 
     internal val viewportScaleForTesting: Float
@@ -962,7 +981,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private fun dispatchLogicalInput(event:MotionEvent,config:PenInputConfiguration,continuation:Boolean):Boolean {
         if(deferTextLasso(event,config,continuation))return true
         if(eraserGesture?.finished==true || awaitingEraserPage!=null || selection.isCommitting ||
-            (!replayingInput && deferredInput.isNotEmpty()) || (config.tool!=InkTool.PEN && waitingForPen())) {
+            (!replayingInput && deferredInput.isNotEmpty()) || (!config.tool.drawsInk && waitingForPen())) {
             deferredInput.addLast(QueuedInput(MotionEvent.obtain(event),config,continuation));return true
         }
         val previous=processingInput;val oldContinuation=continuingInput
@@ -1014,7 +1033,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             return true
         }
         if(textDraft!=null)return true
-        if(!continuingInput && pasteHold.onEvent(event,effectiveTool==InkTool.PEN || effectiveTool==InkTool.LASSO)) return true
+        if(!continuingInput && pasteHold.onEvent(event,effectiveTool.drawsInk || effectiveTool==InkTool.LASSO)) return true
         val selected=selection.ids.isNotEmpty()
         if (activeMode == null && (!continuingInput || effectiveTool==InkTool.LASSO) &&
             !(processingInput?.shortcut==true && (effectiveTool==InkTool.STROKE_ERASER || effectiveTool==InkTool.REGULAR_ERASER)) &&
@@ -1218,11 +1237,13 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             // Capture from DOWN so a real stroke never loses its first samples.
             dismissalTap=dismissedSelection
             if(dismissalTap)dismissalRegion.start(event,pointerIndex)
-            if((config.pattern.style!=com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS || config.penMode==com.andyvale.notetaking.core.document.PenMode.MAGIC)) {
+            if (config.tip != StrokeTip.PRESSURE ||
+                config.pattern.style != com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS ||
+                config.penMode == com.andyvale.notetaking.core.document.PenMode.MAGIC) {
                 val brush=config.brush ?: penBrush
                 patternedPen.start(event,pointerIndex,com.andyvale.notetaking.core.document.InkBrush(
                     com.andyvale.notetaking.core.document.InkBrushFamily.PRESSURE_PEN,brush.colorIntArgb.toLong() and 0xffffffffL,brush.size,brush.epsilon),
-                    config.pattern,requireNotNull(page).id,viewToDocument,config.penMode)
+                    config.pattern,requireNotNull(page).id,viewToDocument,config.penMode,config.tip)
                 return true
             }
             activeStrokeId = inProgressView.startStroke(
@@ -1587,14 +1608,14 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             hoverPreviewView.showEraser(
                 x = hoverX,
                 y = hoverY,
-                radius = (if (effectiveTool == InkTool.REGULAR_ERASER || (effectiveTool == InkTool.PEN && eraserTool == InkTool.REGULAR_ERASER)) regularEraserSize else eraserSize).radiusPoints * documentScale,
+                radius = (if (effectiveTool == InkTool.REGULAR_ERASER || (effectiveTool.drawsInk && eraserTool == InkTool.REGULAR_ERASER)) regularEraserSize else eraserSize).radiusPoints * documentScale,
             )
         } else {
             hoverPreviewView.showPen(
                 x = hoverX,
                 y = hoverY,
-                radius = penSize.points * documentScale / 2f,
-                color = penColorArgb,
+                radius = (if (effectiveTool == InkTool.HIGHLIGHTER) highlighterBrush.size else penSize.points) * documentScale / 2f,
+                color = if (effectiveTool == InkTool.HIGHLIGHTER) writingOptions.highlighterArgb else penColorArgb,
             )
         }
     }

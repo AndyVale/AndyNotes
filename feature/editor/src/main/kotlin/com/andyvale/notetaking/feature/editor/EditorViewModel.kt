@@ -1,5 +1,7 @@
 package com.andyvale.notetaking.feature.editor
 
+import com.andyvale.notetaking.core.document.StrokeTip
+import com.andyvale.notetaking.core.contracts.WritingOptions
 import com.andyvale.notetaking.core.document.withIdentity
 import com.andyvale.notetaking.core.document.FormulaConversion
 import com.andyvale.notetaking.core.document.conversionFingerprint
@@ -26,7 +28,7 @@ import com.andyvale.notetaking.core.contracts.OpenDocumentOutcome
 import com.andyvale.notetaking.core.contracts.SaveStatus
 import com.andyvale.notetaking.core.document.DocumentCommand
 import com.andyvale.notetaking.core.document.captureOrderOrNull
-import com.andyvale.notetaking.core.document.patterned
+import com.andyvale.notetaking.core.document.vectorStroke
 import com.andyvale.notetaking.core.document.DocumentElement
 import com.andyvale.notetaking.core.document.NoteDocument
 import com.andyvale.notetaking.core.document.NoteLayer
@@ -593,6 +595,7 @@ class EditorViewModel @AssistedInject constructor(
     }
 
     fun setInputActive(active:Boolean) { recognition?.setInputActive(active) }
+    fun selectWritingOptions(options: WritingOptions) = preferences.selectWritingOptions(options)
     fun selectPenMode(mode:com.andyvale.notetaking.core.document.PenMode) = preferences.selectPenMode(mode)
     fun selectLineStyle(style:com.andyvale.notetaking.core.document.LineStyle) = preferences.selectLineStyle(style)
 
@@ -657,8 +660,9 @@ class EditorViewModel @AssistedInject constructor(
             samples = capturedStroke.samples,
             captureOrder = nextCaptureOrder,
         )
-        val element:DocumentElement = if(capturedStroke.pattern.style!=com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS)
-            stroke.patterned(capturedStroke.pattern) else stroke
+        val element:DocumentElement = if (capturedStroke.tip != StrokeTip.PRESSURE ||
+            capturedStroke.pattern.style != com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS)
+            stroke.vectorStroke(capturedStroke.pattern, capturedStroke.tip) else stroke
         val command = if(element is DocumentElement.InkStroke)
             DocumentCommand.AddStroke(identityGenerator.nextIdentity(),page.id,layer.id,element)
         else DocumentCommand.EditElements(identityGenerator.nextIdentity(),page.id,emptyMap(),emptyMap(),mapOf(layer.id to listOf(element)))

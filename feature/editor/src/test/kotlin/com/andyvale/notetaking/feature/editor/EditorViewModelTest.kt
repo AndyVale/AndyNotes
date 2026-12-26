@@ -1,5 +1,6 @@
 package com.andyvale.notetaking.feature.editor
 
+import com.andyvale.notetaking.core.contracts.WritingOptions
 import com.andyvale.notetaking.core.document.DocumentHistory
 import com.andyvale.notetaking.core.document.HistoryDirection
 import com.andyvale.notetaking.core.contracts.HistorySubmission
@@ -60,6 +61,29 @@ class EditorViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test fun highlighterUndoAndRedoKeepTheOriginalPressureAndAlpha()=runTest(dispatcher.scheduler) {
+        val session=FakeDocumentSession(blankDocument())
+        val vm=EditorViewModel("document",FakeRepository(session),SequenceIds(),FakeColorPreferences())
+        runCurrent()
+        val source=stroke()
+        val mark=com.andyvale.notetaking.engine.ink.CapturedStroke(source.brush,source.samples,"page",
+            tip=com.andyvale.notetaking.core.document.StrokeTip.HIGHLIGHTER)
+        assertTrue(vm.addStroke(mark))
+        runCurrent()
+        fun marks()=session.state.value.document.pages.single().layers.single().elements
+        val saved=marks().single() as DocumentElement.NativeStroke
+        assertTrue(saved.highlighter)
+        assertEquals(127L,saved.colorArgb ushr 24)
+        assertEquals(source.samples,saved.sourceInk?.samples)
+        vm.setVisiblePages(setOf("page"))
+        vm.undo()
+        runCurrent()
+        assertTrue(marks().isEmpty())
+        vm.redo()
+        runCurrent()
+        assertEquals(saved,marks().single())
     }
 
     @Test fun patternedCaptureKeepsItsFrozenStyleAndSourceThroughUndoRedo()=runTest(dispatcher.scheduler) {
@@ -825,6 +849,7 @@ private class SequenceIds : IdentityGenerator {
 
 private class FakeColorPreferences : com.andyvale.notetaking.core.contracts.EditorPreferencesRepository {
     override val penColors = MutableStateFlow(com.andyvale.notetaking.core.contracts.PenColorState())
+    override fun selectWritingOptions(options: WritingOptions) { penColors.value=penColors.value.copy(writing=options) }
     override fun selectPenMode(mode:com.andyvale.notetaking.core.document.PenMode) { penColors.value=penColors.value.copy(penMode=mode) }
     override fun selectLineStyle(style: com.andyvale.notetaking.core.document.LineStyle) { penColors.value=penColors.value.copy(lineStyle=style) }
     override fun selectPenColor(argb: Int) { penColors.value = penColors.value.copy(colors = penColors.value.colors.select(argb)) }

@@ -14,7 +14,8 @@ import kotlin.math.hypot
 /** Incremental wet geometry: only new samples are processed; completed outlines are worker-owned. */
 internal class PatternedPenView(context:Context):View(context) {
     private data class Segment(val path:Path,val width:Float)
-    private class Capture(val brush:InkBrush,val pattern:StrokePattern,val pageId:String,val inputTransform:Matrix,val started:Long,val penMode:PenMode) {
+    private class Capture(val brush:InkBrush,val pattern:StrokePattern,val pageId:String,val inputTransform:Matrix,val started:Long,val penMode:PenMode,val tip:StrokeTip) {
+        val continuousPath = if (tip != StrokeTip.PRESSURE && pattern.style == LineStyle.CONTINUOUS) Path() else null
         val samples=ArrayList<StrokeSample>()
         val segments=ArrayList<Segment>()
         var distance=0.0
@@ -27,8 +28,8 @@ internal class PatternedPenView(context:Context):View(context) {
     val isCapturing get()=active!=null
     init { importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO }
     fun setTransform(value:Matrix) { transform.set(value);invalidate() }
-    fun start(event:MotionEvent,index:Int,brush:InkBrush,pattern:StrokePattern,pageId:String,input:Matrix,penMode:PenMode=PenMode.REGULAR) {
-        active=Capture(brush,pattern,pageId,Matrix(input),event.eventTime,penMode)
+    fun start(event:MotionEvent,index:Int,brush:InkBrush,pattern:StrokePattern,pageId:String,input:Matrix,penMode:PenMode=PenMode.REGULAR,tip:StrokeTip=StrokeTip.PRESSURE) {
+        active=Capture(brush,pattern,pageId,Matrix(input),event.eventTime,penMode,tip)
         append(event,index)
     }
     fun append(event:MotionEvent,index:Int) {
@@ -47,9 +48,15 @@ internal class PatternedPenView(context:Context):View(context) {
             val previous=capture.samples.lastOrNull()
             if(previous==sample)continue
             capture.samples.add(sample)
+            val path = capture.continuousPath
+            if (path != null) {
+                if (previous == null) path.moveTo(sample.xPoints, sample.yPoints)
+                path.lineTo(sample.xPoints, sample.yPoints)
+                continue
+            }
             val a=previous ?: sample
             val vector=DocumentElement.NativeStroke("wet",listOf(NativePoint(a.xPoints,a.yPoints),NativePoint(sample.xPoints,sample.yPoints)),
-                capture.brush.sizePoints,listOf(pressurePenWidth(capture.brush.sizePoints,a.pressure)),capture.brush.colorArgb and 0xffffffffL,false,capture.pattern.advanced(capture.distance))
+                capture.brush.sizePoints,if (capture.tip == StrokeTip.FIXED) emptyList() else listOf(pressurePenWidth(capture.brush.sizePoints,a.pressure)),capture.brush.colorArgb and 0xffffffffL,false,capture.pattern.advanced(capture.distance))
             vector.visibleMarks().forEach { mark ->
                 val path=Path().apply { moveTo(mark.points.first().x,mark.points.first().y);mark.points.drop(1).forEach { lineTo(it.x,it.y) } }
                 capture.segments.add(Segment(path,mark.segmentWidths.firstOrNull() ?: mark.baseWidth))
@@ -62,7 +69,7 @@ internal class PatternedPenView(context:Context):View(context) {
         append(event,index)
         val capture=active ?: return null
         active=null;pending.add(capture)
-        return CapturedStroke(capture.brush,capture.samples,capture.pageId,capture.pattern,capture.penMode)
+        return CapturedStroke(capture.brush,capture.samples,capture.pageId,capture.pattern,capture.penMode,capture.tip)
     }
     fun reject(samples:List<StrokeSample>) { pending.removeAll { it.samples===samples };invalidate() }
     fun cancel() { active=null;invalidate() }
@@ -78,6 +85,14 @@ internal class PatternedPenView(context:Context):View(context) {
             concat(transform)
             fun draw(capture:Capture) {
                 paint.color=capture.brush.colorArgb.toInt()
+                val highlight = capture.tip == StrokeTip.HIGHLIGHTER
+                paint.alpha = if (highlight) 127 else 255
+                paint.blendMode = if (highlight) android.graphics.BlendMode.MULTIPLY else android.graphics.BlendMode.SRC_OVER
+                // One path keeps self-overlap translucent, just like the committed vector.
+                capture.continuousPath?.let {
+                    paint.strokeWidth = capture.brush.sizePoints
+                    drawPath(it, paint)
+                }
                 capture.segments.forEach { segment -> paint.strokeWidth=segment.width;drawPath(segment.path,paint) }
             }
             pending.forEach(::draw);active?.let(::draw)
