@@ -32,8 +32,17 @@ unprepared page. Both suites use synthetic input.
 The user’s physical check in **NoteTaking XOPP proof** found stable first
 strokes, zoom and page transitions in Scroll pages. Resting a palm before
 and during writing, erasing rapid dashed and dotted strokes, and keyboard
-positioning also worked in that check. Separate Single page and large-PDF
-checks and the user’s Xournal++ round trip remain open.
+positioning also worked in that check. The user also confirmed the Xournal++
+export and reimport workflow on their example. Coverage remains limited to the
+[tested subset](xopp-export.md). A separate Single page check, TalkBack and
+larger system fonts remain open.
+
+On a large PDF, the user found annotation responsive once the page loaded.
+Page loading and long-distance navigation remain slow. Two requested controls
+are pending for large documents. A side scrollbar should let the user scrub
+quickly across pages in Scroll pages. Tapping the current page number should
+allow a direct jump by entering a one-based page number. Check both with a
+jump to page 170 and measure loading separately from writing responsiveness.
 
 To repeat the viewport check in either page mode, zoom and pan down before the
 first stroke. Pause for the first save, write again and check that the paper
@@ -41,15 +50,16 @@ stays under the tip. Use Previous and Next to confirm intentional navigation.
 
 The user confirmed [button shortcuts](pen-buttons.md) after identification,
 Plain and Markdown resize handles, cross-page lasso rendering and the balance
-between straight and curved [Magic arrows](magic-pen.md). Two physical checks remain.
-Draw open and triangular heads on fast, curved arrows and check the intended
-style. After a [cross-page move](imported-lasso-loading.md) using the pen
-button, tap outside the selection once with the pen or one finger. The
-selection should clear without ink. With both pages visible, one two-finger
-double-tap should reverse the move. The user confirmed Undo outside the
-paper. Page gaps and margins accept the gesture, the toolbar is excluded.
+between straight and curved [Magic arrows](magic-pen.md). The user found the
+updated recognition sufficient and confirmed that the extra Undo after a
+[cross-page move](imported-lasso-loading.md) was resolved. Two-finger
+double-tap Undo works on paper, in page gaps and in margins. The toolbar
+is excluded.
 
 ## Text and selection controls
+
+Duplicate selects the new copies so the next drag leaves the originals in place.
+The editor surface regression covers mixed groups in both page modes.
 
 With Text selected, drag a field with one finger to move it, including while
 the keyboard is open. A tap opens a saved field or positions the caret in an
