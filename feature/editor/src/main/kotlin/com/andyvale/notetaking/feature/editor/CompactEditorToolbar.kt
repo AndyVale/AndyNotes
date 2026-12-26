@@ -71,14 +71,6 @@ import com.andyvale.notetaking.engine.ink.InkTool
 import com.andyvale.notetaking.engine.ink.PenSize
 import kotlin.math.roundToInt
 
-private val highlighterColors = listOf(
-    0x7FFFF000 to R.string.highlight_yellow,
-    0x7F57ED89 to R.string.highlight_green,
-    0x7F55CFFF to R.string.highlight_blue,
-    0x7FFF74BA to R.string.highlight_pink,
-    0x7FFFA033 to R.string.highlight_orange,
-)
-
 /** Tools supply their own popup content; page actions do not reserve permanent settings rows. */
 @Composable
 internal fun CompactEditorToolbar(
@@ -166,30 +158,13 @@ internal fun CompactEditorToolbar(
         }
         EditorToolRow(singleToolRow,Modifier.fillMaxWidth().padding(horizontal = 24.dp)
             .dismissOnFilteredContact { onOpenTool(null) }) {
-            val writing = state.penColors.writing
             ToolMenuButton("pen_tool", stringResource(R.string.editor_pen_tool), R.drawable.ic_pen,
                 selected = effectiveTool == InkTool.PEN, expanded = openTool == "pen",
                 onClick = { onSelectTool(InkTool.PEN); onOpenTool(null) },
                 onLongClick = { if(state.textDraft==null && effectiveTool!=InkTool.WRITING)onSelectTool(InkTool.PEN); onOpenTool("pen") }) {
-                Text(stringResource(R.string.editor_pen_mode), style = MaterialTheme.typography.labelMedium)
-                PenModeSelector(state.penColors.penMode,!state.penColors.isLoading,onSelectPenMode)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (fixed in listOf(false, true)) {
-                        FilterChip(
-                            selected = writing.fixedWidth == fixed,
-                            onClick = { onWritingOptions(writing.copy(fixedWidth = fixed)) },
-                            enabled = !state.penColors.isLoading,
-                            label = { Text(stringResource(if (fixed) R.string.editor_fixed_width else R.string.editor_pressure)) },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                        )
-                    }
-                }
-                PenLineStyleSelector(state.penColors.lineStyle,!state.penColors.isLoading,onSelectLineStyle)
-                ToolSizeSlider(state.penSize.value, stringResource(R.string.editor_pen_size_value, state.penSize.value),
-                    "pen_size_slider") { onSelectPenSize(PenSize(it)) }
-                PenColorMenu(state.penColors, onSelectPenColor, onToggleFavoriteColor, onRetryColors,
-                    sizeSaveFailed=state.toolSizes.saveFailed,
-                    selectionActive = selectionActive, selectionColor = selectionColor)
+                DrawingMenu(state, false, selectionActive, selectionColor, onSelectPenColor,
+                    onToggleFavoriteColor, onRetryColors, onWritingOptions, onSelectPenMode,
+                    onSelectLineStyle, onSelectPenSize)
             }
             if (state.penColors.colors.favorites.isNotEmpty()) {
                 PinnedColorStrip(state.penColors, pinnedSlots,
@@ -226,17 +201,9 @@ internal fun CompactEditorToolbar(
                 selected = effectiveTool == InkTool.HIGHLIGHTER, expanded = openTool == "highlighter",
                 onClick = { onSelectTool(InkTool.HIGHLIGHTER); onOpenTool(null) },
                 onLongClick = { onSelectTool(InkTool.HIGHLIGHTER); onOpenTool("highlighter") }) {
-                ToolSizeSlider(writing.highlighterSize, stringResource(R.string.editor_highlighter_size, writing.highlighterSize),
-                    "highlighter_size_slider") { onWritingOptions(writing.copy(highlighterSize = it)) }
-                Row {
-                    for ((argb, label) in highlighterColors) {
-                        val rgb = argb or 0xFF000000.toInt()
-                        PenColorSwatch(rgb, if (selectionActive) selectionColor else toolColor,
-                            !state.penColors.isLoading, onSelectPenColor, "highlight_${hexColor(rgb)}", stringResource(label))
-                    }
-                }
-                PenColorMenu(state.penColors, onSelectPenColor, onToggleFavoriteColor, onRetryColors,
-                    selectionActive = selectionActive, selectionColor = selectionColor, toolColor = toolColor)
+                DrawingMenu(state, true, selectionActive, selectionColor, onSelectPenColor,
+                    onToggleFavoriteColor, onRetryColors, onWritingOptions, onSelectPenMode,
+                    onSelectLineStyle, onSelectPenSize)
             }
             ToolMenuButton("lasso_tool", stringResource(R.string.editor_lasso_tool), R.drawable.ic_lasso,
                 selected = effectiveTool == InkTool.LASSO, expanded = openTool == "lasso",
@@ -350,7 +317,7 @@ internal fun ToolMenuButton(tag: String, name: String, icon: Int, selected: Bool
             val maxHeight = with(density) { window.height.toDp() - 120.dp }.coerceAtLeast(96.dp)
             Popup(popupPositionProvider = ToolPopupPosition(margin), onDismissRequest = {},
                 properties = PopupProperties(focusable = false, dismissOnClickOutside = false)) {
-                Surface(modifier = Modifier.width(with(density) { (window.width - margin * 2).toDp() }.coerceAtMost(320.dp))
+                Surface(modifier = Modifier.width(with(density) { (window.width - margin * 2).toDp() }.coerceAtMost(368.dp))
                     .heightIn(max = maxHeight).testTag("tool_menu"),
                     shape = MaterialTheme.shapes.medium, tonalElevation = 4.dp, shadowElevation = 6.dp) {
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { content() }
@@ -371,7 +338,7 @@ internal class ToolPopupPosition(private val margin: Int) : PopupPositionProvide
 }
 
 @Composable
-private fun ToolSizeSlider(value: Int, label: String, tag: String, onChange: (Int) -> Unit) {
+internal fun ToolSizeSlider(value: Int, label: String, tag: String, onChange: (Int) -> Unit) {
     Text(label, style = MaterialTheme.typography.labelMedium)
     Slider(value.toFloat(), { onChange(it.roundToInt()) }, valueRange = 0f..100f, steps = 99,
         modifier = Modifier.fillMaxWidth().testTag(tag))

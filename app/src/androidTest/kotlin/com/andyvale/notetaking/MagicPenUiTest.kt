@@ -41,13 +41,17 @@ class MagicPenUiTest {
             draw(ink,List(31) { i -> ink.width*.4f+i*ink.width*.2f/30 to ink.height*y })
         }
         compose.onNodeWithTag("pen_tool").performTouchInput { longClick() }
-        compose.onNodeWithText("Regular").performClick()
-        compose.onNodeWithText("Fixed width").performClick().assertIsSelected()
-        compose.onNodeWithContentDescription("Continuous line").performClick()
+        compose.onNodeWithTag("stroke_settings").performScrollTo().performClick()
+        compose.onNodeWithText("Regular").performScrollTo().performClick()
+        compose.onNodeWithText("Fixed width").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithContentDescription("Continuous line").performScrollTo().performClick()
         compose.onNodeWithTag("pen_tool").performClick()
         line(.4f)
         compose.waitUntil(15000) { session.state.value.document.pages.single().layers.single().elements.size==1 }
         compose.onNodeWithTag("highlighter_tool").performTouchInput { longClick() }
+        compose.onNodeWithTag("stroke_settings").performScrollTo().performClick()
+        compose.onNodeWithText("Regular").performScrollTo().performClick()
+        compose.onNodeWithText("Fixed width").performScrollTo().performClick()
         compose.onNodeWithTag("highlight_57ED89").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithTag("highlighter_tool").performClick()
         line(.5f)
@@ -60,6 +64,28 @@ class MagicPenUiTest {
         assertFalse(marks.first().highlighter)
         assertTrue(marks.drop(1).all { it.highlighter && it.baseWidth>marks.first().baseWidth })
         assertEquals(listOf(0x7F57ED89L, 0x7F1565C0L),marks.drop(1).map { it.colorArgb })
+        fun configureHighlight(mode: String) {
+            compose.onNodeWithTag("highlighter_tool").performTouchInput { longClick() }
+            compose.onNodeWithTag("stroke_settings").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("Dashed line").assertDoesNotExist()
+            compose.onNodeWithText(mode).performScrollTo().performClick()
+            compose.onNodeWithText("Pressure").performScrollTo().performClick()
+            compose.onNodeWithTag("highlighter_tool").performClick()
+        }
+        configureHighlight("Regular")
+        line(.7f)
+        compose.waitUntil(15000) { session.state.value.document.pages.single().layers.single().elements.size == 4 }
+        configureHighlight("Magic")
+        line(.3f)
+        compose.waitUntil(15000) {
+            val elements = session.state.value.document.pages.single().layers.single().elements
+            elements.size == 5 && (elements.last() as? DocumentElement.NativeStroke)?.recognition != null
+        }
+        val highlights = checkNotNull(repository.durableSnapshot(id)).pages.single().layers.single().elements
+            .takeLast(2).map { it as DocumentElement.NativeStroke }
+        assertTrue(highlights.all { it.highlighter && it.colorArgb == 0x7F1565C0L && it.pattern.style == LineStyle.CONTINUOUS })
+        assertTrue(highlights.first().segmentWidths.distinct().size > 1)
+        assertEquals(ShapeKind.LINE, highlights.last().recognition?.geometry?.kind)
         assertTrue(marks.all { it.segmentWidths.isEmpty() && it.sourceInk!!.samples.map { s -> s.pressure }.distinct().size>1 })
     }
 
@@ -71,8 +97,9 @@ class MagicPenUiTest {
         compose.onNodeWithContentDescription("Open note $title").performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithTag("pen_tool").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("pen_tool").performTouchInput { longClick() }
-        compose.onNodeWithText("Magic").performClick().assertIsSelected()
-        compose.onNodeWithContentDescription("Continuous line").performClick().assertIsSelected()
+        compose.onNodeWithTag("stroke_settings").performScrollTo().performClick()
+        compose.onNodeWithText("Magic").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithContentDescription("Continuous line").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithTag("pen_tool").performClick()
         compose.runOnIdle {
             val ink=checkNotNull(findInk(compose.activity.window.decorView))
@@ -80,8 +107,9 @@ class MagicPenUiTest {
         }
         compose.waitUntil(15000) { (session.state.value.document.pages.single().layers.single().elements.singleOrNull() as? DocumentElement.NativeStroke)?.recognition?.geometry?.kind==ShapeKind.LINE }
         compose.onNodeWithTag("pen_tool").performTouchInput { longClick() }
-        compose.onNodeWithText("Magic").assertIsSelected()
-        compose.onNodeWithContentDescription("Dotted line").performClick().assertIsSelected()
+        compose.onNodeWithTag("stroke_settings").performScrollTo().performClick()
+        compose.onNodeWithText("Magic").performScrollTo().assertIsSelected()
+        compose.onNodeWithContentDescription("Dotted line").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithTag("pen_tool").performClick()
         compose.runOnIdle {
             val ink=checkNotNull(findInk(compose.activity.window.decorView))
@@ -95,8 +123,9 @@ class MagicPenUiTest {
         assertEquals(listOf(LineStyle.CONTINUOUS,LineStyle.DOTTED),shapes.map { it.pattern.style })
         assertEquals(listOf(31,97),shapes.map { it.recognition!!.original.samples.size })
         compose.onNodeWithTag("pen_tool").performTouchInput { longClick() }
-        compose.onNodeWithText("Magic").assertIsSelected()
-        compose.onNodeWithContentDescription("Dotted line").assertIsSelected()
+        compose.onNodeWithTag("stroke_settings").performScrollTo().performClick()
+        compose.onNodeWithText("Magic").performScrollTo().assertIsSelected()
+        compose.onNodeWithContentDescription("Dotted line").performScrollTo().assertIsSelected()
         compose.waitForIdle()
         val screenshot=checkNotNull(instrumentation.uiAutomation.takeScreenshot())
         try {
@@ -133,8 +162,9 @@ class MagicPenUiTest {
         compose.onNodeWithContentDescription("Open note $title").performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithTag("pen_tool").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("pen_tool").performTouchInput { longClick() }
-        compose.onNodeWithText("Magic").performClick()
-        compose.onNodeWithContentDescription("Dashed line").performClick()
+        compose.onNodeWithTag("stroke_settings").performScrollTo().performClick()
+        compose.onNodeWithText("Magic").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Dashed line").performScrollTo().performClick()
         compose.onNodeWithTag("pen_tool").performClick()
         var captured:com.andyvale.notetaking.engine.ink.CapturedStroke?=null
         var metrics=""

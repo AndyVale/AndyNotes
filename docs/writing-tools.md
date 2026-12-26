@@ -1,13 +1,21 @@
 # Writing tools
 
-Long-press **Pen** and choose **Pressure** (default) or **Fixed width**.
+Long-press **Pen** or **Highlighter** to preview a stroke and change its color
+or size. The star at the top right pins or unpins the active color. Its fill
+and the toolbar swatches show the result. A full palette holds 12 favorites.
+
+Open **Stroke settings** to choose Regular or Magic. The wand appears only in
+Magic mode. The preview keeps the same curve and uses simulated pressure.
+Thin strokes are enlarged to keep the preview readable. Pen offers line style
+above width behavior. Choose **Pressure** (pen default) or **Fixed width**.
 Either works with Regular or [Magic](magic-pen.md) and with Continuous,
 Dashed or Dotted lines. Changes apply to the next stroke. Fixed width
 uses the selected diameter throughout each mark, even as pressure varies.
 
 Tap **Highlighter** after Eraser to highlight. Long-press it to adjust its
 own size or choose a preset, a pinned or recent color, or a custom color
-using sliders or a hex value. It starts at size 80 in yellow. It always draws continuous marks. Regular and Fixed width are the defaults.
+using sliders or a hex value. It starts at size 80 in yellow. It always draws
+continuous marks. Regular and Fixed width are the defaults.
 Magic and Pressure are independent from the pen. Recognized shapes keep
 the highlight color and use average pressure in Pressure mode. The pen keeps
 its own settings. A single highlight uses multiply blending at alpha 127/255

@@ -159,9 +159,17 @@ class EditorScreenTest {
                 onWritingOptions={ state.value=state.value.copy(penColors=state.value.penColors.copy(writing=it)) })
         } }
         composeRule.onNodeWithTag("pen_tool").performTouchInput { longClick() }
-        composeRule.onNodeWithText("Fixed width").performClick()
+        composeRule.onNodeWithText("Fixed width").assertDoesNotExist()
+        composeRule.onNodeWithTag("stroke_settings").performScrollTo().performClick()
+        composeRule.onNodeWithText("Fixed width").performScrollTo().performClick()
         composeRule.onNodeWithTag("pen_tool").performClick()
         composeRule.onNodeWithTag("highlighter_tool").performTouchInput { longClick() }
+        composeRule.onNodeWithTag("stroke_settings").performScrollTo().performClick()
+        composeRule.onNodeWithText("Line style").assertDoesNotExist()
+        composeRule.onNodeWithText("Magic").performScrollTo().performClick()
+        composeRule.onNodeWithTag("magic_indicator").assertExists()
+        composeRule.onNodeWithText("Pressure").performScrollTo().performClick()
+        assertTrue(!state.value.penColors.writing.highlighterFixed)
         composeRule.onNodeWithTag("highlight_55CFFF").performScrollTo().performClick()
         assertEquals(InkTool.HIGHLIGHTER,state.value.selectedTool)
         assertTrue(state.value.penColors.writing.fixedWidth)

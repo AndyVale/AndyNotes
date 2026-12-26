@@ -3,6 +3,8 @@ package com.andyvale.notetaking.feature.editor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -43,10 +45,33 @@ import java.util.Locale
 internal fun PenColorMenu(state: PenColorState, onSelect: (Int) -> Unit,
     onToggleFavorite: (Int) -> Unit, onRetry: () -> Unit,
     selectionActive:Boolean=false,selectionColor:Int?=null,sizeSaveFailed:Boolean=false,
-    toolColor: Int = state.colors.selectedArgb) {
+    toolColor: Int = state.colors.selectedArgb,
+    title: String = stringResource(R.string.editor_pen_tool),
+    preview: @Composable () -> Unit = {}) {
     var custom by rememberSaveable { mutableStateOf(false) }
     val colors = state.colors
     val activeColor=if(selectionActive) selectionColor else toolColor
+    val pinned = toolColor in colors.favorites
+    val full = colors.favorites.size >= PenColorPreferences.MAX_FAVORITE_COLORS
+    val pinLabel = stringResource(if (pinned) R.string.editor_unpin_color else R.string.editor_pin_color)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        if (activeColor != null) {
+            Box(Modifier.size(20.dp).background(Color(activeColor), CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
+            Text("#" + hexColor(activeColor), Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelMedium)
+        }
+        if (!selectionActive) {
+            IconButton(onClick = { onToggleFavorite(toolColor) },
+                enabled = !state.isLoading && (pinned || !full),
+                modifier = Modifier.testTag("toggle_favorite_color")) {
+                Text(if (pinned) "★" else "☆", style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.semantics { contentDescription = pinLabel })
+            }
+        }
+    }
+    preview()
+    if (full && !selectionActive) Text(stringResource(R.string.editor_favorite_limit, PenColorPreferences.MAX_FAVORITE_COLORS),
+        style = MaterialTheme.typography.labelSmall)
     if(selectionActive) {
         Text(stringResource(if(selectionColor==null) R.string.editor_selection_mixed_colors else R.string.editor_selection_color),
             style=MaterialTheme.typography.labelLarge,modifier=Modifier.testTag("selection_color_indicator"))
@@ -61,22 +86,13 @@ internal fun PenColorMenu(state: PenColorState, onSelect: (Int) -> Unit,
         Text(stringResource(R.string.editor_favorite_colors), style = MaterialTheme.typography.labelMedium)
         ColorSwatches(colors.favorites, activeColor, !state.isLoading, onSelect, "favorite_colors")
     }
-    Text(stringResource(R.string.editor_recent_colors), style = MaterialTheme.typography.labelMedium)
-    ColorSwatches(colors.recent, activeColor, !state.isLoading, onSelect, "recent_colors")
-    if(!selectionActive) {
-        val selectedIsPinned = toolColor in colors.favorites
-        val favoritesFull = colors.favorites.size >= PenColorPreferences.MAX_FAVORITE_COLORS
-        TextButton(onClick = { onToggleFavorite(toolColor) },
-            enabled = !state.isLoading && (selectedIsPinned || !favoritesFull),
-            modifier = Modifier.testTag("toggle_favorite_color")) {
-            Text(stringResource(if (toolColor in colors.favorites) R.string.editor_unpin_color else R.string.editor_pin_color))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.editor_recent_colors), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+        TextButton(onClick = { custom = true }, enabled = !state.isLoading, modifier = Modifier.testTag("custom_color")) {
+            Text(stringResource(R.string.editor_custom_color))
         }
-        if (favoritesFull) Text(stringResource(R.string.editor_favorite_limit, PenColorPreferences.MAX_FAVORITE_COLORS),
-            style = MaterialTheme.typography.labelSmall)
     }
-    TextButton(onClick = { custom = true }, enabled = !state.isLoading, modifier = Modifier.testTag("custom_color")) {
-        Text(stringResource(R.string.editor_custom_color))
-    }
+    ColorSwatches(colors.recent, activeColor, !state.isLoading, onSelect, "recent_colors")
     if (custom) CustomPenColorDialog(activeColor ?: colors.selectedArgb, onDismiss = { custom = false }, onApply = {
         custom = false
         onSelect(it)

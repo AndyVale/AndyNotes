@@ -162,4 +162,8 @@
     <string name="highlight_blue">Blue</string>
     <string name="highlight_pink">Pink</string>
     <string name="highlight_orange">Orange</string>
+    <string name="stroke_settings">Stroke settings</string>
+    <string name="stroke_width_behavior">Width behavior</string>
+    <string name="stroke_line_style">Line style</string>
+    <string name="highlighter_presets">Highlighter presets</string>
 </resources>
