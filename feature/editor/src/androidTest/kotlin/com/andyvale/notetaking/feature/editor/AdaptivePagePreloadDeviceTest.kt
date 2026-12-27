@@ -171,11 +171,11 @@ class AdaptivePagePreloadDeviceTest {
         }
     }
 
-    private class FakePdf:PdfPageProvider {
+    private class FakePdf(private val width: Int = 64, private val height: Int = 64):PdfPageProvider {
         val renders=mutableMapOf<Int,Int>();val texts=mutableMapOf<Int,Int>()
         override suspend fun render(background:PageBackground.Pdf):Bitmap {
             delay(30);renders[background.pageIndex]=(renders[background.pageIndex]?:0)+1
-            return Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+            return Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
         }
         override suspend fun text(background:PageBackground.Pdf):PdfTextPage {
             delay(10);texts[background.pageIndex]=(texts[background.pageIndex]?:0)+1
@@ -200,6 +200,39 @@ class AdaptivePagePreloadDeviceTest {
             await(scenario) { it.preloadSnapshot.cachedPages==8 && it.surfaceReadyForTest() }
         }
     }
+    @Test fun distantPdfRevisitsReuseFullSizeBackgroundsInBothModes() {
+        val box = PdfBox(0.0, 0.0, 595.0, 842.0)
+        val geometry = PdfPageGeometry(box, box, 0, 1.0, 595.0, 842.0,
+            PdfTransform(1.0, 0.0, 0.0, -1.0, 0.0, 842.0))
+        val asset = PdfAssetReference("fixture", "asset", "0".repeat(64))
+        val pages = List(100) { page(it).copy(background = PageBackground.Pdf(asset, it, geometry)) }
+        for (scroll in listOf(false, true)) {
+            val provider = FakePdf(1448, 2048)
+            PreloadTestActivity.provider = provider
+            try {
+                ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+                    val budget = PreloadResources(64L * 1024 * 1024, admissionReserveBytes = 4L * 1024 * 1024)
+                    scenario.onActivity { it.surface.applyResourceStateForTesting(budget) }
+                    var navigation = 0L
+                    for (index in listOf(0, 49, 0, 49, 0, 49)) {
+                        val target = pages[index]
+                        scenario.onActivity {
+                            it.surface.showDocument(target, emptySet(), pages, scroll, target.id, ++navigation)
+                        }
+                        await(scenario) {
+                            it.ink.editingPageId == target.id && it.surfaceReadyForTest() &&
+                                provider.renders.containsKey(index + 1) && !it.preloadSnapshot.preparing
+                        }
+                        scenario.onActivity {
+                            assertTrue(it.surface.preloadSnapshot.retainedBytes <= budget.budgetBytes)
+                            assertEquals(1, provider.renders[index])
+                        }
+                    }
+                }
+            } finally { PreloadTestActivity.provider = null }
+        }
+    }
+
     @Test fun mixedPdfAndPaperReuseOneVisualAndTextCache() {
         val provider=FakePdf();PreloadTestActivity.provider=provider
         val geometry=PdfPageGeometry(PdfBox(0.0,0.0,595.0,842.0),PdfBox(0.0,0.0,595.0,842.0),0,1.0,595.0,842.0,PdfTransform(1.0,0.0,0.0,-1.0,0.0,842.0))

@@ -20,6 +20,56 @@ class EditorPagePreloaderTest {
             prepareText={ null }, nowMillis={ scope.testScheduler.currentTime },windowChanged={ allowed=it })
         init { cache.setResources(PreloadResources(2L*1024*1024));cache.updateDocument(pages,pages.first().id);cache.currentReady(PreparedEditorPage(pages.first(),PreparedInkPage.empty())) }
     }
+    @Test fun remoteRevisitsSurviveNearbyPreloadingAndOnlyFocusCountsAsUse() = runTest {
+        val h = Harness(this, 100, 1)
+        h.cache.setResources(PreloadResources(5L * 8192))
+        advanceUntilIdle()
+        fun visit(index: Int) {
+            val page = h.pages[index]
+            h.cache.updateDocument(h.pages, page.id)
+            h.cache.currentReady(h.cache.ready(page) ?: entry(page))
+        }
+        visit(49)
+        advanceUntilIdle()
+        repeat(3) {
+            for (index in listOf(0, 49)) {
+                assertNotNull(h.cache.ready(h.pages[index]))
+                visit(index)
+                advanceUntilIdle()
+                assertNotNull(h.cache.ready(h.pages[index + 1]))
+                assertTrue(h.cache.snapshot.retainedBytes <= h.cache.snapshot.budgetBytes)
+            }
+        }
+        visit(20)
+        repeat(20) { h.cache.updateDocument(h.pages, h.pages[20].id) }
+        visit(70)
+        advanceUntilIdle()
+        assertNull(h.cache.ready(h.pages[20]))
+        assertNotNull(h.cache.ready(h.pages[49]))
+        assertNotNull(h.cache.ready(h.pages[0]))
+        assertNotNull(h.cache.ready(h.pages[69]))
+        assertNotNull(h.cache.ready(h.pages[71]))
+        h.cache.setResources(PreloadResources(8192))
+        assertEquals(setOf(h.pages[70].id), h.allowed)
+        h.cache.close()
+    }
+
+    @Test fun agingKeepsTheLastVisitedPageAcrossAJump() = runTest {
+        val h = Harness(this, 100, 1)
+        h.cache.setResources(PreloadResources(3L * 8192))
+        for (index in 1..30) {
+            val page = h.pages[index]
+            h.cache.updateDocument(h.pages, page.id)
+            h.cache.currentReady(entry(page))
+        }
+        h.cache.updateDocument(h.pages, h.pages[80].id)
+        h.cache.currentReady(entry(h.pages[80]))
+        advanceUntilIdle()
+        assertNotNull(h.cache.ready(h.pages[30]))
+        assertNotNull(h.cache.ready(h.pages[81]))
+        h.cache.close()
+    }
+
     @Test fun uncachedScrollDestinationResumesPreloadingWhileEditingOwnerStaysBehind() = runTest {
         val h = Harness(this)
         val destination = h.pages[6]

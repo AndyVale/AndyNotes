@@ -61,8 +61,8 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
                 onScrollPosition(if (fits) ink.scrollFraction else null)
                 visibleIds=ids
                 if(viewportSelected!=selected) { viewportSelected=selected;selected?.let(onViewportPageChanged) }
-                selected?.let { cache.updateDocument(documentPages,it) }
-                cache.setDemand(ids.toSet(),latestPage?.id)
+                if (selected == null) cache.setDemand(ids.toSet(), latestPage?.id)
+                else cache.updateDocument(documentPages, selected, ids.toSet(), latestPage?.id)
                 refreshVisible();loadVisible()
             }
         }
@@ -135,8 +135,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         if(scroll) {
             visibleIds=ink.visibleStackPages
             if(!visibleIds.containsAll(pendingPageSwap))pendingPageSwap=emptySet()
-            cache.setDemand(visibleIds.toSet(),page.id)
-        } else cache.setDemand(emptySet(),null)
+        }
         ink.pagePublicationPending=pendingPageSwap.isNotEmpty()
         showPage(page,selection,pages)
         if(scroll) { refreshVisible();loadVisible() }
@@ -212,7 +211,10 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     fun showPage(page: NotePage, selection: Set<String>, pages: List<NotePage> = listOf(page)) {
         val moved = latestPage?.id != page.id
         latestPage = page; latestSelection = selection; documentPages = pages
-        cache.updateDocument(pages, if(scrollMode)viewportSelected?.takeIf { id -> pages.any { it.id==id } } ?: page.id else page.id)
+        if (scrollMode) {
+            val focus = viewportSelected?.takeIf { it in visibleIds } ?: page.id
+            cache.updateDocument(pages, focus, visibleIds.toSet(), page.id)
+        } else cache.updateDocument(pages, page.id, emptySet(), null)
         if (moved) { textLoading?.cancel();textLoading=null;failedText=null;resources.refresh(recover = true) }
         if(pendingPageSwap.isNotEmpty()) {
             loading?.cancel()

@@ -7,9 +7,24 @@ The requested page gets priority. After it is visible and input has been idle fo
 window is centered on the current page and clipped to document boundaries.
 Nearest missing pages come first; navigation direction breaks equal-distance
 ties. There is **no page-count or radius cap**: one expensive page or more than
-100 lightweight pages can be appropriate. Navigation recenters the window and
-releases distant resources. A ready page can be displayed without rebuilding its
-Ink geometry. A matching in-flight preparation can become the foreground request.
+100 lightweight pages can be appropriate. A ready page can be displayed
+without rebuilding its Ink geometry. A matching in-flight preparation can
+become the foreground request.
+
+Visible pages, the focused page and the editing owner have priority. Of the
+remaining byte budget, roughly half can retain already prepared pages by
+visit frequency, breaking ties by most recent focus. One visited page can
+exceed its share if it fits the remaining budget. Nearby preparation gets
+unused space, and spare capacity can keep more visited pages. This policy
+never fetches a distant page solely for its visit count. A change of focus
+counts once. Rebinding, text extraction and speculative loads do not count.
+Every 32 focus changes, counts halve, with a minimum of one for resident
+visited pages. The history is local to the editor session.
+
+A tablet regression alternates between pages 1 and 50 three times in each
+page mode with a 64 MiB budget and synthetic 1448 × 2048 backgrounds. It
+checks that each destination renders once and neighboring pages load too.
+The policy uses the existing full-resolution cache without preview tiers.
 
 The coordinator owns handwriting geometry/outlines, PDF backgrounds and PDF text
 under one budget. PDF text is lower priority than visual preparation. The PDF

@@ -45,6 +45,9 @@ internal class EditorPagePreloader(
     private data class Flight(val page:NotePage,val result:CompletableDeferred<PreparedEditorPage>)
     private var flight:Flight?=null
     private val cache = linkedMapOf<String, PreparedEditorPage>()
+    private data class Visit(val count: Int, val last: Long)
+    private val visits = hashMapOf<String, Visit>()
+    private var focusChanges = 0L
     private val estimates = hashMapOf<String, Pair<NotePage, PagePreparationCost>>()
     private val observed = hashMapOf<String, Pair<NotePage, PagePreparationCost>>()
     private val failures = hashSetOf<String>()
@@ -67,19 +70,44 @@ internal class EditorPagePreloader(
     val snapshot get() = PagePreloadSnapshot(cache.size, window.size, cache.values.sumOf { it.bytes } + viewportBytes,
         resources.budgetBytes, spent, worker?.isActive == true, flight!=null)
 
-    fun updateDocument(value: List<NotePage>, selected: String) {
-        if(closed)return
-        val index = value.indexOfFirst { it.id == selected }
+    fun updateDocument(
+        value: List<NotePage>, selected: String,
+        visible: Set<String> = demand, editing: String? = protectedPage,
+    ) {
+        if (closed) return
         val previousId = pages.getOrNull(current)?.id
-        if(pages === value && previousId == selected)return
+        if (pages === value && previousId == selected) {
+            setDemand(visible, editing)
+            return
+        }
+        // Change focus and pins together so a jump cannot evict its destination in between.
+        demand = visible
+        protectedPage = editing
+        if (pages !== value) {
+            indices = value.mapIndexed { i, page -> page.id to i }.toMap()
+            visits.keys.retainAll(indices.keys)
+        }
+        val index = indices[selected] ?: -1
         val moved=previousId != selected
         if (moved) {
+            if (index >= 0) {
+                focusChanges++
+                // Age old reading patterns without timers or rewarding speculative cache hits.
+                if (focusChanges % 32L == 0L) {
+                    visits.replaceAll { id, visit ->
+                        val minimum = if (id in cache) 1 else 0
+                        visit.copy(count = (visit.count / 2).coerceAtLeast(minimum))
+                    }
+                    visits.values.removeAll { it.count == 0 }
+                }
+                visits[selected] = Visit((visits[selected]?.count ?: 0) + 1, focusChanges)
+            }
             if (current >= 0 && index >= 0) direction = if (index >= current) 1 else -1
             episode++; spent = 0.0; failures.clear();textFailures.clear();lastInput=nowMillis()
             // Scroll focus may follow a completed two-page publication by a frame.
             foregroundLoading = value.getOrNull(index)?.let(::ready)==null
         }
-        pages = value; current = index;indices=value.mapIndexed { i,page -> page.id to i }.toMap()
+        pages = value; current = index
         if(moved || flight?.page?.let { inFlight -> value.none { sameSource(it,inFlight) } } == true)cancelWorker()
         val ids = indices.keys
         sourceChanged(cache.entries.filter { (id,entry) -> indices[id]?.let { !entry.matches(value[it]) } ?: true }.mapTo(HashSet()) { it.key })
@@ -149,7 +177,7 @@ internal class EditorPagePreloader(
         record(existing.copy(text = text), null); refreshWindow(); schedule()
     }
     fun close() {
-        closed = true; cancelWorker(force = true); cache.clear(); estimates.clear(); observed.clear(); failures.clear();textFailures.clear(); window = emptyList(); pages=emptyList();indices=emptyMap();current = -1;viewportBytes=0
+        closed = true; cancelWorker(force = true); cache.clear(); visits.clear(); estimates.clear(); observed.clear(); failures.clear();textFailures.clear(); window = emptyList(); pages=emptyList();indices=emptyMap();current = -1;viewportBytes=0
         windowChanged(emptySet())
     }
     private fun cancelWorker(force:Boolean=false) {
@@ -184,17 +212,19 @@ internal class EditorPagePreloader(
             override fun get(index:Int)=cost(pages[index]).let { if(index==current)it.copy(bytes=it.bytes+viewportBytes) else it }
         }
         val ready=cache.entries.mapNotNullTo(HashSet()) { (id,entry) -> indices[id]?.takeIf { entry.matches(pages[it]) } }
-        window = if(!foreground)listOfNotNull((protectedPage?.let(indices::get) ?: current).takeIf { it in pages.indices })
-            else PagePreloadPolicy.window(costs, current, ready, direction, allowed, spent)
-        if(foreground && demand.isNotEmpty()) {
-            val pinned=(demand+listOfNotNull(protectedPage)).mapNotNull(indices::get)
-            val pinnedBytes=pinned.sumOf { cost(pages[it]).bytes }
-            var available=(resources.budgetBytes-viewportBytes-pinnedBytes).coerceAtLeast(0)
-            val speculative=window.filter { index ->
-                if(index in pinned)false
-                else { val bytes=cost(pages[index]).bytes;if(bytes<=available) { available-=bytes;true } else false }
-            }
-            window=(pinned+speculative).distinct()
+        window = if (!foreground) {
+            listOfNotNull((protectedPage?.let(indices::get) ?: current).takeIf { it in pages.indices })
+        } else {
+            val nearby = PagePreloadPolicy.window(costs, current, ready, direction, allowed, spent)
+            val pinned = (demand + listOfNotNull(protectedPage)).mapNotNullTo(linkedSetOf(), indices::get)
+            if (current in pages.indices) pinned += current
+            val ranked = visits.entries.asSequence()
+                .filter { indices[it.key] in ready && indices[it.key] !in pinned }
+                .sortedWith(compareByDescending<Map.Entry<String, Visit>> { it.value.count }
+                    .thenByDescending { it.value.last })
+                .map { indices.getValue(it.key) }
+                .toList()
+            PagePreloadPolicy.retain(costs, pinned, nearby, ranked, ready, resources)
         }
         val ids = window.mapTo(LinkedHashSet()) { pages[it].id }
         cache.keys.retainAll(ids)

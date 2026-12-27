@@ -50,6 +50,38 @@ internal object PagePreloadPolicy {
         return result
     }
 
+    /** Visible resources win. Share the remaining bytes between visits and nearby work.
+     * A retained page is never fetched just because it has a high visit count. */
+    fun retain(
+        costs: List<PagePreparationCost>, pinned: Set<Int>, nearby: List<Int>,
+        ranked: List<Int>, ready: Set<Int>, resources: PreloadResources,
+    ): List<Int> {
+        val retained = LinkedHashSet(pinned)
+        var free = (resources.budgetBytes - pinned.sumOf { costs[it].bytes }).coerceAtLeast(0)
+        val visitBudget = free / 2
+        // Allow one full page when half the available space would only fit a fraction.
+        for (index in ranked) {
+            val bytes = costs[index].bytes
+            if (bytes <= free && (retained.size == pinned.size || free - bytes >= visitBudget)) {
+                retained += index
+                free -= bytes
+            }
+        }
+        for (index in nearby) {
+            if (index in retained) continue
+            val reserve = if (index in ready) 0L else resources.admissionReserveBytes
+            if (costs[index].bytes <= free - reserve) {
+                retained += index
+                free -= costs[index].bytes
+            }
+        }
+        // Lend unused space back to previously visited pages, e.g. under power saving.
+        for (index in ranked) {
+            if (costs[index].bytes <= free && retained.add(index)) free -= costs[index].bytes
+        }
+        return retained.toList()
+    }
+
     /** First-use hint; prepared public geometry refines bytes and measured work refines scheduling. */
     fun estimate(page: NotePage): PagePreparationCost {
         var samples = 0L
