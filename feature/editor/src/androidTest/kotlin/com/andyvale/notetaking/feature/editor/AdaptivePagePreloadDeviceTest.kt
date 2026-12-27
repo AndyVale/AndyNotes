@@ -18,6 +18,37 @@ import org.junit.Test
 
 /** Only synthetic pages in a separate test APK; no production repository or assets. */
 class AdaptivePagePreloadDeviceTest {
+    @Test fun denseInkAppearsBeforeEditableMeshesInBothModes() {
+        PreloadTestActivity.provider=null
+        for(scroll in listOf(false,true)) {
+            val target=page(1,1800)
+            var displayed=emptySet<String>()
+            ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+                val start=SystemClock.elapsedRealtime()
+                scenario.onActivity {
+                    it.surface.applyResourceStateForTesting(PreloadResources(96L*1024*1024))
+                    it.surface.onDisplayedPagesChanged={ ids -> displayed=ids }
+                    it.surface.showDocument(target,emptySet(),listOf(target),scroll,target.id,0)
+                }
+                await(scenario) { target.id in it.previewIds }
+                val preview=SystemClock.elapsedRealtime()-start
+                scenario.onActivity {
+                    val surface=it.surface
+                    assertTrue(displayed.isEmpty())
+                    val image=Bitmap.createBitmap(surface.width,surface.height,Bitmap.Config.ARGB_8888)
+                    surface.draw(android.graphics.Canvas(image))
+                    val pixels=IntArray(image.width*image.height)
+                    image.getPixels(pixels,0,image.width,0,0,image.width,image.height)
+                    assertTrue("No preview ink",pixels.count { c -> Color.blue(c)>Color.red(c)+20 }>100)
+                    image.recycle()
+                }
+                await(scenario) { target.id in displayed && it.previewIds.isEmpty() }
+                instrumentation.sendStatus(2,android.os.Bundle().apply {
+                    putString("ink","scroll=$scroll preview=$preview editable=${SystemClock.elapsedRealtime()-start}")
+                })
+            }
+        }
+    }
     private val instrumentation=InstrumentationRegistry.getInstrumentation()
     private fun page(i:Int,count:Int=0):NotePage {
         val blank=DocumentFactory.blankA4("fixture","page-$i","layer-$i",0).pages.single()

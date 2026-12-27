@@ -14,7 +14,7 @@ the build they evaluated. A passing test does not grant product approval.
 
 ## Storage and rendering performance roadmap
 
-Milestones 1 and 2 are approved and milestone 3 is in review. Review each against the same tablet
+Milestones 1–3 are approved and milestone 4 is in review. Review each against the same tablet
 fixtures before moving to the next.
 
 1. **Binary stroke storage.** Replace embedded stroke and recognition JSON,
@@ -41,6 +41,28 @@ fixtures before moving to the next.
    verification. If conversion proves infeasible, offer explicit PDF export
    for visual preservation before retirement. PDF cannot preserve full
    editability or pen history.
+
+### Progressive handwriting display
+
+On a foreground miss, eligible pages with at least 500 opaque pressure
+strokes can show a read-only bitmap while editable geometry loads. The
+bitmap uses a 1,024 pixel long edge and mean pressure width per stroke.
+It is never saved or used for selection. The full renderer restores exact
+pressure variation. Paper previews release their memory reservation after
+the visible pages are ready.
+
+The preview needs enough cache space and a verified page. It skips pages
+with text, graphics, patterned vectors, XOPP paper, over 500,000 pen samples
+or over 10,000 native vector points. PDF pages need a background preview.
+These cases retain the normal rendering path.
+
+On the TCL tablet the release editor test
+`denseInkAppearsBeforeEditableMeshesInBothModes` checked visible ink and
+excluded previews from editable history scope. With 1,800 synthetic strokes,
+preview and editable times were 264 and 590 ms in single-page mode and
+287 and 542 ms in scroll mode in the final run. Timings start at page
+binding and exclude storage. Four full pages fit again in the separate
+64 MiB cache test after the preview handoff.
 
 ### Stroke geometry preparation
 

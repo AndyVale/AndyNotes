@@ -14,7 +14,9 @@ internal data class PreparedEditorPage(
     val bitmap: Bitmap? = null,
     val text: PdfTextPage? = null,
     val preparationWorkMillis:Double = 0.0,
+    val rasterOnly:Boolean = false,
 ) {
+    val displayPage = if(rasterOnly)source.copy(layers=source.layers.map { it.copy(elements=emptyList()) }) else source
     val bytes: Long = ink.estimatedBytes + (bitmap?.allocationByteCount?.toLong() ?: 0L) +
         (text?.glyphs?.size?.toLong() ?: 0L) * 64 + 4096
     fun matches(page: NotePage) = source.layers === page.layers && source.background == page.background &&
@@ -152,7 +154,7 @@ internal class EditorPagePreloader(
     fun ready(page: NotePage): PreparedEditorPage? = cache[page.id]?.takeIf { it.matches(page) }
     fun preview(page: NotePage) = previews[page.id]?.takeIf { it.matches(page) }
 
-    fun canPreview(page: NotePage) = foreground && !closed && page.background is PageBackground.Pdf &&
+    fun canPreview(page: NotePage) = foreground && !closed && (page.background is PageBackground.Pdf || page.dense()) &&
         previewLimit >= 1024 * 1024 && preparePreview != null
 
     fun rememberPreview(entry: PreparedEditorPage) {
@@ -240,8 +242,16 @@ internal class EditorPagePreloader(
     private fun refreshWindow() {
         if(closed)return
         val focused = pages.getOrNull(current)
-        previewLimit = if (foreground && preparePreview != null && focused?.background is PageBackground.Pdf)
-            resources.budgetBytes / 8 else 0L
+        // Paper previews are only useful while visible meshes are missing.
+        // Return their allocation to the full page window after publication.
+        fun pendingInk(page:NotePage?) = page!=null && page.dense() && ready(page)==null
+        previewLimit = when {
+            !foreground || preparePreview==null -> 0L
+            focused?.background is PageBackground.Pdf -> resources.budgetBytes / 8
+            pendingInk(focused) || demand.any { pendingInk(indices[it]?.let(pages::get)) } ->
+                minOf(resources.budgetBytes / 8, 4L*1024*1024+8192)
+            else -> 0L
+        }
         trimPreviews()
         val allowed = resources.copy(budgetBytes = resources.budgetBytes - previewLimit)
         // Lazy costs avoid scanning ink on distant pages that cannot fit the window.
@@ -360,3 +370,5 @@ internal class EditorPagePreloader(
     private fun sameSource(a: NotePage, b: NotePage) = a.id == b.id && a.layers === b.layers &&
         a.background == b.background && a.widthPoints == b.widthPoints && a.heightPoints == b.heightPoints
 }
+
+internal fun NotePage.dense() = layers.sumOf { it.elements.size } >= 500

@@ -10,6 +10,8 @@ import com.andyvale.notetaking.core.document.NotePage
 import com.andyvale.notetaking.core.document.PageBackground
 import com.andyvale.notetaking.engine.ink.InkEditorView
 import com.andyvale.notetaking.engine.ink.prepareInkPage
+import com.andyvale.notetaking.engine.ink.PreparedInkPage
+import com.andyvale.notetaking.engine.ink.handwritingPreview
 import com.andyvale.notetaking.engine.pdf.PdfPageProvider
 import kotlinx.coroutines.*
 
@@ -121,7 +123,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         } else if (latestPage?.let { compatible(entry.source, it) } == true && singlePreview !== entry) {
             singlePreview = entry
             previewIds = setOf(entry.source.id)
-            ink.publishPreparedPage(entry.source, entry.ink, emptySet())
+            ink.publishPreparedPage(entry.displayPage, entry.ink, emptySet())
             ink.setPdfBackground(entry.source.id, entry.bitmap)
             ink.visibility = VISIBLE
             status.visibility = GONE
@@ -139,14 +141,15 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private suspend fun prepare(page: NotePage, reuse: PreparedEditorPage?, speculative: Boolean): PreparedEditorPage = coroutineScope {
         beforePagePreparation(page)
         val preview = cache.preview(page)
-        val geometry = async { preview?.ink ?: prepareInkPage(page, reuse?.ink, speculative, ink.textTypesetter,nativeGraphics) }
+        val geometry = async { preview?.takeUnless { it.rasterOnly }?.ink ?: prepareInkPage(page, reuse?.ink, speculative, ink.textTypesetter,nativeGraphics) }
         val pdf = page.background as? PageBackground.Pdf
         val sameBackground = reuse?.source?.background == page.background
         val renderStarted=SystemClock.elapsedRealtime()
         val reusedBitmap=reuse?.bitmap?.takeIf { sameBackground }
-        if (!speculative && pdf != null && reusedBitmap == null && preview == null && cache.canPreview(page)) {
+        var rasterJob:Job?=null
+        if (!speculative && reusedBitmap == null && preview == null && cache.canPreview(page)) {
             val image = try {
-                provider?.preview(pdf)
+                if(pdf!=null)provider?.preview(pdf) else null
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: OutOfMemoryError) {
@@ -155,8 +158,19 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             } catch (_: Exception) {
                 null // Optional preview failure must not prevent a full render.
             }
-            if (image != null) {
-                val entry = PreparedEditorPage(page, geometry.await(), image)
+            // Keep the full renderer independent. A late raster must never replace it.
+            rasterJob=launch {
+                val raster=if(page.dense() && !geometry.isCompleted && (reuse?.ink?.estimatedBytes ?: 0L) <= 4096L) {
+                    try { handwritingPreview(page,image) }
+                    catch(cancelled:CancellationException) { throw cancelled }
+                    catch(_:OutOfMemoryError) { resources.onLowMemory();null }
+                    catch(_:IllegalArgumentException) { null }
+                } else null
+                val entry=when {
+                    raster!=null -> PreparedEditorPage(page,PreparedInkPage.empty(),raster,rasterOnly=true)
+                    image!=null -> PreparedEditorPage(page,geometry.await(),image)
+                    else -> return@launch
+                }
                 ensureActive()
                 cache.rememberPreview(entry)
                 cache.preview(page)?.let(::showPreview)
@@ -165,6 +179,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         val bitmap = if (pdf == null) null else reusedBitmap ?: checkNotNull(provider).render(pdf)
         val renderMillis=if(pdf!=null && reusedBitmap==null)(SystemClock.elapsedRealtime()-renderStarted).toDouble() else 0.0
         val prepared=geometry.await()
+        rasterJob?.cancelAndJoin()
         PreparedEditorPage(page, prepared, bitmap, reuse?.text?.takeIf { sameBackground },prepared.preparationCpuMillis+prepared.nativePreparationMillis+renderMillis)
     }
     // A cross-page move (including undo) changes two layer lists in one revision.
@@ -254,7 +269,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         }
         previewIds = previews.mapTo(hashSetOf()) { it.source.id }
         ink.showVisiblePreparedPages((entries + previews).map {
-            com.andyvale.notetaking.engine.ink.VisibleInkPage(it.source, it.ink, it.bitmap)
+            com.andyvale.notetaking.engine.ink.VisibleInkPage(it.displayPage, it.ink, it.bitmap)
         }, visibleFailures)
         displayed?.let { entry ->
             if (entry.source.id in ids && ink.visibility == VISIBLE &&
@@ -296,7 +311,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         latestPage = page; latestSelection = selection; documentPages = pages
         // AndroidView can bind before the resource monitor assigns a preview budget.
         // onAttachedToWindow replays the latest request once that budget is known.
-        if (!isAttachedToWindow && page.background is PageBackground.Pdf) return
+        if (!isAttachedToWindow && (page.background is PageBackground.Pdf || page.dense())) return
         if (scrollMode) {
             val focus = viewportSelected?.takeIf { it in visibleIds } ?: page.id
             cache.updateDocument(pages, focus, visibleIds.toSet(), page.id)

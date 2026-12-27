@@ -2316,9 +2316,7 @@ private class CommittedInkView(context: Context) : View(context) {
     private fun drawPaperBackground(canvas: Canvas, page: NotePage) {
         when (val background = page.background) {
             is PageBackground.XoppPaper -> requireNotNull(nativePaper).draw(canvas)
-            is PageBackground.Pdf -> pdfBackground?.let { bitmap ->
-                canvas.drawBitmap(bitmap,null,RectF(0f,0f,page.widthPoints,page.heightPoints),pdfPaint)
-            }
+            is PageBackground.Pdf -> Unit
             PageBackground.Blank -> Unit
             is PageBackground.Ruled -> {
                 paperLinePaint.color = background.lineColorArgb.toInt()
@@ -2333,6 +2331,10 @@ private class CommittedInkView(context: Context) : View(context) {
                     x += background.spacingPoints
                 }
             }
+        }
+        // PDF pixels or a temporary transparent ink preview above the paper.
+        pdfBackground?.let { bitmap ->
+            canvas.drawBitmap(bitmap,null,RectF(0f,0f,page.widthPoints,page.heightPoints),pdfPaint)
         }
     }
 
