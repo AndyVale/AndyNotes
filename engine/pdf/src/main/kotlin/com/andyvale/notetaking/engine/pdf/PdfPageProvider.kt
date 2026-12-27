@@ -8,6 +8,8 @@ import com.andyvale.notetaking.core.document.PageBackground
 interface PdfPageProvider {
     /** Drop idle native state when the editor leaves the foreground. */
     fun releaseReader() {}
+    /** Optional read-only background for progressive display. Never used for export. */
+    suspend fun preview(background: PageBackground.Pdf): Bitmap? = null
     suspend fun render(background: PageBackground.Pdf): Bitmap
     suspend fun text(background: PageBackground.Pdf): PdfTextPage
 }

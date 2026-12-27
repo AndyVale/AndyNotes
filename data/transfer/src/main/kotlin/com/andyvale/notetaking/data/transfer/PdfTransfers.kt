@@ -187,12 +187,15 @@ class AndroidPdfTransfer @Inject constructor(
     }
     override fun releaseReader() = backend.releaseReader()
 
-    override suspend fun render(background: PageBackground.Pdf): Bitmap = readMutex.withLock {
+    override suspend fun preview(background: PageBackground.Pdf) = renderAt(background, 512)
+    override suspend fun render(background: PageBackground.Pdf) = renderAt(background, 2048)
+
+    private suspend fun renderAt(background: PageBackground.Pdf, edge: Int): Bitmap = readMutex.withLock {
         withContext(Dispatchers.IO) {
             assets.openPdf(background.asset).use { source ->
                 ParcelFileDescriptor.dup(source.fd).use { input ->
                     val geometry = background.geometry
-                    val scale = 2048.0 / maxOf(geometry.widthPoints, geometry.heightPoints)
+                    val scale = edge.toDouble() / maxOf(geometry.widthPoints, geometry.heightPoints)
                     val width = (geometry.widthPoints * scale).toInt().coerceAtLeast(1)
                     val height = (geometry.heightPoints * scale).toInt().coerceAtLeast(1)
                     val report = backend.renderPage(input, background.pageIndex, width, height)

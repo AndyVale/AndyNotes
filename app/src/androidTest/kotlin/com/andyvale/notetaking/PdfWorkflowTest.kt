@@ -128,6 +128,10 @@ class PdfWorkflowTest {
                     val before=assets.openPdf(pdf.asset).use { java.security.MessageDigest.getInstance("SHA-256").digest(it.readBytes()) }
                     // External source access disappears; managed original remains usable.
                     context.contentResolver.delete(source,null,null);created.remove(source)
+                    checkNotNull(compose.activity.pdfPages.preview(pdf)).useBitmap { image ->
+                        assertFalse(image.isMutable)
+                        assertEquals(512, maxOf(image.width, image.height))
+                    }
                     compose.activity.pdfPages.render(pdf).useBitmap { image ->
                         assertFalse(image.isMutable)
                         assertEquals(2048, maxOf(image.width, image.height))

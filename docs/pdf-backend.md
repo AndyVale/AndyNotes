@@ -43,8 +43,8 @@ notices are retained and packaged. See [provenance](../engine/pdf/third_party/RE
 `PdfBackend` passes seekable input/private output descriptors to non-exported,
 isolated read/write services. Every Binder call verifies the host UID. Each has
 one bounded serialized worker; rendering/text and export use separate processes.
-Editor previews travel as immutable shared ARGB bitmaps, bounded to 2048 pixels
-per axis. No intermediate PNG is created for the editor background. File-based
+Editor backgrounds travel as immutable shared ARGB bitmaps. The preview uses
+512 pixels on the long edge and the full editor image uses 2048. No intermediate PNG is created for the editor background. File-based
 operations, including transparent formula rendering, retain their output descriptors.
 Parsing, rendering and vector preparation stay off the UI/input thread.
 Original vector content remains intact for export.
