@@ -4,6 +4,7 @@ package com.andyvale.notetaking.core.document
 internal fun NoteDocument.moveElementsToPage(
     command: DocumentCommand.MoveElementsToPage,
     updatedAt: Long,
+    index:DocumentEditIndex?,
 ): CommandResult {
     val source = pages.firstOrNull { it.id == command.sourcePage.id }
     val destination = pages.firstOrNull { it.id == command.destinationPage.id }
@@ -13,13 +14,14 @@ internal fun NoteDocument.moveElementsToPage(
     val destinationLayer = destination.layers.firstOrNull()
         ?: return CommandResult.Rejected("The destination has no editable layer.")
     val originals = source.layers.flatMap { it.elements }
+    val byId=originals.associateBy { it.id }
     if (command.expected.isEmpty() || command.expected.any { (id, value) ->
-            id != value.id || originals.none { it.id == id && it == value }
+            id != value.id || byId[id] != value
         }) return CommandResult.Rejected("The selected objects have changed. Select them again.")
     if (!command.dxPoints.isFinite() || !command.dyPoints.isFinite() || updatedAt < createdAtEpochMillis)
         return CommandResult.Rejected("Invalid selection movement.")
     val transferred = try {
-        var order = destination.layers.flatMap { it.elements }.mapNotNull { it.captureOrderOrNull }.maxOrNull() ?: -1L
+        var order = index?.lastOrder(destination.id) ?: destination.layers.flatMap { it.elements }.mapNotNull { it.captureOrderOrNull }.maxOrNull() ?: -1L
         val prepared=command.prepared ?: PreparedElementTranslation.prepare(command.expected,command.dxPoints,command.dyPoints)
         require(prepared.expected==command.expected && prepared.dx==command.dxPoints && prepared.dy==command.dyPoints)
         originals.filter { it.id in command.expected }.map { element ->

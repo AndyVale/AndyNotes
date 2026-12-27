@@ -250,7 +250,7 @@ class EditorViewModel @AssistedInject constructor(
                                         state.document.pages.any { it.id == selectedId }
                                     }
                                     ?: state.document.pages.first().id,
-                                selectedStrokeIds = current.selectedStrokeIds.intersect(
+                                selectedStrokeIds = if(current.selectedStrokeIds.isEmpty()) emptySet() else current.selectedStrokeIds.intersect(
                                     state.document.pages.firstOrNull { it.id == (current.editingPageId ?: current.currentPageId) }
                                         ?.layers?.flatMap { it.elements }?.mapTo(HashSet()) { it.id } ?: emptySet()),
                                 canUndo = state.canUndo,
@@ -658,13 +658,8 @@ class EditorViewModel @AssistedInject constructor(
         if (page == null) return reject("The stroke’s original page is no longer available.")
         // Imported layers retain their visual order; new handwriting, like new text, is topmost.
         val layer = page.layers.lastOrNull() ?: return reject("The page has no editable layer.")
-        val nextCaptureOrder = page.layers
-            .asSequence()
-            .flatMap { it.elements.asSequence() }
-            .mapNotNull { it.captureOrderOrNull }
-            .maxOrNull()
-            ?.plus(1)
-            ?: 0
+        val nextCaptureOrder = currentSession.nextCaptureOrder(page.id)
+            ?: return reject("The page cannot accept new strokes.")
         val stroke = DocumentElement.InkStroke(
             id = identityGenerator.nextIdentity(),
             brush = capturedStroke.brush,

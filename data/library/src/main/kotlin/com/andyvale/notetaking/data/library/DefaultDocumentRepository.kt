@@ -1,6 +1,7 @@
 package com.andyvale.notetaking.data.library
 
 import com.andyvale.notetaking.core.contracts.HistorySubmission
+import com.andyvale.notetaking.core.document.DocumentEditIndex
 import com.andyvale.notetaking.core.document.DocumentHistory
 import com.andyvale.notetaking.core.document.HistoryDirection
 import com.andyvale.notetaking.core.contracts.CommandSubmission
@@ -27,7 +28,6 @@ import com.andyvale.notetaking.core.document.DocumentSummary
 import com.andyvale.notetaking.core.document.LibraryDocument
 import com.andyvale.notetaking.core.document.LibraryFolder
 import com.andyvale.notetaking.core.document.NoteDocument
-import com.andyvale.notetaking.core.document.applyCommand
 import com.andyvale.notetaking.core.document.descendantIds
 import com.andyvale.notetaking.core.document.normalizeLibraryName
 import com.andyvale.notetaking.core.document.toSummary
@@ -590,6 +590,7 @@ internal class DefaultDocumentRepository @Inject constructor(
 
         val session = DefaultDocumentSession(
             opening = opening,
+            edits = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { DocumentEditIndex(opening.initial) },
             store = store,
             applicationScope = applicationScope,
             currentTime = currentTime,
@@ -681,6 +682,7 @@ internal class DefaultDocumentRepository @Inject constructor(
 
 private class DefaultDocumentSession(
     opening: Opening,
+    private val edits:DocumentEditIndex,
     private val store: DocumentStore,
     applicationScope: CoroutineScope,
     private val currentTime: CurrentTime,
@@ -692,6 +694,7 @@ private class DefaultDocumentSession(
     private var blocked=false
     private val retryVerification=Channel<Unit>(Channel.CONFLATED)
     @Volatile private var priority:String?=null
+    override fun nextCaptureOrder(pageId:String)=synchronized(lock) { edits.nextCaptureOrder(pageId) }
     override fun prioritizePage(pageId:String) { priority=pageId }
 
     // Undo entries recorded during startup refer to the original, unedited pages.
@@ -725,7 +728,9 @@ private class DefaultDocumentSession(
                     synchronized(lock) {
                         originals.putAll(batch)
                         val current=mutableState.value
-                        mutableState.value=current.copy(document=current.document.materialized())
+                        val loaded=current.document.materialized()
+                        edits.accept(loaded)
+                        mutableState.value=current.copy(document=loaded)
                     }
                 }
                 finishOpening(complete)
@@ -740,6 +745,7 @@ private class DefaultDocumentSession(
                 synchronized(lock) {
                     val current=mutableState.value
                     if(recovered!=null && current.document.revision==opening.initial.revision) {
+                        edits.accept(recovered)
                         durableDocument=recovered
                         verifying=false
                         originals.clear()
@@ -801,7 +807,7 @@ private class DefaultDocumentSession(
         if(command is DocumentCommand.RecognizeStroke && !history.canRecordRecognition(command))
             return CommandSubmission.Rejected("The source stroke is no longer available in Undo history.")
         val recoveryOnly=current.saveStatus==SaveStatus.FAILED || current.document.revision-current.durableRevision>=MAX_PENDING_REVISIONS
-        when (val result = current.document.applyCommand(command, currentTime.nowEpochMillis())) {
+        when (val result = edits.apply(command, currentTime.nowEpochMillis())) {
             is CommandResult.Rejected -> CommandSubmission.Rejected(result.reason)
             is CommandResult.Applied -> {
                 if(recoveryOnly && !reducesContent(current.document,result.document))
@@ -809,6 +815,7 @@ private class DefaultDocumentSession(
                 if (!queue(result.document)) {
                     CommandSubmission.Rejected("The edit could not be queued for saving.")
                 } else {
+                    edits.accept(result.document,command)
                     history.record(command, current.document, result.document)
                     mutableState.value = current.copy(
                         document = result.document,
@@ -851,6 +858,7 @@ private class DefaultDocumentSession(
             return HistorySubmission.Rejected("Saving is pending or failed. This action would add or retain content; retry saving first.")
         if (!queue(restored))
             return HistorySubmission.Rejected("The history action could not be queued for saving.")
+        edits.accept(restored)
         history.commit(direction)
         mutableState.value = current.copy(
             document = restored, saveStatus = SaveStatus.SAVING, saveErrorMessage = null,

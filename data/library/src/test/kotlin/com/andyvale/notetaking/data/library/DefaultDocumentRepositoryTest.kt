@@ -48,6 +48,27 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultDocumentRepositoryTest {
+    @Test fun vectorAppendRejectsDuplicateBatchWithoutAdvancingOrder()=runTest {
+        val scope=testApplicationScope()
+        val initial=blankDocument()
+        val repo=repository(FakeDocumentStore(initial),scope)
+        advanceUntilIdle()
+        val session=(repo.openDocument(initial.id) as OpenDocumentOutcome.Opened).session
+        val ink=addStrokeCommand().stroke
+        val vector=ink.recognized(ShapeGeometry(ShapeKind.LINE,listOf(NativePoint(0f,0f),NativePoint(3f,4f))),StrokePattern())
+        fun insert(vararg values:DocumentElement)=session.submit(DocumentCommand.EditElements("add","page",
+            emptyMap(),emptyMap(),mapOf("layer" to values.toList())))
+        assertTrue(insert(vector,ink.copy(captureOrder=1)) is CommandSubmission.Rejected)
+        assertEquals(0L,session.nextCaptureOrder("page"))
+        assertTrue(insert(vector) is CommandSubmission.Accepted)
+        assertEquals(1L,session.nextCaptureOrder("page"))
+        assertTrue(session.submit(addStrokeCommand()) is CommandSubmission.Rejected)
+        assertTrue(session.undo() is CommandSubmission.Accepted)
+        assertEquals(0L,session.nextCaptureOrder("page"))
+        assertTrue(session.submit(addStrokeCommand()) is CommandSubmission.Accepted)
+        assertEquals(1L,session.nextCaptureOrder("page"))
+        scope.cancel()
+    }
     @Test fun startupEditsWaitForVerificationAndUndoNeverRestoresEmptyPages()=runTest {
         val scope=testApplicationScope()
         val initial=blankDocument()
@@ -87,6 +108,8 @@ class DefaultDocumentRepositoryTest {
         advanceUntilIdle()
         assertEquals(SaveStatus.SAVED,session.state.value.saveStatus)
         assertEquals(second,disk.document?.pages?.last())
+        assertEquals(1L,session.nextCaptureOrder(second.id))
+        assertTrue(session.submit(addStrokeCommand("existing")) is CommandSubmission.Rejected)
         assertTrue(session.undo() is CommandSubmission.Accepted)
         advanceUntilIdle()
         assertEquals(full.pages,disk.document?.pages)
@@ -127,14 +150,21 @@ class DefaultDocumentRepositoryTest {
         val prepared=com.andyvale.notetaking.core.document.PreparedElementTranslation.prepare(sources,5f,10f)
         assertTrue(session.submit(DocumentCommand.MoveElementsToPage("transfer",first,second,sources,5f,10f,prepared)) is CommandSubmission.Accepted)
         val moved=session.state.value.document
+        assertEquals(0L,session.nextCaptureOrder(first.id))
+        assertEquals(1L,session.nextCaptureOrder(second.id))
+        assertTrue(session.submit(addStrokeCommand()) is CommandSubmission.Rejected)
         assertEquals(initial.revision+1,moved.revision)
         assertEquals(visible,session.state.value.nextUndo?.scope?.pageIds)
         repeat(2) {
             assertTrue(session.requestHistory(HistoryDirection.UNDO,visible) is HistorySubmission.Applied)
             assertEquals(initial.pages,session.state.value.document.pages)
+            assertEquals(1L,session.nextCaptureOrder(first.id))
+            assertEquals(0L,session.nextCaptureOrder(second.id))
             assertFalse(session.state.value.canUndo)
             assertTrue(session.requestHistory(HistoryDirection.REDO,visible) is HistorySubmission.Applied)
             assertEquals(moved.pages,session.state.value.document.pages)
+            assertEquals(1L,session.nextCaptureOrder(second.id))
+            assertTrue(session.submit(addStrokeCommand()) is CommandSubmission.Rejected)
             assertFalse(session.state.value.canRedo)
             advanceUntilIdle()
         }

@@ -1,5 +1,6 @@
 package com.andyvale.notetaking.core.contracts
 
+import com.andyvale.notetaking.core.document.captureOrderOrNull
 import com.andyvale.notetaking.core.document.HistoryDirection
 import com.andyvale.notetaking.core.document.HistorySummary
 import com.andyvale.notetaking.core.document.DocumentCommand
@@ -101,6 +102,12 @@ sealed interface HistorySubmission {
 }
 
 interface DocumentSession {
+    /** Null for unavailable pages or exhausted capture order. */
+    fun nextCaptureOrder(pageId:String):Long? {
+        val page=state.value.document.pages.firstOrNull { it.id==pageId && !it.pendingContent } ?: return null
+        val last=page.layers.asSequence().flatMap { it.elements.asSequence() }.mapNotNull { it.captureOrderOrNull }.maxOrNull() ?: -1L
+        return last.takeIf { it<Long.MAX_VALUE }?.plus(1)
+    }
     fun prioritizePage(pageId: String) {}
     val state: StateFlow<DocumentSessionState>
 

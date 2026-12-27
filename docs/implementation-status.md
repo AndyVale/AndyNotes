@@ -14,7 +14,7 @@ the build they evaluated. A passing test does not grant product approval.
 
 ## Storage and rendering performance roadmap
 
-Milestones 1–3 are approved and milestone 4 is in review. Review each against the same tablet
+Milestones 1–4 are approved and milestone 5 is in review. Review each against the same tablet
 fixtures before moving to the next.
 
 1. **Binary stroke storage.** Replace embedded stroke and recognition JSON,
@@ -30,17 +30,41 @@ fixtures before moving to the next.
    Prevent edits against stale or incomplete geometry.
 5. **Editing complexity.** Maintain capture order and identity indexes across
    edits, page transfers and undo without eagerly loading every page.
-6. **Adaptive scheduling.** Prioritize visible content during fast navigation
+6. **Persistent previews.** Retain revision-matched page images in private
+   storage. Measure library tap to visible content against the 300 ms target.
+7. **Immediate writing.** Accept new strokes on verified pages before all
+   prior geometry is ready. Test handoff without duplicates or lost ink.
+8. **Regional rendering.** Use spatial indexes to prioritize visible and
+   edited regions for preparation, erasing and selection.
+9. **Adaptive scheduling.** Prioritize visible content during fast navigation
    and restore full detail when motion slows.
-7. **Persistence.** Measure incremental saves and inactive session memory.
+10. **Persistence.** Measure incremental saves and inactive session memory.
    Preserve undo across note switches while the process lives. Keep undo
    in memory and make each durable save independent of shutdown callbacks.
-8. **Legacy conversion and retirement.** After validating the new format,
+11. **Legacy conversion and retirement.** After validating the new format,
    convert copies of old notes and verify appearance, editability and assets
    before removing legacy readers from the app. Preserve originals until
    verification. If conversion proves infeasible, offer explicit PDF export
    for visual preservation before retirement. PDF cannot preserve full
    editability or pen history.
+
+### Editing indexes
+
+The session indexes element identities and maximum capture orders for
+materialized pages. Ordinary pen and insertion-only vector commands update
+the index after acceptance. History, transfers, verification and destructive
+changes reconcile changed pages. Orders follow the highest remaining capture
+on each page, including after undo. Final document verification still checks
+identities against pages unavailable at the time of an edit.
+
+On the TCL tablet, a debug instrumentation comparison used in-memory copies
+of two synthetic notes. Each pass appended 60 strokes on the last page,
+excluding the first ten from the median. Reversing the run order gave
+1,132–1,157 µs for scan-based order lookup and append versus 56–57 µs
+indexed on one dense page, and 1,794–1,799 µs versus 52–53 µs over six
+pages. This measures command application including index updates, excluding
+index initialization, UI, history, rendering and saves. Immutable list
+copies still scale with layer size.
 
 ### Progressive handwriting display
 
