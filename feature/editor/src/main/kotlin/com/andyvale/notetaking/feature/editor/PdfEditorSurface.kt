@@ -35,6 +35,14 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private var viewportSelected:String?=null
     private var boundViewport = emptyList<String>()
     private var reportedPages=emptySet<String>()
+    // Undo and redo restore immutable strokes without the drag worker's staged meshes.
+    // Keep the last complete frame on screen, with the same input guard as a transfer.
+    private var holdingFrame=false
+        set(value) {
+            if(field==value)return
+            field=value
+            ink.pagePublicationPending=value || pendingPageSwap.isNotEmpty()
+        }
     private var pendingPageSwap=emptySet<String>()
     var onInputActivityChanged:(Boolean)->Unit={}
     var onScrollPosition: (Float?) -> Unit = {}
@@ -153,7 +161,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     // A speculative worker may already be building the meshes. Don't wait for it
     // before showing verified pixels, and never publish an old request over a ready page.
     private suspend fun foregroundPage(page: NotePage, reuse: PreparedEditorPage?): PreparedEditorPage {
-        if (cache.canPreview(page) && cache.preview(page) == null && reuse?.bitmap == null) {
+        if (!holdingFrame && cache.canPreview(page) && cache.preview(page) == null && reuse?.bitmap == null) {
             val stored = try { files.read(page) } catch (_: OutOfMemoryError) {
                 resources.onLowMemory()
                 null
@@ -176,7 +184,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         val renderStarted=SystemClock.elapsedRealtime()
         val reusedBitmap=reuse?.bitmap?.takeIf { sameBackground }
         var rasterJob:Job?=null
-        if (!speculative && reusedBitmap == null && preview == null && cache.canPreview(page)) {
+        if (!holdingFrame && !speculative && reusedBitmap == null && preview == null && cache.canPreview(page)) {
             val image = try {
                 if(pdf!=null)provider?.preview(pdf) else null
             } catch (cancelled: CancellationException) {
@@ -245,7 +253,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             visibleIds=ink.visibleStackPages
             if(!visibleIds.containsAll(pendingPageSwap))pendingPageSwap=emptySet()
         }
-        ink.pagePublicationPending=pendingPageSwap.isNotEmpty()
+        ink.pagePublicationPending=holdingFrame || pendingPageSwap.isNotEmpty()
         showPage(page,selection,pages)
         if(scroll) { refreshVisible();loadVisible() }
     }
@@ -291,7 +299,9 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private fun bindVisibleEntries(ids: List<String>) {
         boundViewport = ids
         val entries=ids.mapNotNull { id -> pageById(id)?.let { current ->
-            cache.ready(current) ?: displayed?.takeIf { keepsDisplayedInk(current) }
+            cache.ready(current) ?: displayed?.takeIf {
+                keepsDisplayedInk(current) || (holdingFrame && it.source.id == id)
+            }
         } }
         val actual=entries.mapTo(hashSetOf()) { it.source.id }
         val previews = ids.mapNotNull { id ->
@@ -348,12 +358,14 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         } else cache.updateDocument(pages, page.id, emptySet(), null)
         if (moved) { textLoading?.cancel();textLoading=null;failedText=null;resources.refresh(recover = true) }
         if(pendingPageSwap.isNotEmpty()) {
+            holdingFrame=false
             loading?.cancel()
             loadingSource=null
             cache.beginForegroundLoad()
             return
         }
         if (loading?.isActive == true && loadingSource?.let { compatible(it, page) || (keepsDisplayedInk(page) && penAppend(it, page)) } == true) return
+        holdingFrame=false
         clearSinglePreview()
         val ready = cache.ready(page)
         if (ready != null) {
@@ -394,12 +406,16 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         }
         val keepInk = keepsDisplayedInk(page)
         loading?.cancel(); textLoading?.cancel(); cache.beginForegroundLoad(); loadingSource = page
-        if(scrollMode && !keepInk) { activePageAvailable=false;ink.setEditingPageAvailable(false) }
+        holdingFrame = !keepInk && activePageAvailable && ink.isShown && backgroundReusable &&
+            old?.source?.id == page.id && old.source.widthPoints == page.widthPoints &&
+            old.source.heightPoints == page.heightPoints
+        val showInk = keepInk || holdingFrame
+        if(scrollMode && !showInk) { activePageAvailable=false;ink.setEditingPageAvailable(false) }
         val reuse = cache.reusable(page) ?: old?.takeIf { it.source.id == page.id }
             ?: PreparedEditorPage(page,ink.preparationSnapshot(page))
         status.text = context.getString(if (paper) R.string.editor_ink_loading else R.string.editor_pdf_loading)
-        status.visibility = if(scrollMode || keepInk)GONE else VISIBLE; ink.visibility = if(scrollMode || keepInk)VISIBLE else INVISIBLE
-        if(!scrollMode && !keepInk) {
+        status.visibility = if(scrollMode || showInk)GONE else VISIBLE; ink.visibility = if(scrollMode || showInk)VISIBLE else INVISIBLE
+        if(!scrollMode && !showInk) {
             reportDisplayedPage(null)
             cache.preview(page)?.let(::showPreview)
         }
@@ -439,7 +455,18 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
                 if(scrollMode) { visibleFailures+=page.id;refreshVisible() }
                 if (latestPage?.let { compatible(it, page) } == true)
                     status.text = context.getString(if (paper) R.string.editor_ink_loading_failed else R.string.editor_pdf_background_failed)
-            } finally { if (loadingGeneration == generation) loadingSource = null }
+            } finally {
+                if (loadingGeneration == generation) {
+                    loadingSource = null
+                    if (holdingFrame && isActive) {
+                        // A failed rebuild must not leave the old revision editable.
+                        holdingFrame=false
+                        activePageAvailable=false
+                        if(scrollMode) ink.setEditingPageAvailable(false)
+                        else { ink.visibility=INVISIBLE;status.visibility=VISIBLE;reportDisplayedPage(null) }
+                    }
+                }
+            }
         }
     }
     private fun publish(entry: PreparedEditorPage) {
@@ -451,6 +478,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     }
 
     private fun displayBoundPage(entry: PreparedEditorPage) {
+        holdingFrame=false
         singlePreview = null
         if (!scrollMode) previewIds = emptySet()
         activePageAvailable=true;ink.setEditingPageAvailable(true)
@@ -492,7 +520,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         super.onWindowVisibilityChanged(visibility); cache.setForeground(visibility == View.VISIBLE)
         if (visibility == View.VISIBLE) {
             resources.refresh(recover = true)
-            if (ink.visibility != VISIBLE) latestPage?.let { showPage(it,latestSelection,documentPages) }
+            if (holdingFrame || ink.visibility != VISIBLE) latestPage?.let { showPage(it,latestSelection,documentPages) }
             else reportDisplayedPage(displayed?.source?.id)
             if(scrollMode) { refreshVisible();loadVisible() }
         } else { warmPreview?.cancel();clearSinglePreview(); provider?.releaseReader(); ink.releaseVisibleResources();reportPages(emptySet());loading?.cancel();textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null }
@@ -500,6 +528,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     override fun onDetachedFromWindow() {
         clearSinglePreview()
         pendingPageSwap=emptySet()
+        holdingFrame=false
         ink.pagePublicationPending=false
         resources.stop(); loading?.cancel(); textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null; cache.close(); scope.cancel()
         provider?.releaseReader()

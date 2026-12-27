@@ -18,6 +18,46 @@ import org.junit.Test
 
 /** Only synthetic pages in a separate test APK; no production repository or assets. */
 class AdaptivePagePreloadDeviceTest {
+    @Test fun undoAndRedoKeepThePreviousFrameUntilLargeReplacementIsReady() {
+        PreloadTestActivity.provider=null
+        val original=page(1,64)
+        val moved=original.copy(layers=original.layers.map { layer ->
+            layer.copy(elements=layer.elements.map {
+                val stroke=it as DocumentElement.InkStroke
+                stroke.copy(samples=stroke.samples.map { sample -> sample.copy(yPoints=sample.yPoints+100f) })
+            })
+        })
+        for(scroll in listOf(false,true)) {
+            ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+                var displayed=emptySet<String>()
+                scenario.onActivity {
+                    it.surface.onDisplayedPagesChanged={ ids -> displayed=ids }
+                    it.surface.showDocument(moved,emptySet(),listOf(moved),scroll,moved.id,0)
+                }
+                await(scenario) { moved.id in displayed }
+                for(target in listOf(original,moved)) {
+                    val gate=kotlinx.coroutines.CompletableDeferred<Unit>()
+                    scenario.onActivity {
+                        val surface=it.surface
+                        surface.beforePagePreparation={ gate.await() }
+                        repeat(2) { surface.showDocument(target,emptySet(),listOf(target),scroll,target.id,0) }
+                        assertTrue(surface.ink.isShown)
+                        assertTrue(surface.ink.pagePublicationPending)
+                        assertTrue(target.id in displayed)
+                        val image=Bitmap.createBitmap(surface.width,surface.height,Bitmap.Config.ARGB_8888)
+                        surface.draw(android.graphics.Canvas(image))
+                        val pixels=IntArray(image.width*image.height)
+                        image.getPixels(pixels,0,image.width,0,0,image.width,image.height)
+                        image.recycle()
+                        assertTrue("Previous ink missing",pixels.any { c -> Color.blue(c)>Color.red(c)+20 })
+                    }
+                    gate.complete(Unit)
+                    await(scenario) { !it.ink.pagePublicationPending && target.id in displayed }
+                }
+            }
+        }
+    }
+
     @Test fun diskHitDisplaysWhilePreparationIsBlockedInBothModes() {
         PreloadTestActivity.provider=null
         val target=page(1,500).apply { markVerifiedRecord("c".repeat(64)) }

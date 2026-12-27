@@ -80,8 +80,17 @@ app before deciding where to spend the next performance effort.
 For physical review, open both notes in Test, leave each open until ready,
 then reopen after a process restart. Move a large lasso group on one page
 and across pages, undo, save and reopen. Check for blank frames and stale
-positions. The large-selection regression test covers reuse of staged
-meshes on a 64-stroke drag within one page.
+positions. The user confirmed the move fix on the tablet. Undo and redo restore
+strokes without the meshes staged by a drag. During a same-page rebuild
+with unchanged paper and dimensions, the last frame stays visible under
+the transfer input guard. A failed rebuild releases the guard and hides
+the stale content. Normal pen appends keep their separate live path.
+
+The release editor regression
+`undoAndRedoKeepThePreviousFrameUntilLargeReplacementIsReady` alternates
+two 64-stroke revisions, blocks preparation, repeats the UI binding and
+checks the old ink pixels, history visibility and input gate in both modes.
+Physical undo and redo with the full Field notes selections remain to check.
 
 ### Editing indexes
 
