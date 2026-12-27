@@ -14,7 +14,7 @@ the build they evaluated. A passing test does not grant product approval.
 
 ## Storage and rendering performance roadmap
 
-Milestones 1–4 are approved and milestone 5 is in review. Review each against the same tablet
+Milestones 1–5 are approved and milestone 6 is in review. Review each against the same tablet
 fixtures before moving to the next.
 
 1. **Binary stroke storage.** Replace embedded stroke and recognition JSON,
@@ -48,6 +48,41 @@ fixtures before moving to the next.
    for visual preservation before retirement. PDF cannot preserve full
    editability or pen history.
 
+### Persistent previews
+
+The editor keeps disposable PNGs in private cache storage for eligible
+handwriting previews and unannotated PDF pages. It limits the directory to
+128 images and 64 MiB after successful writes. A copied page loses its
+record identity until persistence confirms its contents. Lookup uses the
+verified record digest, dimensions and PDF background where applicable.
+An empty PDF page needs only the PDF reference, geometry and dimensions.
+Missing or unreadable images fall back to regular preparation. No note
+format changes are required. The OS may evict these files at any time.
+
+The first tablet trial used the original debug app, a fresh process for
+each opening and the library icon click action. Times in milliseconds end
+at the first pre-draw reporting the corresponding state. They exclude
+display scanout. The trial preceded a final scheduling change that checks
+disk before waiting for in-flight geometry.
+
+| Test note | Opening | Editor surface | Preview | Editable page |
+| --- | --- | ---: | ---: | ---: |
+| Field notes - dense page | First | 602 | 1465 | 2385 |
+| Field notes - dense page | Repeat | 945 | 972 | 2629 |
+| Field notes - scrolling | First | 618 | 1315 | 2097 |
+| Field notes - scrolling | Repeat | 630 | 663 | 2020 |
+
+One pair per note is diagnostic only. Both repeat openings missed the
+300 ms target before the first editor frame. Profile navigation, verified
+first-page reads and editor initialization separately in a release-like
+app before deciding where to spend the next performance effort.
+
+For physical review, open both notes in Test, leave each open until ready,
+then reopen after a process restart. Move a large lasso group on one page
+and across pages, undo, save and reopen. Check for blank frames and stale
+positions. The large-selection regression test covers reuse of staged
+meshes on a 64-stroke drag within one page.
+
 ### Editing indexes
 
 The session indexes element identities and maximum capture orders for
@@ -71,7 +106,7 @@ copies still scale with layer size.
 On a foreground miss, eligible pages with at least 500 opaque pressure
 strokes can show a read-only bitmap while editable geometry loads. The
 bitmap uses a 1,024 pixel long edge and mean pressure width per stroke.
-It is never saved or used for selection. The full renderer restores exact
+It stays outside the note and is never used for selection. The full renderer restores exact
 pressure variation. Paper previews release their memory reservation after
 the visible pages are ready.
 

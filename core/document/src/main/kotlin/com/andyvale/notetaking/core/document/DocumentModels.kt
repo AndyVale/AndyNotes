@@ -32,7 +32,17 @@ data class NotePage(
     val layers: List<NoteLayer>,
     /** Metadata only. Never render, edit or persist until the page record is verified. */
     @kotlinx.serialization.Transient val pendingContent: Boolean = false,
-)
+) {
+    /** Derived storage identity. Deliberately excluded from equality, serialization and copy(). */
+    @kotlinx.serialization.Transient @Volatile
+    var verifiedRecord:String?=null
+        private set
+
+    fun markVerifiedRecord(sha256:String) {
+        require(!pendingContent && sha256.length==64)
+        verifiedRecord=sha256
+    }
+}
 
 @Serializable
 sealed interface PageBackground {

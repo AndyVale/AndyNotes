@@ -1,6 +1,7 @@
 package com.andyvale.notetaking.feature.editor
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
@@ -21,6 +22,8 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private val nativeGraphics=com.andyvale.notetaking.engine.ink.NativeGraphicRenderer(context)
     private val status = TextView(context).apply { gravity = android.view.Gravity.CENTER; setBackgroundColor(0xffeeeeee.toInt()) }
     private var scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val files=PagePreviewFiles(context.cacheDir)
+    private var warmPreview:Job?=null
     private var cache:EditorPagePreloader = createCache()
     private var resourceOverride:PreloadResources?=null
     private val resources:PreloadResourceMonitor = PreloadResourceMonitor(context) { if(resourceOverride==null)cache.setResources(it) }
@@ -138,6 +141,32 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         status.visibility = VISIBLE
     }
 
+    private suspend fun rasterize(page: NotePage, background: Bitmap?): Bitmap? = try {
+        handwritingPreview(page, background)
+    } catch (_: OutOfMemoryError) {
+        resources.onLowMemory()
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+    // A speculative worker may already be building the meshes. Don't wait for it
+    // before showing verified pixels, and never publish an old request over a ready page.
+    private suspend fun foregroundPage(page: NotePage, reuse: PreparedEditorPage?): PreparedEditorPage {
+        if (cache.canPreview(page) && cache.preview(page) == null && reuse?.bitmap == null) {
+            val stored = try { files.read(page) } catch (_: OutOfMemoryError) {
+                resources.onLowMemory()
+                null
+            }
+            cache.ready(page)?.let { return it }
+            if (stored != null && cache.preview(page) == null) {
+                cache.rememberPreview(PreparedEditorPage(page, PreparedInkPage.empty(), stored, rasterOnly = true))
+                cache.preview(page)?.let(::showPreview)
+            }
+        }
+        return cache.awaitInFlight(page) ?: prepare(page, reuse, false)
+    }
+
     private suspend fun prepare(page: NotePage, reuse: PreparedEditorPage?, speculative: Boolean): PreparedEditorPage = coroutineScope {
         beforePagePreparation(page)
         val preview = cache.preview(page)
@@ -161,10 +190,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             // Keep the full renderer independent. A late raster must never replace it.
             rasterJob=launch {
                 val raster=if(page.dense() && !geometry.isCompleted && (reuse?.ink?.estimatedBytes ?: 0L) <= 4096L) {
-                    try { handwritingPreview(page,image) }
-                    catch(cancelled:CancellationException) { throw cancelled }
-                    catch(_:OutOfMemoryError) { resources.onLowMemory();null }
-                    catch(_:IllegalArgumentException) { null }
+                    rasterize(page, image)
                 } else null
                 val entry=when {
                     raster!=null -> PreparedEditorPage(page,PreparedInkPage.empty(),raster,rasterOnly=true)
@@ -174,6 +200,10 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
                 ensureActive()
                 cache.rememberPreview(entry)
                 cache.preview(page)?.let(::showPreview)
+                if(raster!=null || page.layers.all { it.elements.isEmpty() }) {
+                    val pixels=checkNotNull(entry.bitmap)
+                    scope.launch { files.store(page,pixels) }
+                }
             }
         }
         val bitmap = if (pdf == null) null else reusedBitmap ?: checkNotNull(provider).render(pdf)
@@ -288,7 +318,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
                         .mapNotNull(::pageById)
                         .firstOrNull { !it.pendingContent && cache.ready(it) == null } ?: break
                     try {
-                        val entry=cache.awaitInFlight(next) ?: prepare(next,cache.reusable(next),false)
+                        val entry=foregroundPage(next,cache.reusable(next))
                         ensureActive()
                         if(pageById(next.id)?.let(entry::matches) == true) cache.foregroundReady(entry)
                     } catch(cancelled:CancellationException) { throw cancelled }
@@ -380,7 +410,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
                 var previous = reuse
                 while (true) {
                     val started=SystemClock.elapsedRealtime()
-                    val entry = cache.awaitInFlight(source) ?: prepare(source, previous, false)
+                    val entry = foregroundPage(source, previous)
                     val current = latestPage ?: return@launch
                     // Publish completed prefixes without cancelling the next contact or dropping
                     // its wet preview. Destructive edits/page changes must never accept a prefix.
@@ -426,6 +456,17 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         activePageAvailable=true;ink.setEditingPageAvailable(true)
         ink.setPdfBackground(entry.source.id, entry.bitmap)
         entry.text?.let { ink.setPdfText(entry.source.id, it) }
+        if(displayed?.source?.layers!==entry.source.layers) {
+            warmPreview?.cancel()
+            if(entry.source.dense() && cache.canPreview(entry.source)) {
+                warmPreview=scope.launch {
+                    delay(800)
+                    val page=entry.source
+                    if(page.verifiedRecord==null || files.exists(page))return@launch
+                    rasterize(page, entry.bitmap)?.let { files.store(page, it) }
+                }
+            }
+        }
         displayed = entry; ink.visibility = VISIBLE; status.visibility = GONE
         reportDisplayedPage(entry.source.id)
         if(scrollMode) { refreshVisible();loadVisible() }
@@ -454,7 +495,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             if (ink.visibility != VISIBLE) latestPage?.let { showPage(it,latestSelection,documentPages) }
             else reportDisplayedPage(displayed?.source?.id)
             if(scrollMode) { refreshVisible();loadVisible() }
-        } else { clearSinglePreview(); provider?.releaseReader(); ink.releaseVisibleResources();reportPages(emptySet());loading?.cancel();textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null }
+        } else { warmPreview?.cancel();clearSinglePreview(); provider?.releaseReader(); ink.releaseVisibleResources();reportPages(emptySet());loading?.cancel();textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null }
     }
     override fun onDetachedFromWindow() {
         clearSinglePreview()

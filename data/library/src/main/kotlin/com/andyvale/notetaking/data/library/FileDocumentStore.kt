@@ -150,6 +150,7 @@ internal class FileDocumentStore(
             synchronized(pageCache) {
                 pageCache[document.id]=document.pages.associate { it.id to CachedPage(WeakReference(it.layers),references[it.id]) }
             }
+            document.pages.forEach { page -> references[page.id]?.let { page.markVerifiedRecord(it.sha256) } }
             pruneOldRevisions(directory)
             prunePageBlobs(directory)
         } finally { temporary.delete() }
@@ -277,7 +278,7 @@ internal class FileDocumentStore(
                 val blob=envelope.pageBlobs[page.id] ?: return page
                 val layers=PageBinaryCodec.read(File(directory,blob.sha256+".page"),blob)
                 check(layers.map { it.id }==page.layers.map { it.id })
-                return page.copy(layers=layers)
+                return page.copy(layers=layers).also { it.markVerifiedRecord(blob.sha256) }
             }
             if(stage!=null && document.pages.drop(1).any { envelope.pageBlobs[it.id]!=null }) {
                 val pages=document.pages.associateBy { it.id }

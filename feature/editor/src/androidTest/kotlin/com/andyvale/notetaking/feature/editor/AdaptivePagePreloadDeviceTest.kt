@@ -18,6 +18,48 @@ import org.junit.Test
 
 /** Only synthetic pages in a separate test APK; no production repository or assets. */
 class AdaptivePagePreloadDeviceTest {
+    @Test fun diskHitDisplaysWhilePreparationIsBlockedInBothModes() {
+        PreloadTestActivity.provider=null
+        val target=page(1,500).apply { markVerifiedRecord("c".repeat(64)) }
+        val cache=PagePreviewFiles(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir)
+        kotlinx.coroutines.runBlocking {
+            cache.store(target,checkNotNull(com.andyvale.notetaking.engine.ink.handwritingPreview(target,null)))
+        }
+        for(scroll in listOf(false,true)) {
+            val gate=kotlinx.coroutines.CompletableDeferred<Unit>()
+            var displayed=emptySet<String>()
+            ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+                scenario.onActivity {
+                    it.surface.applyResourceStateForTesting(PreloadResources(96L*1024*1024))
+                    it.surface.beforePagePreparation={ gate.await() }
+                    it.surface.onDisplayedPagesChanged={ ids -> displayed=ids }
+                    it.surface.showDocument(target,emptySet(),listOf(target),scroll,target.id,0)
+                }
+                await(scenario) { target.id in it.previewIds }
+                scenario.onActivity { assertTrue(displayed.isEmpty()) }
+                gate.complete(Unit)
+                await(scenario) { target.id in displayed && it.previewIds.isEmpty() }
+            }
+        }
+    }
+
+    @Test fun savedPreviewRequiresMatchingContentAndDimensions() = kotlinx.coroutines.runBlocking {
+        val dir=File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"test-${System.nanoTime()}")
+        try {
+            val original=page(1,500).apply { markVerifiedRecord("a".repeat(64)) }
+            val image=Bitmap.createBitmap(32,32,Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+            PagePreviewFiles(dir).store(original,image)
+            val reopened=PagePreviewFiles(dir)
+            val same=original.copy().apply { markVerifiedRecord("a".repeat(64)) }
+            assertEquals(Color.BLUE,checkNotNull(reopened.read(same)).getPixel(10,10))
+            assertNull(reopened.read(original.copy()))
+            assertNull(reopened.read(original.copy(widthPoints=100f).apply { markVerifiedRecord("a".repeat(64)) }))
+            assertNull(reopened.read(original.copy().apply { markVerifiedRecord("b".repeat(64)) }))
+            dir.walk().single { it.extension=="png" }.writeText("broken")
+            assertNull(reopened.read(original))
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun denseInkAppearsBeforeEditableMeshesInBothModes() {
         PreloadTestActivity.provider=null
         for(scroll in listOf(false,true)) {

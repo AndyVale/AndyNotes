@@ -30,6 +30,20 @@ import org.robolectric.annotation.Config
 class FileDocumentStoreTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
+    @Test fun previewIdentityFollowsVerifiedBytesAndDropsOnEdit()=runTest {
+        val store=FileDocumentStore(temporaryFolder.newFolder(),StandardTestDispatcher(testScheduler),{})
+        val first=addStroke(blankDocument(),"first",0)
+        store.write(first)
+        val digest=checkNotNull(first.pages.single().verifiedRecord)
+        val reopened=checkNotNull(store.load(first.id))
+        assertEquals(digest,reopened.pages.single().verifiedRecord)
+        val changed=addStroke(reopened,"second",1)
+        assertEquals(null,changed.pages.single().verifiedRecord)
+        store.write(changed)
+        assertTrue(checkNotNull(changed.pages.single().verifiedRecord)!=digest)
+        assertEquals(digest,reopened.pages.single().verifiedRecord)
+    }
+
     @Test fun checksumFailureOnLaterPageDoesNotPermitPartialWrite()=runTest {
         val root=temporaryFolder.newFolder()
         val store=FileDocumentStore(root,StandardTestDispatcher(testScheduler),{})
