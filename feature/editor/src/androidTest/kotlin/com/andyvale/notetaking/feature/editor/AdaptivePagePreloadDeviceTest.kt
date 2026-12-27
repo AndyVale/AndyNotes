@@ -200,6 +200,27 @@ class AdaptivePagePreloadDeviceTest {
             await(scenario) { it.preloadSnapshot.cachedPages==8 && it.surfaceReadyForTest() }
         }
     }
+    @Test fun scrollbarBindsCachedPagesBeforeTheNextFrame() {
+        val pages = List(12) { page(it) }
+        val visible = mutableSetOf<String>()
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val surface = activity.surface
+                surface.applyResourceStateForTesting(PreloadResources(64L * 1024 * 1024))
+                surface.onDisplayedPagesChanged = { visible.clear(); visible.addAll(it) }
+                surface.showDocument(pages.first(), emptySet(), pages, true, pages.first().id, 0)
+            }
+            await(scenario) { it.preloadSnapshot.cachedPages == pages.size && pages.first().id in visible }
+            scenario.onActivity {
+                val ink = it.surface.ink
+                for (fraction in listOf(1f, 0.5f, 0f)) {
+                    ink.scrollToFraction(fraction)
+                    assertEquals(ink.visibleStackPages.toSet(), visible)
+                }
+            }
+        }
+    }
+
     @Test fun distantPdfRevisitsReuseFullSizeBackgroundsInBothModes() {
         val box = PdfBox(0.0, 0.0, 595.0, 842.0)
         val geometry = PdfPageGeometry(box, box, 0, 1.0, 595.0, 842.0,
@@ -227,6 +248,13 @@ class AdaptivePagePreloadDeviceTest {
                             assertTrue(it.surface.preloadSnapshot.retainedBytes <= budget.budgetBytes)
                             assertEquals(1, provider.renders[index])
                         }
+                    }
+                    if (scroll) scenario.onActivity {
+                        var displayed = emptySet<String>()
+                        it.surface.onDisplayedPagesChanged = { ids -> displayed = ids }
+                        it.surface.ink.scrollToFraction(0f)
+                        assertTrue(pages.first().id in displayed)
+                        assertEquals(1, provider.renders[0])
                     }
                 }
             } finally { PreloadTestActivity.provider = null }

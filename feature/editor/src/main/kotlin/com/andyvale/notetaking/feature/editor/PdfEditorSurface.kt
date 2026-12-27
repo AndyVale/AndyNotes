@@ -28,6 +28,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private var visibleLoading:Job?=null
     private val visibleFailures=hashSetOf<String>()
     private var viewportSelected:String?=null
+    private var boundViewport = emptyList<String>()
     private var reportedPages=emptySet<String>()
     private var pendingPageSwap=emptySet<String>()
     var onInputActivityChanged:(Boolean)->Unit={}
@@ -54,6 +55,11 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     init {
         clipChildren = true
         addView(ink, LayoutParams(-1, -1)); addView(status, LayoutParams(-1, -1)); status.visibility = GONE
+        ink.onStackMotion = { ids ->
+            if (scrollMode && ids != boundViewport && pendingPageSwap.isEmpty()) {
+                bindVisibleEntries(ids)
+            }
+        }
         ink.onViewportChanged={ ids,selected ->
             if(scrollMode) {
                 val bounds = selected?.let(ink::pageViewportBounds)
@@ -67,9 +73,9 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             }
         }
         ink.onActivatePage={ id -> activatePage(id) }
-        ink.onIsPageReady={ id -> documentPages.firstOrNull { it.id==id }?.let { cache.ready(it)!=null || keepsDisplayedInk(it) }==true }
+        ink.onIsPageReady={ id -> pageById(id)?.let { cache.ready(it)!=null || keepsDisplayedInk(it) }==true }
         ink.onDeferPageEdit={ id,continuation ->
-            val target=documentPages.firstOrNull { it.id==id }
+            val target=pageById(id)
             if(target==null || cache.ready(target)==null)false
             else {
                 beforeEditingPage {
@@ -141,7 +147,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         if(scroll) { refreshVisible();loadVisible() }
     }
     private fun activatePage(id:String):Boolean {
-        val target=documentPages.firstOrNull { it.id==id } ?: return false
+        val target=pageById(id) ?: return false
         if(keepsDisplayedInk(target))return true
         val ready=cache.ready(target)
         if(ready==null) {
@@ -171,12 +177,25 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         latestPage?.let { active -> cache.ready(active)?.let { ready ->
             if(!activePageAvailable || displayed?.let { compatible(it.source,active) }!=true)publish(ready)
         } }
-        val entries=visibleIds.mapNotNull { id -> documentPages.firstOrNull { it.id==id }?.let { current ->
+        bindVisibleEntries(ink.visibleStackPages)
+    }
+
+    private fun pageById(id: String): NotePage? =
+        cache.indexOfPage(id)?.let(documentPages::getOrNull)?.takeIf { it.id == id }
+
+    // Motion can precede the next frame's demand update. Only bind ready pages here;
+    // keep the loader's demand and eviction pins in sync until that update arrives.
+    private fun bindVisibleEntries(ids: List<String>) {
+        boundViewport = ids
+        val entries=ids.mapNotNull { id -> pageById(id)?.let { current ->
             cache.ready(current) ?: displayed?.takeIf { keepsDisplayedInk(current) }
         } }
         ink.showVisiblePreparedPages(entries.map { com.andyvale.notetaking.engine.ink.VisibleInkPage(it.source,it.ink,it.bitmap) },visibleFailures)
         val actual=entries.mapTo(hashSetOf()) { it.source.id }
-        displayed?.takeIf { it.source.id in visibleIds && ink.visibility==VISIBLE && documentPages.any { p -> p.id==it.source.id && it.matches(p) } }?.let { actual+=it.source.id }
+        displayed?.let { entry ->
+            if (entry.source.id in ids && ink.visibility == VISIBLE &&
+                pageById(entry.source.id)?.let(entry::matches) == true) actual += entry.source.id
+        }
         reportPages(actual)
     }
     private fun loadVisible() {
@@ -187,12 +206,12 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
                     val focus = viewportSelected?.takeIf { it in visibleIds }
                     val next = (sequenceOf(focus).filterNotNull() + visibleIds.asSequence().filterNot { it == focus })
                         .filterNot { it in visibleFailures || it == loadingSource?.id }
-                        .mapNotNull { id -> cache.indexOfPage(id)?.let(documentPages::getOrNull) }
+                        .mapNotNull(::pageById)
                         .firstOrNull { cache.ready(it) == null } ?: break
                     try {
                         val entry=cache.awaitInFlight(next) ?: prepare(next,cache.reusable(next),false)
                         ensureActive()
-                        if(documentPages.any { it.id==next.id && entry.matches(it) })cache.foregroundReady(entry)
+                        if(pageById(next.id)?.let(entry::matches) == true) cache.foregroundReady(entry)
                     } catch(cancelled:CancellationException) { throw cancelled }
                     catch(_:OutOfMemoryError) {
                         resources.onLowMemory()

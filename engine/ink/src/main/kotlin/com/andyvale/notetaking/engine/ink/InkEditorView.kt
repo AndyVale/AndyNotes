@@ -90,6 +90,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private var viewportPosted = false
     private var pageInputSuppressed = false
     private val placeholderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** Bind existing resources before draw. Loading and focus changes stay frame-coalesced. */
+    var onStackMotion: (List<String>) -> Unit = {}
     var onViewportChanged: (List<String>,String?) -> Unit = { _,_ -> }
     /** Synchronous true means the ready editing page was activated before input delivery. */
     var onActivatePage: (String) -> Boolean = { false }
@@ -196,6 +198,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
     private fun updateStackDrawing(notify:Boolean=true) {
         val viewport=continuous ?: return
+        if (notify && centerSelectionPending) onStackMotion(viewport.visible())
         passive.forEach { (id,view) -> viewport.page(id)?.let { view.setTransform(it.page,stackMatrix(id) ?: return@let) } }
         invalidate()
         if(notify && !viewportPosted) {

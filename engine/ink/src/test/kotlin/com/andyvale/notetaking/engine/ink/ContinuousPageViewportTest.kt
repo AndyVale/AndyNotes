@@ -6,6 +6,15 @@ import org.junit.Test
 
 class ContinuousPageViewportTest {
     private fun page(id:String,w:Float=200f,h:Float=300f)=NotePage(id,w,h,PageBackground.Blank,listOf(NoteLayer("l$id",emptyList())))
+    @Test fun visibleRangeStartsAtTheFirstIntersectingPageAfterADistantJump() {
+        val viewport = ContinuousPageViewport(10f)
+        viewport.update(List(500) { page("p$it") }, 220, 500)
+        viewport.jump("p470")
+        assertEquals(listOf("p470", "p471"), viewport.visible())
+        viewport.scrollTo(1f)
+        assertEquals(listOf("p498", "p499"), viewport.visible())
+    }
+
     @Test fun scrollFractionFollowsPhysicalDistanceAcrossUnequalPages() {
         val v = ContinuousPageViewport(10f)
         v.update(listOf(page("short"), page("long", h = 900f)), 220, 300)

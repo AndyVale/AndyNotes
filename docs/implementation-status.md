@@ -27,6 +27,14 @@ before and after layout. If the first PDF render fails, the measured page
 remains eligible for a pen retry. The retry contact cannot write on an
 unprepared page. Both suites use synthetic input.
 
+In Scroll pages, movement binds already prepared pages before the next draw.
+The frame callback still coordinates focus, cache eviction and new loads.
+A neighboring render already in progress is retained when the page becomes
+visible, even if a different page takes focus. The editor still reports
+preparation for missing pages and blocks edits until they are ready.
+`AdaptivePagePreloadDeviceTest` checks the first displayed set after a thumb
+jump and reuse of full-size synthetic PDF backgrounds.
+
 ## Physical review
 
 The user’s physical check in **NoteTaking XOPP proof** found stable first

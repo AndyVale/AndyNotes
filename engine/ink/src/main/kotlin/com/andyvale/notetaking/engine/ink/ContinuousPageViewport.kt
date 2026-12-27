@@ -85,8 +85,13 @@ internal class ContinuousPageViewport(private val margin: Float, private val gap
         val minY = -top / scale; val maxY = (height - top) / scale
         val first = firstEndingAfter(minY)
         if (first >= bounds.size) return emptyList()
-        return bounds.asSequence().drop(first).takeWhile { it.top <= maxY }
-            .filter { left + it.right * scale > 0 && left + it.left * scale < width }.map { it.page.id }.toList()
+        return buildList {
+            for (index in first until bounds.size) {
+                val item = bounds[index]
+                if (item.top > maxY) break
+                if (left + item.right * scale > 0 && left + item.left * scale < width) add(item.page.id)
+            }
+        }
     }
     fun nearest(x: Float, y: Float, previous: String?): String? {
         hit(x, y)?.let { return it }
