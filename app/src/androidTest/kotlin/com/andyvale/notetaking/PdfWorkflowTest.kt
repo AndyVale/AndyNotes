@@ -128,6 +128,10 @@ class PdfWorkflowTest {
                     val before=assets.openPdf(pdf.asset).use { java.security.MessageDigest.getInstance("SHA-256").digest(it.readBytes()) }
                     // External source access disappears; managed original remains usable.
                     context.contentResolver.delete(source,null,null);created.remove(source)
+                    compose.activity.pdfPages.render(pdf).useBitmap { image ->
+                        assertFalse(image.isMutable)
+                        assertEquals(2048, maxOf(image.width, image.height))
+                    }
                     val stroke=DocumentElement.InkStroke("pdf-test-stroke",InkBrush(InkBrushFamily.PRESSURE_PEN,0x804B32BAL,9f,0.1f),
                         listOf(StrokeSample(70f,180f,0,0.1f),StrokeSample(120f,200f,20,0.7f),StrokeSample(170f,180f,40,1f)),0)
                     checkAccepted(session.submit(DocumentCommand.AddStroke("pdf-add",page.id,page.layers.first().id,stroke)))

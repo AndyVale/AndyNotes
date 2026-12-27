@@ -330,12 +330,13 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             if (ink.visibility != VISIBLE) latestPage?.let { showPage(it,latestSelection,documentPages) }
             else reportDisplayedPage(displayed?.source?.id)
             if(scrollMode) { refreshVisible();loadVisible() }
-        } else { ink.releaseVisibleResources();reportPages(emptySet());loading?.cancel();textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null }
+        } else { provider?.releaseReader(); ink.releaseVisibleResources();reportPages(emptySet());loading?.cancel();textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null }
     }
     override fun onDetachedFromWindow() {
         pendingPageSwap=emptySet()
         ink.pagePublicationPending=false
         resources.stop(); loading?.cancel(); textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null; cache.close(); scope.cancel()
+        provider?.releaseReader()
         reportDisplayedPage(null)
         displayed = null; loadingSource = null; super.onDetachedFromWindow()
     }

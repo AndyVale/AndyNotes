@@ -2,7 +2,6 @@ package com.andyvale.notetaking.data.transfer
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import com.andyvale.notetaking.core.contracts.*
@@ -186,21 +185,26 @@ class AndroidPdfTransfer @Inject constructor(
             } finally { captured?.close();request.delete();result.delete();validation.delete();empty.delete() }
         }
     }
-    override suspend fun render(background:PageBackground.Pdf):Bitmap = readMutex.withLock {
-        recoverTemporaryFiles()
+    override fun releaseReader() = backend.releaseReader()
+
+    override suspend fun render(background: PageBackground.Pdf): Bitmap = readMutex.withLock {
         withContext(Dispatchers.IO) {
-            val png=temporary(".png")
-            try {
-                assets.openPdf(background.asset).use { source ->
-                    ParcelFileDescriptor.dup(source.fd).use {
-                        val g=background.geometry;val scale=2048.0/maxOf(g.widthPoints,g.heightPoints)
-                        operation(PdfOperation.RENDER,it,png,page=background.pageIndex,width=(g.widthPoints*scale).toInt().coerceAtLeast(1),height=(g.heightPoints*scale).toInt().coerceAtLeast(1))
+            assets.openPdf(background.asset).use { source ->
+                ParcelFileDescriptor.dup(source.fd).use { input ->
+                    val geometry = background.geometry
+                    val scale = 2048.0 / maxOf(geometry.widthPoints, geometry.heightPoints)
+                    val width = (geometry.widthPoints * scale).toInt().coerceAtLeast(1)
+                    val height = (geometry.heightPoints * scale).toInt().coerceAtLeast(1)
+                    val report = backend.renderPage(input, background.pageIndex, width, height)
+                    check(report.status == "OK")
+                    checkNotNull(report.bitmap).also {
+                        check(!it.isMutable && it.width == width && it.height == height && it.config == Bitmap.Config.ARGB_8888)
                     }
                 }
-                checkNotNull(BitmapFactory.decodeFile(png.path))
-            } finally { png.delete() }
+            }
         }
     }
+
     override suspend fun text(background:PageBackground.Pdf):PdfTextPage = readMutex.withLock {
         recoverTemporaryFiles()
         withContext(Dispatchers.IO) {

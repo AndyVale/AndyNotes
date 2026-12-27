@@ -43,11 +43,39 @@ notices are retained and packaged. See [provenance](../engine/pdf/third_party/RE
 `PdfBackend` passes seekable input/private output descriptors to non-exported,
 isolated read/write services. Every Binder call verifies the host UID. Each has
 one bounded serialized worker; rendering/text and export use separate processes.
-Results are bounded files; Binder status contains no note text or private paths.
-Parsing, rendering and vector preparation stay off the UI/input thread. Rendering
-uses the existing canvas transform/clip and a two-page bitmap/text cache, bounded
-to 2048 pixels per axis. Original vector content remains intact for export;
-rendered pixels are a derived editor preview, not canonical PDF data.
+Editor previews travel as immutable shared ARGB bitmaps, bounded to 2048 pixels
+per axis. No intermediate PNG is created for the editor background. File-based
+operations, including transparent formula rendering, retain their output descriptors.
+Parsing, rendering and vector preparation stay off the UI/input thread.
+Original vector content remains intact for export.
+
+The isolated reader keeps one validated document for page rendering and text.
+The managed asset store still checks the requested asset before each open. The
+worker compares device, inode, length and nanosecond modification and change
+timestamps on the open descriptor before reuse. A different file discards the
+old session before validation. PDFium borrows the session's immutable bytes.
+Page and text handles close after each request. The QPDF tree is discarded
+after validation. Other read operations clear the session. The host releases
+the idle binding on editor detach, backgrounding or after 30 seconds idle.
+The native document belongs to the isolated executor thread and closes on
+thread exit. The existing [adaptive cache](page-preloading.md) owns returned
+previews. Loading can still appear on a cold open or a cache miss.
+
+### Editor navigation check
+
+`PdfBackendDeviceTest.compareLongDocumentNavigation` generates 200 text
+pages and requests pages 1, 170, 171, 172, 121, 122 and 200 at 1448 × 2048.
+On the TCL tablet, one debug run measured the following elapsed times in ms,
+including transfer to the caller and PNG decoding where applicable.
+
+| Path | First request | Subsequent requests |
+| --- | ---: | --- |
+| File and PNG | 861 | 724, 707, 733, 675, 716, 697 |
+| Shared bitmap and reusable reader | 387 | 77, 57, 51, 52, 53, 58 |
+
+This checks rendering on a synthetic fixture. It excludes editor layout, ink,
+managed asset lookup and display latency. The comparison covers both changes
+together. Scanned or image-heavy files can behave differently.
 
 PDF and XOPP import share the bounded provider I/O implementation. Metadata
 queries and copies each have a 60-second timeout. Cancellation signals the
