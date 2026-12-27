@@ -14,7 +14,7 @@ the build they evaluated. A passing test does not grant product approval.
 
 ## Storage and rendering performance roadmap
 
-Milestone 1 is approved and milestone 2 is in review. Review each against the same tablet
+Milestones 1 and 2 are approved and milestone 3 is in review. Review each against the same tablet
 fixtures before moving to the next.
 
 1. **Binary stroke storage.** Replace embedded stroke and recognition JSON,
@@ -41,6 +41,23 @@ fixtures before moving to the next.
    verification. If conversion proves infeasible, offer explicit PDF export
    for visual preservation before retirement. PDF cannot preserve full
    editability or pen history.
+
+### Stroke geometry preparation
+
+Continuous variable-width strokes and patterns narrower than their gaps
+use clockwise round-capped segments in one winding fill. This avoids
+pairwise boolean operations and paints a highlighter's intersections once.
+Patterns with widths reaching the gap retain resolved unions for coverage
+at overlapping caps. Continuous fixed-width strokes retain the platform
+stroker. Storage and recognition are unchanged.
+
+On the TCL tablet, the release Ink test `PatternOverlapDeviceTest` measured
+median preparation of 250 strokes with 64 samples each at 19 ms for pressure
+highlighters, 23 ms dashed and 25 ms dotted. These are three warm trials per
+tool, excluding drawing, input and document loading. The earlier pressure
+highlighter and dashed fixtures took 1,079 ms and 852 ms respectively.
+Interior pixel checks allow for antialiasing at edges. They do not establish
+identical pixels between renderer versions.
 
 ### Opening and verification
 

@@ -1,6 +1,8 @@
 package com.andyvale.notetaking.engine.ink
 
 import android.graphics.Canvas
+import android.graphics.Matrix
+import kotlin.math.hypot
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -48,8 +50,16 @@ class NativeStrokeGeometry private constructor(
         fun prepare(source: DocumentElement.NativeStroke): NativeStrokeGeometry {
             check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper())
             source.requireValid()
-            if(source.pattern.style!=LineStyle.CONTINUOUS || source.pathBreaks.isNotEmpty()) {
-                val parts=(if(source.pattern.style!=LineStyle.CONTINUOUS)source.visibleMarks() else source.vectorPaths()).map(::prepare)
+            val patterned=source.pattern.style!=LineStyle.CONTINUOUS
+            val wide=if(source.segmentWidths.isEmpty()) source.baseWidth>=source.pattern.gapPoints
+                else source.segmentWidths.any { it>=source.pattern.gapPoints }
+            // Adjacent thick marks can enclose subpixel gaps. Keep the resolved
+            // union there to preserve edge coverage on Android rasterizers.
+            if(patterned && !wide || !patterned && source.segmentWidths.isNotEmpty()) {
+                return capsules(source,if(patterned) source.visibleMarks() else source.vectorPaths())
+            }
+            if(patterned || source.pathBreaks.isNotEmpty()) {
+                val parts=(if(source.pattern.style!=LineStyle.CONTINUOUS)source.visibleMarks() else source.vectorPaths()).map(::resolved)
                 // Prepared marks may contain opposite winding directions and even-odd outlines
                 // from Path.op. Appending their contours can cancel thick overlaps. Union the
                 // painted regions instead; also paints a highlighter's self-overlap only once.
@@ -57,6 +67,43 @@ class NativeStrokeGeometry private constructor(
                 val bounds=RectF();outline.computeBounds(bounds,true)
                 return NativeStrokeGeometry(source,outline,bounds,2048L+parts.sumOf { it.estimatedBytes })
             }
+            return resolved(source)
+        }
+
+        private fun capsules(source:DocumentElement.NativeStroke,parts:List<DocumentElement.NativeStroke>):NativeStrokeGeometry {
+            // Rotate, never reflect, clockwise contours. A single winding fill
+            // paints all overlapping segments of a translucent stroke once.
+            val outline=Path()
+            val capsule=Path()
+            val transform=Matrix()
+            var segments=0L
+            for(part in parts) {
+                for(i in 0 until part.points.lastIndex) {
+                    if(segments++ % 256 == 0L && Thread.currentThread().isInterrupted)
+                        throw java.util.concurrent.CancellationException()
+                    val a=part.points[i]
+                    val b=part.points[i+1]
+                    val radius=(part.segmentWidths.getOrNull(i) ?: part.baseWidth)*.5f
+                    val dx=b.x-a.x
+                    val dy=b.y-a.y
+                    val length=hypot(dx,dy)
+                    if(length==0f) {
+                        outline.addCircle(a.x,a.y,radius,Path.Direction.CW)
+                        continue
+                    }
+                    capsule.rewind()
+                    capsule.addRoundRect(-radius,-radius,length+radius,radius,radius,radius,Path.Direction.CW)
+                    transform.setSinCos(dy/length,dx/length)
+                    transform.postTranslate(a.x,a.y)
+                    outline.addPath(capsule,transform)
+                }
+            }
+            val bounds=RectF()
+            outline.computeBounds(bounds,true)
+            return NativeStrokeGeometry(source,outline,bounds,2048L+segments*512L)
+        }
+
+        private fun resolved(source:DocumentElement.NativeStroke):NativeStrokeGeometry {
             val outline=Path()
             val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { style=Paint.Style.STROKE;strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND }
             if(source.segmentWidths.isEmpty()) {
