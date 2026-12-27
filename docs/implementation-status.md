@@ -92,6 +92,43 @@ two 64-stroke revisions, blocks preparation, repeats the UI binding and
 checks the old ink pixels, history visibility and input gate in both modes.
 Physical undo and redo with the full Field notes selections remain to check.
 
+### Opening measurements before immediate writing
+
+Six alternating library taps on the TCL tablet used the original app ID
+and a temporary locally signed, non-debuggable release build with the
+project's existing minification setting (off). Each trial started a new
+process and opened Test before tapping the note icon. All six hit private
+preview storage. No OS cache flush was attempted. Temporary monotonic time
+markers tracked the library click callback, editor route, first-page read,
+session setup, surface creation and entry into drawing. The measurements
+exclude app launch, touch dispatch before the callback and display scanout.
+They measure frame state, not the latency of a physical pen contact.
+
+| Median milliseconds over three runs each | Dense page | Scrolling |
+| --- | ---: | ---: |
+| Click to editor route | 24 | 17 |
+| Store read including first-page verification | 57 | 41 |
+| Return from storage to start of session setup | 42 | 58 |
+| Edit index and session construction | 17 | 18 |
+| Session ready to surface factory | 26 | 29 |
+| Surface construction | 37 | 34 |
+| Disk preview request to result | 34 | 36 |
+| Click to first editor draw | 242 | 241 |
+| Click to preview draw | 273 | 298 |
+| Click to first draw reporting editable content | 1097 | 914 |
+
+The rows describe overlapping intervals. Preview draws took 284, 265 and
+273 ms for dense page and 287, 316 and 298 ms for scrolling. Five of six
+fell below 300 ms. These values cannot guarantee that target on a cache
+miss, a different device or the development build. The earlier debug
+timings used a different harness and cannot establish a speedup.
+
+The wait after the preview was 597–903 ms. Prioritize accepting new ink
+during geometry preparation. For further opening work, measure the delay
+resuming the caller after storage and try overlapping preview decoding with
+editor initialization once the first page is verified. The timing gap alone
+does not identify the main-thread work responsible for it.
+
 ### Editing indexes
 
 The session indexes element identities and maximum capture orders for
