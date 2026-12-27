@@ -294,6 +294,9 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     fun showPage(page: NotePage, selection: Set<String>, pages: List<NotePage> = listOf(page)) {
         val moved = latestPage?.id != page.id
         latestPage = page; latestSelection = selection; documentPages = pages
+        // AndroidView can bind before the resource monitor assigns a preview budget.
+        // onAttachedToWindow replays the latest request once that budget is known.
+        if (!isAttachedToWindow && page.background is PageBackground.Pdf) return
         if (scrollMode) {
             val focus = viewportSelected?.takeIf { it in visibleIds } ?: page.id
             cache.updateDocument(pages, focus, visibleIds.toSet(), page.id)

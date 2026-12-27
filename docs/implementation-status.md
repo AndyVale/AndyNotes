@@ -34,7 +34,9 @@ visible, even if a different page takes focus. The editor displays a [read-only 
 when available. Missing pages can still show a preparation message. Editing
 waits for the full page.
 `AdaptivePagePreloadDeviceTest` checks the first displayed set after a thumb
-jump and reuse of full-size synthetic PDF backgrounds.
+jump and reuse of full-size synthetic PDF backgrounds. It also checks that
+binding a PDF before view attachment still allows the first preview in both
+page modes. The first request waits for the resource monitor's cache budget.
 
 ## Physical review
 

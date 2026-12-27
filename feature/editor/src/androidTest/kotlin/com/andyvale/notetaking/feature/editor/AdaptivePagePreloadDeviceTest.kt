@@ -297,9 +297,13 @@ class AdaptivePagePreloadDeviceTest {
                         }
                     }
                     scenario.onActivity {
-                        it.surface.applyResourceStateForTesting(PreloadResources(64L * 1024 * 1024))
-                        it.surface.onDisplayedPagesChanged = { ids -> displayed = ids }
-                        it.surface.showDocument(target, emptySet(), listOf(target), scroll, target.id, 0)
+                        // AndroidView may bind its first document before the view is attached.
+                        val surface = PdfEditorSurface(it, PreloadTestActivity.provider)
+                        it.surface = surface
+                        surface.onDisplayedPagesChanged = { ids -> displayed = ids }
+                        surface.showDocument(target, emptySet(), listOf(target), scroll, target.id, 0)
+                        surface.applyResourceStateForTesting(PreloadResources(64L * 1024 * 1024))
+                        it.setContentView(surface)
                     }
                     await(scenario) { target.id in it.previewIds && !it.isLayoutRequested }
                     checkPixels(Color.RED)
