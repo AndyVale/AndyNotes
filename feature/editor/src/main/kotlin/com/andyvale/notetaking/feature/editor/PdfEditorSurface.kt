@@ -185,8 +185,11 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         visibleLoading=scope.launch {
             try {
                 while(scrollMode) {
-                    val next=visibleIds.asSequence().filterNot { it in visibleFailures }.mapNotNull { id -> documentPages.firstOrNull { it.id==id } }
-                        .firstOrNull { cache.ready(it)==null && it.id!=loadingSource?.id } ?: break
+                    val focus = viewportSelected?.takeIf { it in visibleIds }
+                    val next = (sequenceOf(focus).filterNotNull() + visibleIds.asSequence().filterNot { it == focus })
+                        .filterNot { it in visibleFailures || it == loadingSource?.id }
+                        .mapNotNull { id -> cache.indexOfPage(id)?.let(documentPages::getOrNull) }
+                        .firstOrNull { cache.ready(it) == null } ?: break
                     try {
                         val entry=cache.awaitInFlight(next) ?: prepare(next,cache.reusable(next),false)
                         ensureActive()

@@ -95,6 +95,9 @@ internal class EditorPagePreloader(
     }
     fun foregroundReady(entry:PreparedEditorPage) {
         if(closed || indices[entry.source.id]?.let { !entry.matches(pages[it]) }!=false)return
+        // Scroll focus can move without changing the editing owner. In that case
+        // only the visible-page loader publishes the focused page.
+        if (pages.getOrNull(current)?.id == entry.source.id) foregroundLoading = false
         failures.remove(entry.source.id)
         record(entry,entry.preparationWorkMillis);refreshWindow();visualReady();schedule()
     }
@@ -200,7 +203,7 @@ internal class EditorPagePreloader(
         cacheBytesChanged(snapshot.retainedBytes)
     }
     private fun nextVisual(): NotePage? = window.asSequence().map { pages[it] }
-        .firstOrNull { it.id != pages.getOrNull(current)?.id && it.id !in failures && ready(it) == null }
+        .firstOrNull { it.id != pages.getOrNull(current)?.id && it.id !in demand && it.id !in failures && ready(it) == null }
     private fun nextText(): NotePage? = window.asSequence().map { pages[it] }.firstOrNull {
         it.id != pages.getOrNull(current)?.id && it.background is PageBackground.Pdf && ready(it)?.text == null && ready(it) != null && it.id !in textFailures
     }

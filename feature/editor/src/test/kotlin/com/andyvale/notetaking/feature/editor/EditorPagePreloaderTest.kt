@@ -20,6 +20,17 @@ class EditorPagePreloaderTest {
             prepareText={ null }, nowMillis={ scope.testScheduler.currentTime },windowChanged={ allowed=it })
         init { cache.setResources(PreloadResources(2L*1024*1024));cache.updateDocument(pages,pages.first().id);cache.currentReady(PreparedEditorPage(pages.first(),PreparedInkPage.empty())) }
     }
+    @Test fun uncachedScrollDestinationResumesPreloadingWhileEditingOwnerStaysBehind() = runTest {
+        val h = Harness(this)
+        val destination = h.pages[6]
+        h.cache.updateDocument(h.pages, destination.id)
+        h.cache.setDemand(setOf(destination.id), h.pages.first().id)
+        h.cache.foregroundReady(entry(destination))
+        advanceUntilIdle()
+        assertTrue(h.pages[7] in h.calls)
+        h.cache.close()
+    }
+
     @Test fun visiblePagesAndOffscreenEditingOwnerShareOneBudgetAndEvictSpeculationFirst()=runTest {
         val h=Harness(this,300,1)
         h.cache.setResources(PreloadResources(64*1024));advanceUntilIdle()
