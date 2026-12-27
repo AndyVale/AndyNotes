@@ -45,6 +45,16 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private var latestSelection = emptySet<String>()
     private var loadingSource: NotePage? = null
     private var displayed: PreparedEditorPage? = null
+    private var singlePreview: PreparedEditorPage? = null
+    internal var previewIds: Set<String> = emptySet()
+        private set
+    private var previewContact = false
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) previewContact = singlePreview != null
+        return previewContact || super.dispatchTouchEvent(event)
+    }
+
     /** Test gate for a deliberately slow worker; never runs on the input path. */
     internal var beforePagePreparation: suspend (NotePage) -> Unit = {}
     var feedback: (String) -> Unit = {}
@@ -96,15 +106,62 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         windowChanged = ink::setPageCacheWindow,
         textReady = { page, text -> if (latestPage?.id == page.id) ink.setPdfText(page.id, text) },
         cacheBytesChanged = { resources.significantGrowth(it) },sourceChanged={ ids -> ink.invalidatePageCache(ids);visibleFailures.removeAll(ids) },
-        visualReady={ if(scrollMode)refreshVisible() })
+        visualReady={ if(scrollMode)refreshVisible() },
+        preparePreview = { page ->
+            val pdf = page.background as PageBackground.Pdf
+            provider?.preview(pdf)?.let { image ->
+                val geometry = prepareInkPage(page, null, true, ink.textTypesetter, nativeGraphics)
+                PreparedEditorPage(page, geometry, image)
+            }
+        })
+
+    private fun showPreview(entry: PreparedEditorPage) {
+        if (scrollMode) {
+            if (pendingPageSwap.isEmpty()) bindVisibleEntries(ink.visibleStackPages)
+        } else if (latestPage?.let { compatible(entry.source, it) } == true && singlePreview !== entry) {
+            singlePreview = entry
+            previewIds = setOf(entry.source.id)
+            ink.publishPreparedPage(entry.source, entry.ink, emptySet())
+            ink.setPdfBackground(entry.source.id, entry.bitmap)
+            ink.visibility = VISIBLE
+            status.visibility = GONE
+        }
+    }
+
+    private fun clearSinglePreview() {
+        if (singlePreview == null) return
+        singlePreview = null
+        previewIds = emptySet()
+        ink.visibility = INVISIBLE
+        status.visibility = VISIBLE
+    }
 
     private suspend fun prepare(page: NotePage, reuse: PreparedEditorPage?, speculative: Boolean): PreparedEditorPage = coroutineScope {
         beforePagePreparation(page)
-        val geometry = async { prepareInkPage(page, reuse?.ink, speculative, ink.textTypesetter,nativeGraphics) }
+        val preview = cache.preview(page)
+        val geometry = async { preview?.ink ?: prepareInkPage(page, reuse?.ink, speculative, ink.textTypesetter,nativeGraphics) }
         val pdf = page.background as? PageBackground.Pdf
         val sameBackground = reuse?.source?.background == page.background
         val renderStarted=SystemClock.elapsedRealtime()
         val reusedBitmap=reuse?.bitmap?.takeIf { sameBackground }
+        if (!speculative && pdf != null && reusedBitmap == null && preview == null && cache.canPreview(page)) {
+            val image = try {
+                provider?.preview(pdf)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: OutOfMemoryError) {
+                resources.onLowMemory()
+                null
+            } catch (_: Exception) {
+                null // Optional preview failure must not prevent a full render.
+            }
+            if (image != null) {
+                val entry = PreparedEditorPage(page, geometry.await(), image)
+                ensureActive()
+                cache.rememberPreview(entry)
+                cache.preview(page)?.let(::showPreview)
+            }
+        }
         val bitmap = if (pdf == null) null else reusedBitmap ?: checkNotNull(provider).render(pdf)
         val renderMillis=if(pdf!=null && reusedBitmap==null)(SystemClock.elapsedRealtime()-renderStarted).toDouble() else 0.0
         val prepared=geometry.await()
@@ -134,6 +191,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             page.id in pendingPageSwap -> pendingPageSwap
             else -> emptySet()
         }
+        if (scrollMode != scroll) clearSinglePreview()
         if(scrollMode!=scroll) { visibleLoading?.cancel();visibleLoading=null;visibleFailures.clear();visibleIds=emptyList();reportedPages=emptySet() }
         scrollMode=scroll
         documentPages=pages
@@ -190,8 +248,14 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         val entries=ids.mapNotNull { id -> pageById(id)?.let { current ->
             cache.ready(current) ?: displayed?.takeIf { keepsDisplayedInk(current) }
         } }
-        ink.showVisiblePreparedPages(entries.map { com.andyvale.notetaking.engine.ink.VisibleInkPage(it.source,it.ink,it.bitmap) },visibleFailures)
         val actual=entries.mapTo(hashSetOf()) { it.source.id }
+        val previews = ids.mapNotNull { id ->
+            if (id in actual || id in visibleFailures) null else pageById(id)?.let(cache::preview)
+        }
+        previewIds = previews.mapTo(hashSetOf()) { it.source.id }
+        ink.showVisiblePreparedPages((entries + previews).map {
+            com.andyvale.notetaking.engine.ink.VisibleInkPage(it.source, it.ink, it.bitmap)
+        }, visibleFailures)
         displayed?.let { entry ->
             if (entry.source.id in ids && ink.visibility == VISIBLE &&
                 pageById(entry.source.id)?.let(entry::matches) == true) actual += entry.source.id
@@ -242,6 +306,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             return
         }
         if (loading?.isActive == true && loadingSource?.let { compatible(it, page) || (keepsDisplayedInk(page) && penAppend(it, page)) } == true) return
+        clearSinglePreview()
         val ready = cache.ready(page)
         if (ready != null) {
             loading?.cancel(); loadingSource = null
@@ -273,7 +338,10 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             ?: PreparedEditorPage(page,ink.preparationSnapshot(page))
         status.text = context.getString(if (paper) R.string.editor_ink_loading else R.string.editor_pdf_loading)
         status.visibility = if(scrollMode || keepInk)GONE else VISIBLE; ink.visibility = if(scrollMode || keepInk)VISIBLE else INVISIBLE
-        if(!scrollMode && !keepInk)reportDisplayedPage(null)
+        if(!scrollMode && !keepInk) {
+            reportDisplayedPage(null)
+            cache.preview(page)?.let(::showPreview)
+        }
         val generation = ++loadingGeneration
         loading = scope.launch {
             try {
@@ -298,12 +366,14 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: OutOfMemoryError) {
+                clearSinglePreview()
                 resources.onLowMemory()
                 if(keepInk)feedback(context.getString(R.string.editor_ink_loading_failed))
                 if(scrollMode) { visibleFailures+=page.id;refreshVisible() }
                 status.text=context.getString(if(paper)R.string.editor_ink_loading_failed else R.string.editor_pdf_background_failed)
             }
             catch (_: Exception) {
+                clearSinglePreview()
                 if(keepInk)feedback(context.getString(R.string.editor_ink_loading_failed))
                 if(scrollMode) { visibleFailures+=page.id;refreshVisible() }
                 if (latestPage?.let { compatible(it, page) } == true)
@@ -320,6 +390,8 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     }
 
     private fun displayBoundPage(entry: PreparedEditorPage) {
+        singlePreview = null
+        if (!scrollMode) previewIds = emptySet()
         activePageAvailable=true;ink.setEditingPageAvailable(true)
         ink.setPdfBackground(entry.source.id, entry.bitmap)
         entry.text?.let { ink.setPdfText(entry.source.id, it) }
@@ -351,9 +423,10 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             if (ink.visibility != VISIBLE) latestPage?.let { showPage(it,latestSelection,documentPages) }
             else reportDisplayedPage(displayed?.source?.id)
             if(scrollMode) { refreshVisible();loadVisible() }
-        } else { provider?.releaseReader(); ink.releaseVisibleResources();reportPages(emptySet());loading?.cancel();textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null }
+        } else { clearSinglePreview(); provider?.releaseReader(); ink.releaseVisibleResources();reportPages(emptySet());loading?.cancel();textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null }
     }
     override fun onDetachedFromWindow() {
+        clearSinglePreview()
         pendingPageSwap=emptySet()
         ink.pagePublicationPending=false
         resources.stop(); loading?.cancel(); textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null; cache.close(); scope.cancel()

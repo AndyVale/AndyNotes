@@ -36,6 +36,7 @@ internal class EditorPagePreloader(
     private val cacheBytesChanged:(Long)->Unit = {},
     private val sourceChanged:(Set<String>)->Unit = {},
     private val visualReady:()->Unit = {},
+    private val preparePreview: (suspend (NotePage) -> PreparedEditorPage?)? = null,
 ) {
     private var pages: List<NotePage> = emptyList()
     private var indices = emptyMap<String,Int>()
@@ -44,6 +45,10 @@ internal class EditorPagePreloader(
     private val textFailures = hashSetOf<String>()
     private data class Flight(val page:NotePage,val result:CompletableDeferred<PreparedEditorPage>)
     private var flight:Flight?=null
+    // Previews are display-only and never enter ready(), the editing or history paths.
+    private val previews = LinkedHashMap<String, PreparedEditorPage>(16, .75f, true)
+    private var previewLimit = 0L
+    private val attemptedPreviews = hashSetOf<String>()
     private val cache = linkedMapOf<String, PreparedEditorPage>()
     private data class Visit(val count: Int, val last: Long)
     private val visits = hashMapOf<String, Visit>()
@@ -67,7 +72,7 @@ internal class EditorPagePreloader(
     private var resources = PreloadResources(0, speculationAllowed = false)
     private var viewportBytes = 0L
 
-    val snapshot get() = PagePreloadSnapshot(cache.size, window.size, cache.values.sumOf { it.bytes } + viewportBytes,
+    val snapshot get() = PagePreloadSnapshot(cache.size, window.size, cache.values.sumOf { it.bytes } + previews.values.sumOf { it.bytes } + viewportBytes,
         resources.budgetBytes, spent, worker?.isActive == true, flight!=null)
 
     fun updateDocument(
@@ -89,7 +94,9 @@ internal class EditorPagePreloader(
         }
         val index = indices[selected] ?: -1
         val moved=previousId != selected
+        previews.entries.removeAll { (id, entry) -> indices[id]?.let { !entry.matches(value[it]) } ?: true }
         if (moved) {
+            attemptedPreviews.clear()
             if (index >= 0) {
                 focusChanges++
                 // Age old reading patterns without timers or rewarding speculative cache hits.
@@ -143,6 +150,28 @@ internal class EditorPagePreloader(
 
     fun indexOfPage(id:String):Int? = indices[id]
     fun ready(page: NotePage): PreparedEditorPage? = cache[page.id]?.takeIf { it.matches(page) }
+    fun preview(page: NotePage) = previews[page.id]?.takeIf { it.matches(page) }
+
+    fun canPreview(page: NotePage) = foreground && !closed && page.background is PageBackground.Pdf &&
+        previewLimit >= 1024 * 1024 && preparePreview != null
+
+    fun rememberPreview(entry: PreparedEditorPage) {
+        val page = entry.source
+        if (!canPreview(page) || entry.bytes > previewLimit || entry.bitmap == null ||
+            indices[page.id]?.let { !entry.matches(pages[it]) } != false) return
+        previews[page.id] = entry
+        trimPreviews()
+    }
+
+    private fun trimPreviews() {
+        var bytes = previews.values.sumOf { it.bytes }
+        val iterator = previews.values.iterator()
+        while (bytes > previewLimit && iterator.hasNext()) {
+            bytes -= iterator.next().bytes
+            iterator.remove()
+        }
+    }
+
     fun reusable(page: NotePage): PreparedEditorPage? = cache[page.id]
     fun setViewportBytes(value: Long) { if(closed)return; if (viewportBytes != value) { viewportBytes = value; refreshWindow(); schedule() } }
     fun setResources(value: PreloadResources) {
@@ -177,7 +206,7 @@ internal class EditorPagePreloader(
         record(existing.copy(text = text), null); refreshWindow(); schedule()
     }
     fun close() {
-        closed = true; cancelWorker(force = true); cache.clear(); visits.clear(); estimates.clear(); observed.clear(); failures.clear();textFailures.clear(); window = emptyList(); pages=emptyList();indices=emptyMap();current = -1;viewportBytes=0
+        closed = true; cancelWorker(force = true); cache.clear(); previews.clear(); attemptedPreviews.clear(); visits.clear(); estimates.clear(); observed.clear(); failures.clear();textFailures.clear(); window = emptyList(); pages=emptyList();indices=emptyMap();current = -1;viewportBytes=0
         windowChanged(emptySet())
     }
     private fun cancelWorker(force:Boolean=false) {
@@ -210,7 +239,11 @@ internal class EditorPagePreloader(
     }
     private fun refreshWindow() {
         if(closed)return
-        val allowed = resources.copy(speculationAllowed = resources.speculationAllowed && foreground)
+        val focused = pages.getOrNull(current)
+        previewLimit = if (foreground && preparePreview != null && focused?.background is PageBackground.Pdf)
+            resources.budgetBytes / 8 else 0L
+        trimPreviews()
+        val allowed = resources.copy(budgetBytes = resources.budgetBytes - previewLimit)
         // Lazy costs avoid scanning ink on distant pages that cannot fit the window.
         val costs=object:AbstractList<PagePreparationCost>() {
             override val size get()=pages.size
@@ -229,7 +262,10 @@ internal class EditorPagePreloader(
                     .thenByDescending { it.value.last })
                 .map { indices.getValue(it.key) }
                 .toList()
-            PagePreloadPolicy.retain(costs, pinned, nearby, ranked, ready, resources)
+            val headroom = resources.budgetBytes - pinned.sumOf { costs[it].bytes }
+            previewLimit = minOf(previewLimit, headroom.coerceAtLeast(0))
+            trimPreviews()
+            PagePreloadPolicy.retain(costs, pinned, nearby, ranked, ready, allowed)
         }
         val ids = window.mapTo(LinkedHashSet()) { pages[it].id }
         cache.keys.retainAll(ids)
@@ -239,13 +275,32 @@ internal class EditorPagePreloader(
     }
     private fun nextVisual(): NotePage? = window.asSequence().map { pages[it] }
         .firstOrNull { it.id != pages.getOrNull(current)?.id && it.id !in demand && it.id !in failures && ready(it) == null }
+    // Look past the full-size window in reading order. Never let a sweep through
+    // the document evict the entire tier or retry a failed preview in a loop.
+    private fun nextPreview(): NotePage? {
+        val slots = (previewLimit / (1024 * 1024)).toInt()
+        if (slots == 0 || current !in pages.indices || window.size == pages.size) return null
+        val full = window.toHashSet()
+        var remaining = slots
+        for (distance in 1..minOf(pages.size, slots + window.size)) {
+            for (sign in intArrayOf(direction, -direction)) {
+                val index = current + sign * distance
+                val page = pages.getOrNull(index) ?: continue
+                if (index in full || page.background !is PageBackground.Pdf) continue
+                if (page.id !in attemptedPreviews && page.id !in previews) return page
+                if (--remaining == 0) return null
+            }
+        }
+        return null
+    }
+
     private fun nextText(): NotePage? = window.asSequence().map { pages[it] }.firstOrNull {
         it.id != pages.getOrNull(current)?.id && it.background is PageBackground.Pdf && ready(it)?.text == null && ready(it) != null && it.id !in textFailures
     }
     private fun canWork() = !closed && foreground && !foregroundLoading && !busy && resources.speculationAllowed &&
         spent < resources.workBudgetMillis && pages.getOrNull(current)?.let { ready(it) != null } == true
     private fun schedule() {
-        if (!canWork() || worker?.isCompleted == false || (nextVisual() == null && nextText() == null)) return
+        if (!canWork() || worker?.isCompleted == false || (nextVisual() == null && nextPreview() == null && nextText() == null)) return
         val task = scope.launch(start = CoroutineStart.LAZY) {
             while (canWork()) {
                 delay((idleMillis - (nowMillis() - lastInput)).coerceAtLeast(0))
@@ -254,7 +309,8 @@ internal class EditorPagePreloader(
                 val started = nowMillis()
                 refreshWindow()
                 val visual = nextVisual()
-                val page = visual ?: nextText() ?: break
+                val preview = if (visual == null) nextPreview() else null
+                val page = visual ?: preview ?: nextText() ?: break
                 var iterationWork=0.0
                 val runningFlight = if(visual!=null)Flight(page,CompletableDeferred()) else null
                 if(runningFlight!=null)flight=runningFlight
@@ -266,6 +322,11 @@ internal class EditorPagePreloader(
                         if (pages.any { it.id == page.id && sameSource(it, page) })record(entry, maxOf((nowMillis()-started).toDouble(),iterationWork))
                         runningFlight?.result?.complete(entry)
                         visualReady()
+                    } else if (preview != null) {
+                        attemptedPreviews += page.id
+                        val entry = preparePreview?.invoke(page)
+                        currentCoroutineContext().ensureActive()
+                        if (entry != null) rememberPreview(entry)
                     } else {
                         val text = prepareText(page)
                         currentCoroutineContext().ensureActive()
@@ -275,10 +336,11 @@ internal class EditorPagePreloader(
                 } catch (cancelled: CancellationException) { runningFlight?.result?.cancel(cancelled);throw cancelled }
                 catch (error: Exception) {
                     runningFlight?.result?.completeExceptionally(error)
-                    if(visual!=null)failures+=page.id else textFailures+=page.id
+                    if(visual!=null)failures+=page.id else if(preview==null)textFailures+=page.id
                 }
                 catch (error: OutOfMemoryError) {
-                    runningFlight?.result?.completeExceptionally(error);failures+=page.id
+                    runningFlight?.result?.completeExceptionally(error)
+                    if (preview == null) failures += page.id
                     resources = resources.copy(budgetBytes=0,speculationAllowed = false)
                 }
                 finally {

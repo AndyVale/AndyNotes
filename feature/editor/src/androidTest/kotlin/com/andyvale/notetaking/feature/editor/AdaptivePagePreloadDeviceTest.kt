@@ -221,6 +221,100 @@ class AdaptivePagePreloadDeviceTest {
         }
     }
 
+    @Test fun nearbyPreviewIsReadyBeforeNavigationAndPreviewFailureFallsBack() {
+        val box = PdfBox(0.0, 0.0, 595.0, 842.0)
+        val geometry = PdfPageGeometry(box, box, 0, 1.0, 595.0, 842.0,
+            PdfTransform(1.0, 0.0, 0.0, -1.0, 0.0, 842.0))
+        val asset = PdfAssetReference("fixture", "asset", "0".repeat(64))
+        val pages = List(12) { page(it).copy(background = PageBackground.Pdf(asset, it, geometry)) }
+        val warmed = mutableListOf<Int>()
+        var displayed = emptySet<String>()
+        val allowFull = kotlinx.coroutines.CompletableDeferred<Unit>()
+        PreloadTestActivity.provider = object : PdfPageProvider {
+            override suspend fun preview(background: PageBackground.Pdf): Bitmap {
+                if (background.pageIndex == 0) throw java.io.IOException("No preview")
+                warmed += background.pageIndex
+                return Bitmap.createBitmap(362, 512, Bitmap.Config.ARGB_8888)
+            }
+            override suspend fun render(background: PageBackground.Pdf): Bitmap {
+                if (background.pageIndex == 3) allowFull.await()
+                return Bitmap.createBitmap(1448, 2048, Bitmap.Config.ARGB_8888)
+            }
+            override suspend fun text(background: PageBackground.Pdf) = PdfTextPage(emptyList())
+        }
+        try {
+            ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+                scenario.onActivity {
+                    it.surface.applyResourceStateForTesting(PreloadResources(32L * 1024 * 1024))
+                    it.surface.onDisplayedPagesChanged = { ids -> displayed = ids }
+                    it.surface.showPage(pages.first(), emptySet(), pages)
+                }
+                await(scenario) { pages.first().id in displayed && 3 in warmed && !it.preloadSnapshot.preparing }
+                scenario.onActivity {
+                    it.surface.showPage(pages[3], emptySet(), pages)
+                    assertTrue(pages[3].id in it.surface.previewIds)
+                    assertEquals(1, warmed.count { index -> index == 3 })
+                }
+                allowFull.complete(Unit)
+                await(scenario) { pages[3].id in displayed && it.previewIds.isEmpty() }
+                scenario.onActivity {
+                    val snapshot = it.surface.preloadSnapshot
+                    assertTrue(snapshot.retainedBytes <= snapshot.budgetBytes)
+                }
+            }
+        } finally { allowFull.complete(Unit); PreloadTestActivity.provider = null }
+    }
+
+    @Test fun progressiveBackgroundIsReadOnlyUntilFullPixelsReplaceItInBothModes() {
+        val box = PdfBox(0.0, 0.0, 595.0, 842.0)
+        val geometry = PdfPageGeometry(box, box, 0, 1.0, 595.0, 842.0,
+            PdfTransform(1.0, 0.0, 0.0, -1.0, 0.0, 842.0))
+        val asset = PdfAssetReference("fixture", "asset", "0".repeat(64))
+        val target = page(0).copy(background = PageBackground.Pdf(asset, 0, geometry))
+        for (scroll in listOf(false, true)) {
+            val allowFull = kotlinx.coroutines.CompletableDeferred<Unit>()
+            var displayed = emptySet<String>()
+            PreloadTestActivity.provider = object : PdfPageProvider {
+                override suspend fun preview(background: PageBackground.Pdf) =
+                    Bitmap.createBitmap(64, 96, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+                override suspend fun render(background: PageBackground.Pdf): Bitmap {
+                    allowFull.await()
+                    return Bitmap.createBitmap(256, 384, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
+                }
+                override suspend fun text(background: PageBackground.Pdf) = PdfTextPage(emptyList())
+            }
+            try {
+                ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+                    fun checkPixels(expected: Int) {
+                        scenario.onActivity {
+                            val surface = it.surface
+                            val sample = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                            val canvas = android.graphics.Canvas(sample)
+                            canvas.translate(-surface.width / 2f, -surface.height / 2f)
+                            surface.draw(canvas)
+                            assertEquals("scroll=$scroll", expected, sample.getPixel(0, 0))
+                            assertTrue(surface.preloadSnapshot.retainedBytes <= surface.preloadSnapshot.budgetBytes)
+                        }
+                    }
+                    scenario.onActivity {
+                        it.surface.applyResourceStateForTesting(PreloadResources(64L * 1024 * 1024))
+                        it.surface.onDisplayedPagesChanged = { ids -> displayed = ids }
+                        it.surface.showDocument(target, emptySet(), listOf(target), scroll, target.id, 0)
+                    }
+                    await(scenario) { target.id in it.previewIds && !it.isLayoutRequested }
+                    checkPixels(Color.RED)
+                    scenario.onActivity {
+                        assertFalse(target.id in displayed)
+                        assertFalse(it.surface.ink.onIsPageReady(target.id))
+                    }
+                    allowFull.complete(Unit)
+                    await(scenario) { target.id in displayed && it.previewIds.isEmpty() && !it.isLayoutRequested }
+                    checkPixels(Color.GREEN)
+                }
+            } finally { allowFull.complete(Unit); PreloadTestActivity.provider = null }
+        }
+    }
+
     @Test fun distantPdfRevisitsReuseFullSizeBackgroundsInBothModes() {
         val box = PdfBox(0.0, 0.0, 595.0, 842.0)
         val geometry = PdfPageGeometry(box, box, 0, 1.0, 595.0, 842.0,

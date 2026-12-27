@@ -167,7 +167,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         failedPageIds=failed
         readyPageIds=entries.mapTo(hashSetOf()) { it.page.id }
         val visible=continuous?.visible()?.toSet().orEmpty()
-        val wanted=entries.filter { it.page.id!=page?.id && it.page.id in visible }
+        val wanted=entries.filter { (it.page.id!=page?.id || committedView.visibility != VISIBLE) && it.page.id in visible }
         passive.keys.filter { id -> wanted.none { it.page.id==id } }.toList().forEach { id ->
             passive.remove(id)?.let(::removeView);passiveSources.remove(id)
         }
@@ -182,8 +182,10 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             if(passiveSources[entry.page.id]!==entry.ink) {
                 view.preparedPage=entry.ink
                 try { view.setPage(entry.page) } finally { view.preparedPage=null }
-                view.setPdfBackground(entry.bitmap);passiveSources[entry.page.id]=entry.ink
+                passiveSources[entry.page.id]=entry.ink
             }
+            // A full-resolution background can replace a preview with identical ink.
+            view.setPdfBackground(entry.bitmap)
         }
         updateStackDrawing(notify=false);invalidate()
     }
@@ -2307,7 +2309,9 @@ private class CommittedInkView(context: Context) : View(context) {
 
     private var pdfBackground:android.graphics.Bitmap?=null
     private val pdfPaint=Paint(Paint.FILTER_BITMAP_FLAG)
-    fun setPdfBackground(bitmap:android.graphics.Bitmap?) { pdfBackground=bitmap;invalidate() }
+    fun setPdfBackground(bitmap:android.graphics.Bitmap?) {
+        if (pdfBackground !== bitmap) { pdfBackground = bitmap; invalidate() }
+    }
 
     private fun drawPaperBackground(canvas: Canvas, page: NotePage) {
         when (val background = page.background) {

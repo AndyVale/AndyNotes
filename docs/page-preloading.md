@@ -24,7 +24,23 @@ visited pages. The history is local to the editor session.
 A tablet regression alternates between pages 1 and 50 three times in each
 page mode with a 64 MiB budget and synthetic 1448 × 2048 backgrounds. It
 checks that each destination renders once and neighboring pages load too.
-The policy uses the existing full-resolution cache without preview tiers.
+
+### Progressive PDF rendering
+
+When focused on a PDF page, the coordinator reserves up to one eighth of the
+existing byte budget for read-only previews. Required visible pages and the
+editing owner take priority. Preview entries include the matching ink geometry
+and a 512-pixel PDF background, with least-recently-used eviction. They can
+survive eviction of their full-size counterparts. Edits invalidate stale
+previews. Backgrounding or closing the editor releases this tier.
+
+Both page modes can display the preview while waiting for the 2048-pixel
+background. Only the full page counts as editable or displayed for undo.
+On a miss, the foreground request tries a preview first if memory permits.
+A failed preview falls back to full rendering. After preparing nearby full
+pages, the existing idle worker looks beyond that window for previews, using
+the same work allowance. A cold reader, insufficient memory and complex
+pages can still cause a loading indicator.
 
 The coordinator owns handwriting geometry/outlines, PDF backgrounds and PDF text
 under one budget. PDF text is lower priority than visual preparation. The PDF
