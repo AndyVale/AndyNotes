@@ -230,7 +230,7 @@ class AndroidPdfTransfer @Inject constructor(
             }
         }
     }
-    private fun numbers(file:File):DoubleArray=DataInputStream(file.inputStream()).use { stream ->
+    private fun numbers(file:File):DoubleArray=DataInputStream(file.inputStream().buffered()).use { stream ->
         val count=stream.readInt();check(count in 0..100000);DoubleArray(count) { stream.readDouble() }
     }
     private fun friendly(error:Exception)=when(error.message) {

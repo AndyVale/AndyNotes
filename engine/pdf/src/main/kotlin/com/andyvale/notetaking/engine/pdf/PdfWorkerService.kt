@@ -139,7 +139,8 @@ abstract class PdfWorkerService : Service() {
 
     private fun writeNumbers(output: ParcelFileDescriptor, numbers: DoubleArray) {
         require(numbers.size <= 100_000) { "LIMIT" }
-        DataOutputStream(ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.dup(output.fileDescriptor))).use {
+        val stream = ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.dup(output.fileDescriptor))
+        DataOutputStream(stream.buffered()).use {
             it.writeInt(numbers.size)
             numbers.forEach(it::writeDouble)
         }
