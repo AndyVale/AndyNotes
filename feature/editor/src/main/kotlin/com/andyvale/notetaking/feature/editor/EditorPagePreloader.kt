@@ -249,7 +249,8 @@ internal class EditorPagePreloader(
             !foreground || preparePreview==null -> 0L
             focused?.background is PageBackground.Pdf -> resources.budgetBytes / 8
             pendingInk(focused) || demand.any { pendingInk(indices[it]?.let(pages::get)) } ->
-                minOf(resources.budgetBytes / 8, 4L*1024*1024+8192)
+                minOf(resources.budgetBytes / 8, (4L*1024*1024+8192) *
+                    if (demand.count { pendingInk(indices[it]?.let(pages::get)) } > 1) 2 else 1)
             else -> 0L
         }
         trimPreviews()

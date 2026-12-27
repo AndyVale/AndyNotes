@@ -18,6 +18,27 @@ import org.junit.Test
 
 /** Only synthetic pages in a separate test APK; no production repository or assets. */
 class AdaptivePagePreloadDeviceTest {
+    @Test fun queuedVisiblePagesPreviewWhileAnotherPageIsBlocked() {
+        PreloadTestActivity.provider=null
+        val pages=List(3) { page(it,if(it==0)0 else 500).copy(heightPoints=160f) }
+        val gate=kotlinx.coroutines.CompletableDeferred<Unit>()
+        var displayed=emptySet<String>()
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                it.surface.applyResourceStateForTesting(PreloadResources(96L*1024*1024))
+                it.surface.beforePagePreparation={ page -> if(page!==pages.first())gate.await() }
+                it.surface.onDisplayedPagesChanged={ ids -> displayed=ids }
+                it.surface.showDocument(pages.first(),emptySet(),pages,true,pages.first().id,0)
+            }
+            try {
+                await(scenario,3500) { surface ->
+                    pages.drop(1).all { it.id in surface.previewIds && it.id !in displayed }
+                }
+            } finally { gate.complete(Unit) }
+            await(scenario) { pages.all { it.id in displayed } }
+        }
+    }
+
     @Test fun undoAndRedoKeepThePreviousFrameUntilLargeReplacementIsReady() {
         PreloadTestActivity.provider=null
         val original=page(1,64)

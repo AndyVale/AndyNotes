@@ -92,6 +92,23 @@ two 64-stroke revisions, blocks preparation, repeats the UI binding and
 checks the old ink pixels, history visibility and input gate in both modes.
 Physical undo and redo with the full Field notes selections remain to check.
 
+### Scroll pages while geometry is busy
+
+A separate preview worker handles up to three visible requests, starting
+with the viewport focus. This lets eligible dense handwriting and plain
+PDF pages display while another page is building editable geometry.
+The worker uses verified cached images or creates temporary previews.
+Changing demand cancels obsolete requests. Multiple dense pages can use
+up to two 1,024-pixel square images plus bookkeeping within the existing
+one-eighth budget and available headroom. Annotated PDFs still need a
+complete composite. Verification, memory pressure and fast scrolling
+can still leave gaps.
+
+The release test `queuedVisiblePagesPreviewWhileAnotherPageIsBlocked`
+holds full preparation and checks that two visible previews appear before
+editing is enabled. To review physically, scroll through Field notes -
+scrolling at a steady pace, reverse direction and compare a second pass.
+
 ### Opening measurements before immediate writing
 
 Six alternating library taps on the TCL tablet used the original app ID
