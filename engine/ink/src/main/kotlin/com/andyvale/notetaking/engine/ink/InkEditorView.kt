@@ -89,6 +89,11 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private var failedPageIds = emptySet<String>()
     private var viewportPosted = false
     private var pageInputSuppressed = false
+    private val loadingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style=Paint.Style.STROKE
+        strokeCap=Paint.Cap.ROUND
+        strokeWidth=3*resources.displayMetrics.density
+    }
     private val placeholderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     /** Bind existing resources before draw. Loading and focus changes stay frame-coalesced. */
     var onStackMotion: (List<String>) -> Unit = {}
@@ -150,7 +155,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             committedView.setBackgroundColor(if(scroll)Color.TRANSPARENT else Color.rgb(238,238,238))
             navigationToken = null
             pendingNavigationPageId = null
-            readyPageIds=emptySet();clearPassive();resetViewport()
+            readyPageIds=emptySet();stateDescription=null;clearPassive();resetViewport()
         }
         stackPages=pages
         // AndroidView can bind before layout. Remember the request now so the
@@ -167,6 +172,11 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         failedPageIds=failed
         readyPageIds=entries.mapTo(hashSetOf()) { it.page.id }
         val visible=continuous?.visible()?.toSet().orEmpty()
+        stateDescription = when {
+            visible.any { it in failed } -> context.getString(R.string.ink_page_load_failed)
+            visible.any { it !in readyPageIds } -> context.getString(R.string.ink_page_loading)
+            else -> null
+        }
         val wanted=entries.filter { (it.page.id!=page?.id || committedView.visibility != VISIBLE) && it.page.id in visible }
         passive.keys.filter { id -> wanted.none { it.page.id==id } }.toList().forEach { id ->
             passive.remove(id)?.let(::removeView);passiveSources.remove(id)
@@ -226,8 +236,22 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
                 placeholderPaint.color=Color.WHITE;canvas.drawRect(x,y,right,bottom,placeholderPaint)
                 placeholderPaint.color=Color.DKGRAY;placeholderPaint.textSize=14*resources.displayMetrics.scaledDensity
                 canvas.save();canvas.clipRect(x,y,right,bottom)
-                canvas.drawText(context.getString(if(id in failedPageIds)R.string.ink_page_load_failed else R.string.ink_page_loading),
-                    x+12*resources.displayMetrics.density,maxOf(y+32*resources.displayMetrics.density,32*resources.displayMetrics.density),placeholderPaint)
+                val density=resources.displayMetrics.density
+                if(id in failedPageIds) {
+                    canvas.drawText(context.getString(R.string.ink_page_load_failed),
+                        x+12*density,maxOf(y+32*density,32*density),placeholderPaint)
+                } else {
+                    val cx=(maxOf(x,0f)+minOf(right,width.toFloat()))/2
+                    val cy=(maxOf(y,0f)+minOf(bottom,height.toFloat()))/2
+                    val radius=13*density
+                    val animate=android.animation.ValueAnimator.areAnimatorsEnabled()
+                    val angle=if(animate) (android.os.SystemClock.uptimeMillis()%1000)*.36f else -90f
+                    loadingPaint.color=0xffe6e9fa.toInt()
+                    canvas.drawCircle(cx,cy,radius,loadingPaint)
+                    loadingPaint.color=0xff3f51b5.toInt()
+                    canvas.drawArc(cx-radius,cy-radius,cx+radius,cy+radius,angle,105f,false,loadingPaint)
+                    if(animate && isShown && windowVisibility==VISIBLE) postInvalidateOnAnimation()
+                }
                 canvas.restore()
             }
         } }

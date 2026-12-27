@@ -18,6 +18,30 @@ import org.junit.Test
 
 /** Only synthetic pages in a separate test APK; no production repository or assets. */
 class AdaptivePagePreloadDeviceTest {
+    @Test fun pendingPageShowsAnIndigoRingAndExposesLoadingState() {
+        PreloadTestActivity.provider=null
+        val first=page(0).copy(heightPoints=120f)
+        val pending=page(1).copy(heightPoints=120f,pendingContent=true)
+        ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                it.surface.showDocument(first,emptySet(),listOf(first,pending),true,first.id,0)
+            }
+            await(scenario) { it.ink.stateDescription!=null && it.ink.width>0 }
+            scenario.onActivity {
+                val surface=it.surface
+                val image=Bitmap.createBitmap(surface.width,surface.height,Bitmap.Config.ARGB_8888)
+                surface.draw(android.graphics.Canvas(image))
+                val pixels=IntArray(image.width*image.height)
+                image.getPixels(pixels,0,image.width,0,0,image.width,image.height)
+                image.recycle()
+                assertTrue(pixels.count { color -> color==0xff3f51b5.toInt() }>10)
+                val ready=pending.copy(pendingContent=false)
+                surface.showDocument(first,emptySet(),listOf(first,ready),true,first.id,0)
+            }
+            await(scenario) { it.ink.stateDescription==null }
+        }
+    }
+
     @Test fun queuedVisiblePagesPreviewWhileAnotherPageIsBlocked() {
         PreloadTestActivity.provider=null
         val pages=List(3) { page(it,if(it==0)0 else 500).copy(heightPoints=160f) }
