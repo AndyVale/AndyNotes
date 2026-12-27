@@ -43,12 +43,13 @@ enter a page number from 1 through the document length, then press Go.
 In Scroll pages, a right-side thumb appears for multi-page documents when
 the current page fits horizontally and the document can scroll vertically.
 Drag slowly with a finger or stylus to scroll continuously, including within
-a page. A rapid sweep over multiple pages previews the destination and waits
-for release before moving there. The rest of the edge stays available for
-writing. The initial speed threshold is 40% of the track per second with at
+a page. A rapid sweep over multiple pages previews the destination. Slowing
+down or pausing for about 100 ms resumes live navigation without lifting.
+Releasing immediately also lands at the final position. The rest of the edge
+stays available for writing. The initial speed threshold is 40% of the track per second with at
 least two average page lengths of movement in a sample window.
 
-The tablet test uses 200 blank pages and checks slow movement, fast jumps,
+The tablet test uses 200 blank pages and checks slow movement, pauses,
 cancellation, zoom visibility and page 170 in both modes. Build it with
 `-PisolatedUiTest=true` and run `ViewportUiTest#longPageNavigation` against
 the temporary `.uitest` package. Use the original app for physical review.

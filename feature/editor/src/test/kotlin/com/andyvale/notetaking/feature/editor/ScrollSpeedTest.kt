@@ -9,7 +9,9 @@ class ScrollSpeedTest {
         val speed = ScrollSpeed(0, 0f, 200)
         for (i in 1..100) assertFalse(speed.defer(i * 100L, i / 100f))
         assertTrue(speed.defer(10030, .94f))
-        assertTrue(speed.defer(11000, .93f))
+        assertTrue(speed.defer(10060, .939f))
+        assertFalse(speed.defer(10140, .936f))
+        assertTrue(speed.defer(10170, .8f))
     }
 
     @Test fun quickSmallChangeStaysLive() {

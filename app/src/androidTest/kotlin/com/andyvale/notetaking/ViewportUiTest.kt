@@ -156,17 +156,17 @@ class ViewportUiTest {
                     compose.onRoot().performTouchInput {
                         down(start)
                         moveTo(Offset(start.x, bottom / 2))
-                    }
-                    status.assertTextEquals("1/200")
-                    compose.onRoot().performTouchInput {
                         moveTo(Offset(start.x, bottom - 1f))
                     }
-                    compose.onNodeWithTag("page_preview").assertTextEquals("200/200")
-                    status.assertTextEquals("1/200")
-                    compose.onRoot().performTouchInput { up() }
+                    // Without lifting, a pause must load the destination and resume live scrolling.
                     compose.waitUntil(5_000) {
-                        compose.onAllNodesWithText("200/200").fetchSemanticsNodes().isNotEmpty()
+                        compose.runOnIdle {
+                            compose.activity.window.decorView.findInk()?.scrollFraction == 1f
+                        }
                     }
+                    status.assertTextEquals("200/200")
+                    compose.onNodeWithTag("page_preview").assertTextEquals("200/200")
+                    compose.onRoot().performTouchInput { up() }
                     val end = thumb.fetchSemanticsNode().boundsInRoot.center
                     val travel = end.y - start.y
                     // A long slow drag crosses page boundaries without lifting or snapping.

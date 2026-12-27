@@ -104,11 +104,23 @@ internal fun PageScrollbar(
                     down.consume()
                     if (!allowed()) return@awaitEachGesture
                     val start = position.value ?: return@awaitEachGesture
-                    val speed = ScrollSpeed(down.uptimeMillis, start, count)
+                    var speed = ScrollSpeed(down.uptimeMillis, start, count)
                     var dy = 0f
                     try {
                         while (true) {
-                            val change = awaitPointerEvent().changes.singleOrNull() ?: break
+                            val event = if (speed.deferred) {
+                                withTimeoutOrNull(ScrollSpeed.WINDOW_MS) { awaitPointerEvent() }
+                            } else awaitPointerEvent()
+                            if (event == null) {
+                                // A stationary pointer sends no more move events.
+                                if (!allowed()) break
+                                preview?.let { target ->
+                                    scroll(target)
+                                    speed = ScrollSpeed(android.os.SystemClock.uptimeMillis(), target, count)
+                                }
+                                continue
+                            }
+                            val change = event.changes.singleOrNull() ?: break
                             if (!allowed() || change.id != down.id || change.isConsumed) break
                             dy += change.positionChange().y
                             change.consume()
@@ -142,19 +154,24 @@ internal fun PageScrollbar(
     }
 }
 
-// Once a fast sweep begins, keep rendering paused until release, even if the user
-// slows down to fine-tune the destination. Slow movement can span the whole track.
+// Sample locally so a single gesture can alternate between sweeping and reading.
 internal class ScrollSpeed(private var time: Long, private var origin: Float, private val count: Int) {
-    private var deferred = false
+    var deferred = false
+        private set
 
     fun defer(now: Long, fraction: Float): Boolean {
         val elapsed = (now - time).coerceAtLeast(1)
         val distance = abs(fraction - origin)
-        if (distance * count >= 2 && distance * 1000 >= elapsed * 0.4f) deferred = true
-        if (elapsed >= 100) {
+        val fast = distance * count >= 2 && distance * 1000 >= elapsed * 0.4f
+        if (fast || elapsed >= WINDOW_MS) {
+            deferred = fast
             time = now
             origin = fraction
         }
         return deferred
+    }
+
+    companion object {
+        const val WINDOW_MS = 100L
     }
 }
