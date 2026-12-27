@@ -12,6 +12,49 @@ the build they evaluated. A passing test does not grant product approval.
 | PDF | Managed import and [single-note export](pdf-backend.md) in two modes | Provider reads are cancellable. A failed export may leave a partial destination under user control. Bulk PDF export remains planned. |
 | Xournal++ 1.3.8 | [Subset import](xopp-import.md) and [single-note editable export](xopp-export.md) with dependencies and optional companion restoration | The user successfully exported and reimported their example. The [desktop evidence](../testing/xopp/export-evidence/README.md) covers a defined subset. ZIP import, multi-note and whole-library project transfer remain open. |
 
+## Storage and rendering performance roadmap
+
+These are planned review milestones. Review each against the same tablet
+fixtures before moving to the next.
+
+1. **Binary stroke storage.** Replace embedded stroke and recognition JSON,
+   share identical captures and omit exactly reconstructible geometry. Keep
+   observed input for [handwriting search](recognition-and-search.md).
+   Compare bytes, read time, write time and visual fidelity across tools.
+2. **Lazy loading.** Verify visible pages first, then check remaining pages
+   in the background. Test late corruption without losing new edits or
+   retiring the last verified recovery revision.
+3. **Stroke rendering.** Reduce geometric unions while preserving joins,
+   patterned strokes and highlighter coverage at self-intersections.
+4. **Progressive rendering.** Show accurate page previews during preparation.
+   Prevent edits against stale or incomplete geometry.
+5. **Editing complexity.** Maintain capture order and identity indexes across
+   edits, page transfers and undo without eagerly loading every page.
+6. **Adaptive scheduling.** Prioritize visible content during fast navigation
+   and restore full detail when motion slows.
+7. **Persistence.** Measure incremental saves and inactive session memory.
+   Preserve undo across note switches while the process lives. Keep undo
+   in memory and make each durable save independent of shutdown callbacks.
+8. **Legacy conversion and retirement.** After validating the new format,
+   convert copies of old notes and verify appearance, editability and assets
+   before removing legacy readers from the app. Preserve originals until
+   verification. If conversion proves infeasible, offer explicit PDF export
+   for visual preservation before retirement. PDF cannot preserve full
+   editability or pen history.
+
+### Visual fidelity across sessions
+
+The committed result shown during editing must match the reopened note for
+every element. Use the same geometry and rendering rules on both paths.
+Never rerun recognition on open. Preserve curved arrows' ordered cubic
+segments, endpoints, both control points per segment, head anchors and
+open or closed head. Preserve cut fragments explicitly when needed.
+
+Compare committed geometry and rendered pixels at matching viewports before
+save and after a fresh process opens the durable revision. Include multiple
+zoom levels, transformed and partially erased elements, mixed layers and
+overlaps. Reopening a cached session alone cannot prove storage fidelity.
+
 ## First-stroke viewport regression
 
 In Scroll pages the editor can receive the initial page request before the
