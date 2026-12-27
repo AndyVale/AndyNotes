@@ -148,6 +148,21 @@ class EditorPagePreloaderTest {
         assertNull(visible.await())
         h.cache.close()
     }
+    @Test fun focusChangeKeepsAVisibleNeighbourAlreadyBeingPrepared() = runTest {
+        val h = Harness(this, 5, 100)
+        advanceTimeBy(420)
+        runCurrent()
+        val focus = h.pages[1]
+        val neighbour = h.pages[2]
+        assertNotNull(h.cache.ready(focus))
+        assertEquals(neighbour, h.calls.last())
+        h.cache.updateDocument(h.pages, focus.id, setOf(focus.id, neighbour.id), h.pages.first().id)
+        val adopted = h.cache.awaitInFlight(neighbour)
+        assertSame(neighbour, adopted?.source)
+        assertEquals(1, h.calls.count { it.id == neighbour.id })
+        h.cache.close()
+    }
+
     @Test fun foregroundNavigationAdoptsTheMatchingInFlightPreparation() = runTest {
         val h=Harness(this,4,100)
         advanceTimeBy(310);runCurrent()

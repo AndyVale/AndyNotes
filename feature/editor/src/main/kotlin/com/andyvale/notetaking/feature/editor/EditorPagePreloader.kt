@@ -181,8 +181,13 @@ internal class EditorPagePreloader(
         windowChanged(emptySet())
     }
     private fun cancelWorker(force:Boolean=false) {
-        val requested=pages.getOrNull(current)
-        if(!force && foregroundLoading && requested!=null && flight?.page?.let { sameSource(it,requested) }==true)return
+        val pending = flight?.page
+        if (!force && pending != null) {
+            val index = indices[pending.id]
+            // Visible pages become foreground work even when a different page owns focus.
+            if (index != null && (pending.id in demand || (foregroundLoading && index == current)) &&
+                sameSource(pages[index], pending)) return
+        }
         worker?.cancel()
     }
     private fun record(entry: PreparedEditorPage, millis: Double?) {
