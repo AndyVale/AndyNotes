@@ -31,6 +31,9 @@ import com.andyvale.notetaking.core.document.applyCommand
 import com.andyvale.notetaking.core.document.descendantIds
 import com.andyvale.notetaking.core.document.normalizeLibraryName
 import com.andyvale.notetaking.core.document.toSummary
+import com.andyvale.notetaking.core.document.NotePage
+import com.andyvale.notetaking.core.document.historyScope
+import com.andyvale.notetaking.core.document.requireValid
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -577,8 +580,8 @@ internal class DefaultDocumentRepository @Inject constructor(
             return OpenDocumentOutcome.Failed("The note no longer exists.")
         }
         sessions[documentId]?.let { return OpenDocumentOutcome.Opened(it) }
-        val document = try {
-            store.load(documentId)
+        val opening = try {
+            store.open(documentId)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
@@ -586,7 +589,7 @@ internal class DefaultDocumentRepository @Inject constructor(
         } ?: return OpenDocumentOutcome.Failed("The note no longer exists.")
 
         val session = DefaultDocumentSession(
-            initialDocument = document,
+            opening = opening,
             store = store,
             applicationScope = applicationScope,
             currentTime = currentTime,
@@ -677,30 +680,109 @@ internal class DefaultDocumentRepository @Inject constructor(
 }
 
 private class DefaultDocumentSession(
-    initialDocument: NoteDocument,
+    opening: Opening,
     private val store: DocumentStore,
     applicationScope: CoroutineScope,
     private val currentTime: CurrentTime,
     private val onDurable: (NoteDocument) -> Unit,
 ) : DocumentSession {
     private val lock = Any()
-    private var durableDocument=initialDocument
+    private var durableDocument=opening.initial
+    private var verifying=opening.initial.pages.any { it.pendingContent }
+    private var blocked=false
+    private val retryVerification=Channel<Unit>(Channel.CONFLATED)
+    @Volatile private var priority:String?=null
+    override fun prioritizePage(pageId:String) { priority=pageId }
+
+    // Undo entries recorded during startup refer to the original, unedited pages.
+    private val originals=mutableMapOf<String,NotePage>()
+    private fun NoteDocument.materialized():NoteDocument {
+        if(pages.none { it.pendingContent })return this
+        return copy(pages=pages.map { if(it.pendingContent) originals[it.id] ?: it else it })
+    }
+
     private val saves = Channel<NoteDocument>(Channel.CONFLATED)
     private val history = DocumentHistory()
     private var deleted = false
     private val mutableState = MutableStateFlow(
         DocumentSessionState(
-            document = initialDocument,
-            durableRevision = initialDocument.revision,
+            document = opening.initial,
+            durableRevision = opening.initial.revision,
+            verificationPending = verifying,
             saveStatus = SaveStatus.SAVED,
         ),
     )
     override val state: StateFlow<DocumentSessionState> = mutableState.asStateFlow()
     private val saveJob: Job = applicationScope.launch {
+        if(verifying) verifyOpening(opening)
         for (snapshot in saves) persist(snapshot)
     }
 
+    private suspend fun verifyOpening(opening:Opening) {
+        while(true) {
+            try {
+                val complete=opening.verify({ priority }) { batch ->
+                    synchronized(lock) {
+                        originals.putAll(batch)
+                        val current=mutableState.value
+                        mutableState.value=current.copy(document=current.document.materialized())
+                    }
+                }
+                finishOpening(complete)
+                return
+            } catch(cancelled:CancellationException) {
+                throw cancelled
+            } catch(_:Exception) {
+                // A fallback revision can replace the whole session only before the first edit.
+                val recovered=try { store.load(opening.initial.id) }
+                    catch(cancelled:CancellationException) { throw cancelled }
+                    catch(_:Exception) { null }
+                synchronized(lock) {
+                    val current=mutableState.value
+                    if(recovered!=null && current.document.revision==opening.initial.revision) {
+                        durableDocument=recovered
+                        verifying=false
+                        originals.clear()
+                        mutableState.value=DocumentSessionState(recovered,recovered.revision,SaveStatus.SAVED)
+                        return
+                    }
+                    blocked=true
+                    mutableState.value=current.copy(saveStatus=SaveStatus.FAILED,
+                        saveErrorMessage="A saved page could not be verified. Changes are unsaved. Keep the app open and retry.")
+                }
+                retryVerification.receive()
+            }
+        }
+    }
+
+    private suspend fun finishOpening(complete:NoteDocument) {
+        while(true) {
+            val current=mutableState.value
+            val document=current.document
+            check(document.pages.none { it.pendingContent })
+            // Validating a large edited document must not hold the pen submission lock.
+            if(document.revision!=complete.revision)document.requireValid()
+            synchronized(lock) {
+                if(deleted)return
+                if(mutableState.value===current) {
+                    history.resolvePendingPages { it.materialized() }
+                    originals.clear()
+                    durableDocument=complete
+                    verifying=false
+                    mutableState.value=current.copy(verificationPending=false)
+                    if(document.revision!=complete.revision)check(saves.trySend(document).isSuccess)
+                    return
+                }
+            }
+            kotlinx.coroutines.yield()
+        }
+    }
+
+    private fun queue(snapshot:NoteDocument)=verifying || saves.trySend(snapshot).isSuccess
+
+
     suspend fun durableSnapshot(): NoteDocument {
+        state.first { s -> s.saveStatus==SaveStatus.FAILED || !s.verificationPending }
         val target=synchronized(lock) { mutableState.value.document.revision }
         val saved=state.first { it.durableRevision >= target || it.saveStatus == SaveStatus.FAILED }
         check(saved.saveStatus != SaveStatus.FAILED) { "Save the note successfully before exporting." }
@@ -710,6 +792,12 @@ private class DefaultDocumentSession(
     override fun submit(command: DocumentCommand): CommandSubmission = synchronized(lock) {
         if (deleted) return CommandSubmission.Rejected("The note was deleted.")
         val current = mutableState.value
+        if(blocked)return CommandSubmission.Rejected("Retry verification before editing.")
+        if(verifying && command !is DocumentCommand.RenameDocument) {
+            val scope=command.historyScope()
+            if(scope.requiresConfirmation || current.document.pages.any { it.pendingContent && it.id in scope.pageIds })
+                return CommandSubmission.Rejected("Wait for page verification before making this change.")
+        }
         if(command is DocumentCommand.RecognizeStroke && !history.canRecordRecognition(command))
             return CommandSubmission.Rejected("The source stroke is no longer available in Undo history.")
         val recoveryOnly=current.saveStatus==SaveStatus.FAILED || current.document.revision-current.durableRevision>=MAX_PENDING_REVISIONS
@@ -718,7 +806,7 @@ private class DefaultDocumentSession(
             is CommandResult.Applied -> {
                 if(recoveryOnly && !reducesContent(current.document,result.document))
                     return CommandSubmission.Rejected("Saving is pending or failed. Retry, or use Undo/delete/erase to reduce unsaved content.")
-                if (saves.trySend(result.document).isFailure) {
+                if (!queue(result.document)) {
                     CommandSubmission.Rejected("The edit could not be queued for saving.")
                 } else {
                     history.record(command, current.document, result.document)
@@ -740,6 +828,7 @@ private class DefaultDocumentSession(
     override fun requestHistory(direction: HistoryDirection, visiblePageIds: Set<String>, confirmedToken: Long?): HistorySubmission = synchronized(lock) {
         if (deleted) return HistorySubmission.Rejected("The note was deleted.")
         val current = mutableState.value
+        if(blocked)return HistorySubmission.Rejected("Retry verification before editing.")
         val entry = history.peek(direction)
             ?: return HistorySubmission.Rejected("There is nothing to ${direction.name.lowercase()}.")
         if (confirmedToken != null && confirmedToken != entry.summary.token)
@@ -756,11 +845,11 @@ private class DefaultDocumentSession(
             } else return HistorySubmission.HiddenPage(entry.summary,hiddenPage)
         }
         val target = if (direction == HistoryDirection.UNDO) entry.before else entry.after
-        val restored = target.copy(revision = current.document.revision + 1, updatedAtEpochMillis = currentTime.nowEpochMillis())
+        val restored = target.materialized().copy(revision = current.document.revision + 1, updatedAtEpochMillis = currentTime.nowEpochMillis())
         val recoveryOnly = current.saveStatus == SaveStatus.FAILED || current.document.revision-current.durableRevision >= MAX_PENDING_REVISIONS
         if (recoveryOnly && !reducesContent(current.document, restored))
             return HistorySubmission.Rejected("Saving is pending or failed. This action would add or retain content; retry saving first.")
-        if (saves.trySend(restored).isFailure)
+        if (!queue(restored))
             return HistorySubmission.Rejected("The history action could not be queued for saving.")
         history.commit(direction)
         mutableState.value = current.copy(
@@ -782,7 +871,12 @@ private class DefaultDocumentSession(
                 saveStatus = SaveStatus.SAVING,
                 saveErrorMessage = null,
             )
-            if (saves.trySend(current.document).isFailure) {
+            if(blocked) {
+                blocked=false
+                retryVerification.trySend(Unit)
+                return@synchronized
+            }
+            if (!queue(current.document)) {
                 mutableState.value = mutableState.value.copy(
                     saveStatus = SaveStatus.FAILED,
                     saveErrorMessage = "The save worker is unavailable.",
@@ -792,7 +886,10 @@ private class DefaultDocumentSession(
     }
 
     suspend fun closeForDeletion() {
-        synchronized(lock) { deleted = true }
+        synchronized(lock) {
+            deleted = true
+            mutableState.value=mutableState.value.copy(saveStatus=SaveStatus.FAILED)
+        }
         saveJob.cancelAndJoin()
     }
 

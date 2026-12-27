@@ -15,6 +15,14 @@ class DocumentHistory {
     private val undo = ArrayDeque<HistoryEntry>()
     private val redo = ArrayDeque<HistoryEntry>()
     private var nextToken = 0L
+    /** Resolve pages that were unavailable when a startup edit was recorded. */
+    fun resolvePendingPages(resolve:(NoteDocument)->NoteDocument) {
+        for(stack in listOf(undo,redo)) for(index in stack.indices) {
+            val entry=stack[index]
+            stack[index]=entry.copy(before=resolve(entry.before),after=resolve(entry.after))
+        }
+    }
+
     fun peek(direction: HistoryDirection): HistoryEntry? = stack(direction).lastOrNull()
     /** A late fit belongs immediately after its source creation in logical undo order. */
     fun canRecordRecognition(command:DocumentCommand.RecognizeStroke):Boolean {
@@ -62,7 +70,7 @@ class DocumentHistory {
     private fun stack(direction: HistoryDirection) = if (direction == HistoryDirection.UNDO) undo else redo
 }
 
-private fun DocumentCommand.historyScope(): HistoryScope = when (this) {
+fun DocumentCommand.historyScope(): HistoryScope = when (this) {
     is DocumentCommand.RecognizeStroke -> HistoryScope(setOf(pageId))
     is DocumentCommand.ConvertFormula -> HistoryScope(setOf(pageId))
     is DocumentCommand.EraseElementParts -> HistoryScope(setOf(pageId))

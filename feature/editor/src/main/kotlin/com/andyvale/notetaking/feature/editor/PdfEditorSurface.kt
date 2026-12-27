@@ -271,7 +271,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
                     val next = (sequenceOf(focus).filterNotNull() + visibleIds.asSequence().filterNot { it == focus })
                         .filterNot { it in visibleFailures || it == loadingSource?.id }
                         .mapNotNull(::pageById)
-                        .firstOrNull { cache.ready(it) == null } ?: break
+                        .firstOrNull { !it.pendingContent && cache.ready(it) == null } ?: break
                     try {
                         val entry=cache.awaitInFlight(next) ?: prepare(next,cache.reusable(next),false)
                         ensureActive()
@@ -319,6 +319,19 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             cache.currentReady(ready)
             if(scrollMode)cache.foregroundReady(ready)
             ensureText(ready)
+            return
+        }
+        if (page.pendingContent) {
+            loading?.cancel(); loadingSource=null
+            if (!scrollMode) {
+                ink.visibility=INVISIBLE
+                status.text=context.getString(R.string.editor_ink_loading)
+                status.visibility=VISIBLE
+                reportDisplayedPage(null)
+            } else {
+                activePageAvailable=false
+                ink.setEditingPageAvailable(false)
+            }
             return
         }
         val old = displayed

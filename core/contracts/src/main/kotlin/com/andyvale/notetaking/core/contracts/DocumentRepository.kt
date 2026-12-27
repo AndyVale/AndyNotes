@@ -85,6 +85,7 @@ data class DocumentSessionState(
     val canRedo: Boolean = false,
     val nextUndo: HistorySummary? = null,
     val nextRedo: HistorySummary? = null,
+    val verificationPending:Boolean = false,
 )
 
 sealed interface CommandSubmission {
@@ -100,6 +101,7 @@ sealed interface HistorySubmission {
 }
 
 interface DocumentSession {
+    fun prioritizePage(pageId: String) {}
     val state: StateFlow<DocumentSessionState>
 
     /** Queues one completed edit. Individual pointer samples never cross this boundary. */

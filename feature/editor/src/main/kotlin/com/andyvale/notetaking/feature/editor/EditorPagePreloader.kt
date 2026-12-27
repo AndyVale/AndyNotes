@@ -274,7 +274,7 @@ internal class EditorPagePreloader(
         cacheBytesChanged(snapshot.retainedBytes)
     }
     private fun nextVisual(): NotePage? = window.asSequence().map { pages[it] }
-        .firstOrNull { it.id != pages.getOrNull(current)?.id && it.id !in demand && it.id !in failures && ready(it) == null }
+        .firstOrNull { !it.pendingContent && it.id != pages.getOrNull(current)?.id && it.id !in demand && it.id !in failures && ready(it) == null }
     // Look past the full-size window in reading order. Never let a sweep through
     // the document evict the entire tier or retry a failed preview in a loop.
     private fun nextPreview(): NotePage? {
@@ -286,7 +286,7 @@ internal class EditorPagePreloader(
             for (sign in intArrayOf(direction, -direction)) {
                 val index = current + sign * distance
                 val page = pages.getOrNull(index) ?: continue
-                if (index in full || page.background !is PageBackground.Pdf) continue
+                if (page.pendingContent || index in full || page.background !is PageBackground.Pdf) continue
                 if (page.id !in attemptedPreviews && page.id !in previews) return page
                 if (--remaining == 0) return null
             }

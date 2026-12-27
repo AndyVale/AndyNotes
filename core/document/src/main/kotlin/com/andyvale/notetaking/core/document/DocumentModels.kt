@@ -30,6 +30,8 @@ data class NotePage(
     val heightPoints: Float,
     val background: PageBackground,
     val layers: List<NoteLayer>,
+    /** Metadata only. Never render, edit or persist until the page record is verified. */
+    @kotlinx.serialization.Transient val pendingContent: Boolean = false,
 )
 
 @Serializable

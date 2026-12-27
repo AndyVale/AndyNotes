@@ -14,7 +14,7 @@ the build they evaluated. A passing test does not grant product approval.
 
 ## Storage and rendering performance roadmap
 
-Milestone 1 is implemented for review. Review each against the same tablet
+Milestone 1 is approved and milestone 2 is in review. Review each against the same tablet
 fixtures before moving to the next.
 
 1. **Binary stroke storage.** Replace embedded stroke and recognition JSON,
@@ -41,6 +41,30 @@ fixtures before moving to the next.
    verification. If conversion proves infeasible, offer explicit PDF export
    for visual preservation before retirement. PDF cannot preserve full
    editability or pen history.
+
+### Opening and verification
+
+Opening a page-backed note checks the manifest, file sizes and first page.
+Other populated pages start as metadata only. The session verifies their
+checksums, records and element identities in the background. Selecting a
+pending page moves it ahead of the remaining queue after the current read.
+Blank pages have no records to verify. Legacy inline notes still open eagerly.
+
+Verified pages accept edits while verification runs. Changes stay **unsaved**
+in memory until the whole document passes and the writer commits the latest
+revision. Killing the process before then loses pending changes. Structural
+edits wait for verification, and exports wait for a complete durable snapshot.
+Undo and redo acquire newly verified page contents without adding history.
+Without new edits the reader can fall back to a retained revision. With
+pending edits a late failure blocks saving and further edits. Keep the process
+alive and retry. There is no automatic merge across revisions.
+
+The release-library test `StrokeRecordDeviceTest#firstPageBeforeRemainingRecords`
+uses 100 pages of 500 strokes with 64 samples per stroke. It requests page
+100 immediately after page one. On the TCL tablet the first page became
+available to the session in 21–43 ms over three runs. All records completed
+in 706–1,006 ms including test assertions. These are storage timings, excluding
+screen rendering. The complete model is still retained after verification.
 
 ### Binary storage checks
 

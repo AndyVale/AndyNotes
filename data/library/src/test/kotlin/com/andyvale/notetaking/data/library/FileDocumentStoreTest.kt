@@ -30,6 +30,23 @@ import org.robolectric.annotation.Config
 class FileDocumentStoreTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
+    @Test fun checksumFailureOnLaterPageDoesNotPermitPartialWrite()=runTest {
+        val root=temporaryFolder.newFolder()
+        val store=FileDocumentStore(root,StandardTestDispatcher(testScheduler),{})
+        val blank=blankDocument()
+        store.write(blank)
+        val ink=addStroke(blank,"stroke",0).pages.single()
+        val second=ink.copy(id="second",layers=listOf(ink.layers.single().copy(id="other")))
+        val latest=blank.copy(pages=blank.pages+second,revision=1,updatedAtEpochMillis=2)
+        store.write(latest)
+        val record=root.resolve("document/pages").listFiles().orEmpty().single()
+        record.writeBytes(record.readBytes().apply { this[lastIndex]=(last()+1).toByte() })
+        val opening=checkNotNull(store.open(blank.id))
+        assertTrue(opening.initial.pages.last().pendingContent)
+        assertTrue(runCatching { store.write(opening.initial) }.isFailure)
+        assertTrue(runCatching { opening.verify({ null }) {} }.isFailure)
+        assertEquals(blank,store.load(blank.id))
+    }
 
     @Test
     fun schemaFiveRetainsExactPdfGeometryAndSchemaThreeStillOpens() = runTest {

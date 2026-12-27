@@ -13,6 +13,34 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
 class StrokeRecordDeviceTest {
+    @Test fun firstPageBeforeRemainingRecords():Unit=runBlocking {
+        val dir=File(context.cacheDir,"opening-cost").apply { deleteRecursively();mkdirs() }
+        val template=DocumentFactory.blankA4("test","p","l",0)
+        val store=FileDocumentStore(dir,Dispatchers.IO)
+        val pages=List(100) { p ->
+            template.pages.single().copy(id="p$p",layers=listOf(NoteLayer("l$p",List(500) { j ->
+                DocumentElement.InkStroke("stroke-$p-$j",brush,samples,j.toLong())
+            })))
+        }
+        try {
+            store.write(template.copy(pages=pages))
+            repeat(3) {
+                val start=System.nanoTime()
+                val opening=checkNotNull(store.open("test"))
+                val first=System.nanoTime()
+                check(opening.initial.pages.first()==pages.first())
+                check(opening.initial.pages.drop(1).all { it.pendingContent })
+                var requested:String?=null
+                val complete=opening.verify({ "p99" }) { if(requested==null)requested=it.keys.first() }
+                val end=System.nanoTime()
+                check(requested=="p99")
+                check(complete.pages.last()==pages.last())
+                reg.sendStatus(2,android.os.Bundle().apply {
+                    putString("opening","first us=${(first-start)/1000} total us=${(end-start)/1000}")
+                })
+            }
+        } finally { dir.deleteRecursively() }
+    }
     private val reg=InstrumentationRegistry.getInstrumentation()
     private val context=reg.targetContext.also { check(it.packageName.endsWith(".test")) }
     private val brush=InkBrush(InkBrushFamily.PRESSURE_PEN,0xff123456,2f,.1f)

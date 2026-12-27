@@ -272,7 +272,15 @@ class EditorViewModel @AssistedInject constructor(
         when(val result=textDrafts?.read(documentId)) {
             is com.andyvale.notetaking.core.contracts.DraftReadResult.Ready -> {
                 val value=result.draft ?: return
-                val existing=document.pages.flatMap { it.layers }.flatMap { it.elements }.filterIsInstance<DocumentElement.TextElement>().firstOrNull { it.id==value.elementId }
+                val owner=checkNotNull(session)
+                if(document.pages.any { it.id==value.pageId && it.pendingContent }) {
+                    owner.prioritizePage(value.pageId)
+                    owner.state.first { state ->
+                        state.saveStatus==SaveStatus.FAILED || state.document.pages.none { it.id==value.pageId && it.pendingContent }
+                    }
+                }
+                val existing=owner.state.value.document.pages.firstOrNull { it.id==value.pageId }
+                    ?.layers?.flatMap { it.elements }?.filterIsInstance<DocumentElement.TextElement>()?.firstOrNull { it.id==value.elementId }
                 if(existing!=null && value.copy(original=existing).matchesOriginal()) {
                     if((session?.state?.value?.durableRevision ?: -1)>=document.revision)textDrafts.clear(documentId)
                     else pendingAcceptedTextRevision=document.revision
@@ -548,6 +556,7 @@ class EditorViewModel @AssistedInject constructor(
 
     /** Viewport selection never requests a programmatic jump or clears a page-owned draft/selection. */
     fun viewportPageChanged(pageId:String) {
+        session?.prioritizePage(pageId)
         if(mutableUiState.value.document?.pages?.none { it.id==pageId }!=false)return
         mutableUiState.update { if(it.currentPageId==pageId)it else it.copy(currentPageId=pageId) }
     }
@@ -898,6 +907,7 @@ class EditorViewModel @AssistedInject constructor(
     }
 
     fun showPage(pageId: String) {
+        session?.prioritizePage(pageId)
         mutableUiState.update {
             val pages = it.document?.pages ?: return@update it
             if (pages.none { page -> page.id == pageId }) return@update it

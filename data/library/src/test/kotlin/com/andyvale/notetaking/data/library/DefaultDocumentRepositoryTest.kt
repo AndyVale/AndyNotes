@@ -48,6 +48,53 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultDocumentRepositoryTest {
+    @Test fun startupEditsWaitForVerificationAndUndoNeverRestoresEmptyPages()=runTest {
+        val scope=testApplicationScope()
+        val initial=blankDocument()
+        val first=initial.pages.single()
+        val second=first.copy(id="other",layers=listOf(first.layers.single().copy(id="other-layer",
+            elements=listOf(addStrokeCommand("existing").stroke))))
+        val full=initial.copy(pages=listOf(first,second))
+        val disk=FakeDocumentStore(full)
+        val gate=CompletableDeferred<Unit>()
+        var fail=true
+        val store=object:DocumentStore by disk {
+            override suspend fun open(id:String)=Opening(initial.copy(pages=listOf(first,
+                second.copy(layers=listOf(second.layers.single().copy(elements=emptyList())),pendingContent=true)))) {
+                gate.await()
+                check(!fail)
+                second
+            }
+        }
+        val repo=repository(store,scope)
+        advanceUntilIdle()
+        val session=(repo.openDocument(initial.id) as OpenDocumentOutcome.Opened).session
+        assertTrue(session.submit(addStrokeCommand().copy(pageId="other",layerId="other-layer")) is CommandSubmission.Rejected)
+        assertTrue(session.submit(addStrokeCommand()) is CommandSubmission.Accepted)
+        val export=async { runCatching { repo.durableSnapshot(initial.id) } }
+        runCurrent()
+        assertFalse(export.isCompleted)
+        assertEquals(SaveStatus.SAVING,session.state.value.saveStatus)
+        assertEquals(0,disk.writeCount)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(export.await().isFailure)
+        assertEquals(SaveStatus.FAILED,session.state.value.saveStatus)
+        assertEquals(0,disk.writeCount)
+        assertEquals(1,session.state.value.document.pages.first().layers.single().elements.size)
+        fail=false
+        session.retrySave()
+        advanceUntilIdle()
+        assertEquals(SaveStatus.SAVED,session.state.value.saveStatus)
+        assertEquals(second,disk.document?.pages?.last())
+        assertTrue(session.undo() is CommandSubmission.Accepted)
+        advanceUntilIdle()
+        assertEquals(full.pages,disk.document?.pages)
+        assertTrue(session.redo() is CommandSubmission.Accepted)
+        advanceUntilIdle()
+        assertEquals(second,disk.document?.pages?.last())
+        scope.cancel()
+    }
     @Test fun recognitionPreservesFreehandWhenTheSaveWorkerHasFailed()=runTest {
         val initial=blankDocument();val store=FakeDocumentStore(initial,failWrites=true)
         val scope=testApplicationScope();val repo=repository(store,scope);advanceUntilIdle()

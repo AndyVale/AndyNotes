@@ -3,6 +3,7 @@ package com.andyvale.notetaking.data.library
 import android.system.Os
 import android.system.OsConstants
 import com.andyvale.notetaking.core.document.NoteDocument
+import com.andyvale.notetaking.core.document.NotePage
 import com.andyvale.notetaking.core.document.NoteLayer
 import com.andyvale.notetaking.core.document.toSummary
 import java.lang.ref.WeakReference
@@ -54,6 +55,12 @@ internal class FileDocumentStore(
         loadBlocking(documentId)
     }
 
+    override suspend fun open(id:String):Opening? = withContext(ioDispatcher) {
+        var opening:Opening?=null
+        val document=loadBlocking(id) { opening=it } ?: return@withContext null
+        opening ?: Opening(document)
+    }
+
     private data class LegacyRead(val file:File,val bytes:Long,val modified:Long,val schema:Int,val document:WeakReference<NoteDocument>)
     @Volatile private var legacyRead:LegacyRead?=null
     private fun fileDigest(file:File):String {
@@ -71,6 +78,7 @@ internal class FileDocumentStore(
     }
 
     override suspend fun write(document: NoteDocument): Unit = withContext(ioDispatcher) {
+        check(document.pages.none { it.pendingContent })
         val metadata=metadata(document).requireValid()
         check(document.pages.size<=10000) { "The note exceeds the supported page count." }
         val elementIds=HashSet<String>()
@@ -194,7 +202,7 @@ internal class FileDocumentStore(
         directorySync(trashDirectory)
     }
 
-    private fun loadBlocking(documentId: String,summaryOnly:Boolean=false): NoteDocument? {
+    private fun loadBlocking(documentId: String,stage:((Opening)->Unit)?=null): NoteDocument? {
         val directory = revisionsDirectory(documentId)
         if (!directory.exists()) return null
         val candidates = revisionFiles(directory)
@@ -202,7 +210,7 @@ internal class FileDocumentStore(
         var lastFailure: Throwable? = null
         candidates.forEach { candidate ->
             try {
-                return readSnapshot(candidate,summaryOnly)
+                return readSnapshot(candidate,stage)
             } catch (failure: StorageCorruptionException) {
                 lastFailure = failure
             }
@@ -249,7 +257,7 @@ internal class FileDocumentStore(
         catch(e:Exception) { throw StorageCorruptionException("Saved note data is invalid.",e) }
     }
 
-    private fun readSnapshot(file:File,summaryOnly:Boolean=false):NoteDocument {
+    private fun readSnapshot(file:File,stage:((Opening)->Unit)?=null):NoteDocument {
         val envelope=readEnvelope(file)
         try {
             val document=envelope.document
@@ -265,13 +273,31 @@ internal class FileDocumentStore(
                 check(blob.sha256.matches(Regex("[a-f0-9]{64}")) && blob.bytes in 12..PageBinaryCodec.MAX_PAGE_BYTES)
                 check(File(directory,blob.sha256+".page").let { it.isFile && it.length()==blob.bytes })
             }
-            if(summaryOnly)return document
-            val loaded=document.copy(pages=document.pages.map { page ->
-                val blob=envelope.pageBlobs[page.id]
-                val layers=if(blob==null)page.layers else PageBinaryCodec.read(File(directory,blob.sha256+".page"),blob)
+            fun verified(page:NotePage):NotePage {
+                val blob=envelope.pageBlobs[page.id] ?: return page
+                val layers=PageBinaryCodec.read(File(directory,blob.sha256+".page"),blob)
                 check(layers.map { it.id }==page.layers.map { it.id })
-                page.copy(layers=layers)
-            }).requireValid()
+                return page.copy(layers=layers)
+            }
+            if(stage!=null && document.pages.drop(1).any { envelope.pageBlobs[it.id]!=null }) {
+                val pages=document.pages.associateBy { it.id }
+                val initial=document.copy(pages=document.pages.mapIndexed { index,page ->
+                    if(index==0) verified(page) else page.copy(pendingContent=envelope.pageBlobs[page.id]!=null)
+                }).requireValid()
+                val cached=initial.pages.filterNot { it.pendingContent }.associate {
+                    it.id to CachedPage(WeakReference(it.layers),envelope.pageBlobs[it.id])
+                }.toMutableMap()
+                stage(Opening(initial) { id ->
+                    withContext(ioDispatcher) {
+                        val page=verified(pages.getValue(id))
+                        cached[id]=CachedPage(WeakReference(page.layers),envelope.pageBlobs[id])
+                        if(cached.size==pages.size) synchronized(pageCache) { pageCache[initial.id]=cached.toMap() }
+                        page
+                    }
+                })
+                return initial
+            }
+            val loaded=document.copy(pages=document.pages.map(::verified)).requireValid()
             synchronized(pageCache) { pageCache[loaded.id]=loaded.pages.associate {
                 it.id to CachedPage(WeakReference(it.layers),envelope.pageBlobs[it.id])
             } }
