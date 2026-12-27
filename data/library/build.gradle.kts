@@ -7,6 +7,7 @@ plugins {
 }
 
 android {
+    testBuildType = providers.gradleProperty("libraryTestBuildType").orElse("debug").get()
     namespace = "com.andyvale.notetaking.data.library"
     compileSdk = 37
 

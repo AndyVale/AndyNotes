@@ -14,7 +14,7 @@ internal data class PageBlob(val sha256:String,val bytes:Long)
 /** Versioned application-owned page records; sample fields retain their original bits. */
 internal object PageBinaryCodec {
     private const val MAGIC=0x4E544950 // NTIP
-    private const val VERSION=10
+    private const val VERSION=11
     const val MAX_PAGE_BYTES=256L*1024*1024
 
     fun write(file:File,layers:List<NoteLayer>):PageBlob {
@@ -46,36 +46,12 @@ internal object PageBinaryCodec {
                         output.writeLong(element.colorArgb);output.writeBoolean(element.highlighter)
                         output.writeFloat(element.baseWidth);output.writeInt(element.segmentWidths.size)
                         element.segmentWidths.forEach(output::writeFloat)
-                        output.writeInt(element.points.size)
-                        element.points.forEach { output.writeFloat(it.x);output.writeFloat(it.y) }
-                        output.writeInt(element.pattern.style.ordinal)
-                        output.writeFloat(element.pattern.markPoints);output.writeFloat(element.pattern.gapPoints);output.writeFloat(element.pattern.phasePoints)
-                        output.writeBoolean(element.sourceInk!=null)
-                        element.sourceInk?.let {
-                            val source=kotlinx.serialization.json.Json.encodeToString(it).encodeToByteArray()
-                            output.writeInt(source.size);output.write(source)
-                        }
-                        output.writeInt(element.pathBreaks.size);element.pathBreaks.forEach(output::writeInt)
-                        output.writeBoolean(element.recognition!=null)
-                        element.recognition?.let {
-                            val record=kotlinx.serialization.json.Json.encodeToString(it).encodeToByteArray()
-                            output.writeInt(record.size);output.write(record)
-                        }
+                        output.vector(element)
                     }
                     is DocumentElement.InkStroke -> {
                         element.requireValid()
                         output.writeUTF(element.id);output.writeInt(0) // pressure pen, format v1
-                        output.writeLong(element.brush.colorArgb);output.writeFloat(element.brush.sizePoints)
-                        output.writeFloat(element.brush.epsilonPoints);output.writeLong(element.captureOrder)
-                        output.writeInt(element.samples.size)
-                        val samples=element.samples
-                        if(samples is PackedStrokeSamples) samples.copyEncodedTo(output)
-                        else samples.forEach { sample ->
-                            output.writeFloat(sample.xPoints);output.writeFloat(sample.yPoints);output.writeLong(sample.elapsedTimeMillis)
-                            output.writeFloat(sample.pressure ?: 0f);output.writeFloat(sample.tiltRadians ?: 0f);output.writeFloat(sample.orientationRadians ?: 0f)
-                            output.writeInt((if(sample.pressure!=null)1 else 0) or (if(sample.tiltRadians!=null)2 else 0) or
-                                (if(sample.orientationRadians!=null)4 else 0) or (if(sample.isInterpolated)8 else 0))
-                        }
+                        output.capture(element)
                     }
                     is DocumentElement.TextElement -> {
                         element.requireValid()
@@ -99,6 +75,116 @@ internal object PageBinaryCodec {
             output.flush();raw.fd.sync()
         }
         return PageBlob(digest.digest().hex(),file.length())
+    }
+
+    private fun DataOutputStream.capture(ink:DocumentElement.InkStroke) {
+        writeLong(ink.brush.colorArgb);writeFloat(ink.brush.sizePoints)
+        writeFloat(ink.brush.epsilonPoints);writeLong(ink.captureOrder)
+        writeInt(ink.samples.size)
+        val samples=ink.samples
+        if(samples is PackedStrokeSamples) samples.copyEncodedTo(this)
+        else samples.forEach { sample ->
+            writeFloat(sample.xPoints);writeFloat(sample.yPoints);writeLong(sample.elapsedTimeMillis)
+            writeFloat(sample.pressure ?: 0f);writeFloat(sample.tiltRadians ?: 0f);writeFloat(sample.orientationRadians ?: 0f)
+            writeInt((if(sample.pressure!=null)1 else 0) or (if(sample.tiltRadians!=null)2 else 0) or
+                (if(sample.orientationRadians!=null)4 else 0) or (if(sample.isInterpolated)8 else 0))
+        }
+    }
+
+    private fun ByteBuffer.capture(id:String):DocumentElement.InkStroke {
+        val brush=InkBrush(InkBrushFamily.PRESSURE_PEN,long,float,float)
+        val order=long
+        val count=int
+        val samples=PackedStrokeSamples.fromImmutableBuffer(this,position(),count)
+        position(position()+count*PackedStrokeSamples.BYTES_PER_SAMPLE)
+        return DocumentElement.InkStroke(id,brush,samples,order).requireValid()
+    }
+
+    private fun DataOutputStream.pattern(value:StrokePattern) {
+        writeInt(value.style.ordinal)
+        writeFloat(value.markPoints);writeFloat(value.gapPoints);writeFloat(value.phasePoints)
+    }
+
+    private fun ByteBuffer.pattern()=StrokePattern(LineStyle.entries[int],float,float,float)
+
+    private fun DataOutputStream.point(value:NativePoint) {
+        writeFloat(value.x);writeFloat(value.y)
+    }
+
+    private fun ByteBuffer.point()=NativePoint(float,float)
+
+    private fun ByteBuffer.count(limit:Int,stride:Int):Int =
+        int.also { require(it in 0..limit && it<=remaining()/stride) }
+
+    // Only omit projections reproduced exactly by this record version.
+    private const val FROM_CAPTURE = -1
+    private const val FROM_SHAPE = -2
+
+    private fun DataOutputStream.vector(value:DocumentElement.NativeStroke) {
+        val source=value.sourceInk
+        val recognition=value.recognition
+        val points=value.points
+        when {
+            recognition!=null && recognition.geometry.outline()==points -> writeInt(FROM_SHAPE)
+            source!=null && points.size==source.samples.size && points.indices.all { i ->
+                val sample=source.samples[i]
+                points[i]==NativePoint(sample.xPoints,sample.yPoints)
+            } -> writeInt(FROM_CAPTURE)
+            else -> { writeInt(points.size);points.forEach { point(it) } }
+        }
+        pattern(value.pattern)
+        writeBoolean(source!=null)
+        if(source!=null) { writeUTF(source.id);capture(source) }
+        writeInt(value.pathBreaks.size);value.pathBreaks.forEach(::writeInt)
+        writeBoolean(recognition!=null)
+        if(recognition!=null) {
+            writeInt(recognition.recognitionVersion)
+            pattern(recognition.originalPattern)
+            val distinct=recognition.original!=source
+            writeBoolean(distinct)
+            if(distinct) { writeUTF(recognition.original.id);capture(recognition.original) }
+            val shape=recognition.geometry
+            writeInt(shape.kind.ordinal)
+            writeInt(shape.anchors.size);shape.anchors.forEach { point(it) }
+            writeBoolean(shape.closedArrowHead)
+            writeInt(shape.arrowShaft.size)
+            shape.arrowShaft.forEach { curve -> curve.points().forEach { point(it) } }
+        }
+    }
+
+    private fun ByteBuffer.vector(id:String,base:Float,widths:List<Float>,color:Long,
+                                  highlighter:Boolean,text:()->String):DocumentElement.NativeStroke {
+        val mode=int
+        val explicit=when(mode) {
+            FROM_CAPTURE,FROM_SHAPE -> null
+            else -> {
+                require(mode in 2..1000000 && mode<=remaining()/8)
+                List(mode) { point() }
+            }
+        }
+        val pattern=pattern()
+        val source=if(get().toInt()!=0)capture(text()) else null
+        val breaks=List(count(500000,4)) { int }
+        val recognition=if(get().toInt()!=0) {
+            val version=int
+            val originalPattern=pattern()
+            val original=if(get().toInt()!=0)capture(text()) else requireNotNull(source)
+            val kind=ShapeKind.entries[int]
+            val anchors=List(count(1000000,8)) { point() }
+            val closed=get().toInt()!=0
+            val shaft=List(count(32,32)) { CubicBezier(point(),point(),point(),point()) }
+            RecognizedInk(ShapeGeometry(kind,anchors,shaft,closed),original,originalPattern,version)
+        } else null
+        val points=when(mode) {
+            FROM_SHAPE -> requireNotNull(recognition).geometry.outline()
+            FROM_CAPTURE -> {
+                val samples=requireNotNull(source).samples
+                require(samples.size in 2..1000000)
+                samples.map { NativePoint(it.xPoints,it.yPoints) }
+            }
+            else -> requireNotNull(explicit)
+        }
+        return DocumentElement.NativeStroke(id,points,base,widths,color,highlighter,pattern,source,recognition,breaks).requireValid()
     }
 
     fun verify(file:File,blob:PageBlob) {
@@ -151,6 +237,10 @@ internal object PageBinaryCodec {
                     val color=buffer.long;val highlighter=buffer.get().toInt()!=0;val base=buffer.float
                     val count=buffer.int;check(count in 0..999999 && count<=buffer.remaining()/4)
                     val widths=List(count) { buffer.float }
+                    if(version>=11) {
+                        strokes+=buffer.vector(strokeId,base,widths,color,highlighter,::text)
+                        return@repeat
+                    }
                     val points=buffer.int;check(points in 2..1000000 && points<=buffer.remaining()/8)
                     val positions=List(points) { NativePoint(buffer.float,buffer.float) }
                     val pattern=if(version>=6) {
@@ -198,11 +288,7 @@ internal object PageBinaryCodec {
                     return@repeat
                 }
                 if(tag!=0)throw UnsupportedStorageVersionException("Unsupported saved element record.")
-                val brush=InkBrush(InkBrushFamily.PRESSURE_PEN,buffer.long,buffer.float,buffer.float)
-                val captureOrder=buffer.long;val points=buffer.int;val start=buffer.position()
-                val samples=PackedStrokeSamples.fromImmutableBuffer(buffer,start,points)
-                buffer.position(start+points*PackedStrokeSamples.BYTES_PER_SAMPLE)
-                strokes+=DocumentElement.InkStroke(strokeId,brush,samples,captureOrder).requireValid()
+                strokes+=buffer.capture(strokeId)
             }
             layers+=NoteLayer(id,strokes,name)
         }

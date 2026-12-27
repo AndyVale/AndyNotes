@@ -138,7 +138,7 @@ Fixed width uses the nominal pen diameter, regardless of observed pressure.
 
 ## Persistence and exchange
 
-New writes use snapshot **14**, page **10** and text draft **8**. An absent
+New writes use snapshot **15**, page **11** and text draft **8**. An absent
 head flag means open, preserving the previous projection and path breaks.
 Earlier records remain readable. An older app cannot read new saves. Reverting
 code alone does not downgrade data. [XOPP companion version 2](xopp-export.md)

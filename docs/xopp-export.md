@@ -100,7 +100,7 @@ export; live prepared exports remain pinned until closed.
 
 The export milestone introduced snapshot schema **13**, page record **9**, and
 text-draft record **7**. [Arrowhead support](magic-pen.md#persistence-and-exchange)
-advances the current versions to 14, 10 and 8. Rectangle records
+introduced versions 14, 10 and 8. Binary captures use 15, 11 and 8. Rectangle records
 carry physical bounds, opaque outline color, fill opacity and outline width;
 companion references and import notices belong to the document manifest.
 Migration preserves previous valid revisions and `.legacy.json` records. Version

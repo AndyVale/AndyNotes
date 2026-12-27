@@ -65,7 +65,7 @@ class LargeNoteStorageTest {
         File(revisions,"00000000000000000000.json").writeText(legacy)
         val old=checkNotNull(store.load(document.id));store.write(old)
         assertEquals(legacy,File(revisions,"00000000000000000000.legacy.json").readText())
-        assertTrue(File(revisions,"00000000000000000000.json").readText().contains("\"schemaVersion\":14"))
+        assertTrue(File(revisions,"00000000000000000000.json").readText().contains("\"schemaVersion\":15"))
         assertTrue(document==store.load(document.id))
         File(revisions,"00000000000000000000.json").writeText("broken")
         assertTrue(document==store.load(document.id))

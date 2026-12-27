@@ -14,7 +14,7 @@ the build they evaluated. A passing test does not grant product approval.
 
 ## Storage and rendering performance roadmap
 
-These are planned review milestones. Review each against the same tablet
+Milestone 1 is implemented for review. Review each against the same tablet
 fixtures before moving to the next.
 
 1. **Binary stroke storage.** Replace embedded stroke and recognition JSON,
@@ -41,6 +41,24 @@ fixtures before moving to the next.
    verification. If conversion proves infeasible, offer explicit PDF export
    for visual preservation before retirement. PDF cannot preserve full
    editability or pen history.
+
+### Binary storage checks
+
+Page 11 uses packed 32-byte samples for both regular and vector pen input.
+An identical recognition original refers to the same capture. A transformed
+source can differ and then both records are retained. The writer omits
+vector positions only for exact capture or shape projections. Keep the
+page 11 projection algorithm stable when introducing new shape versions.
+Existing blobs may retain older versions until rewritten.
+
+Build the isolated test package with
+`./gradlew -PlibraryTestBuildType=release :data:library:installReleaseAndroidTest`.
+Run `StrokeRecordDeviceTest#projections` with instrumentation argument
+`-e phase save` followed by a separate invocation with `-e phase open`.
+The second process compares the document and exact bitmap pixels at two
+sizes. Run `StrokeRecordDeviceTest#measureRecords` for three timed store
+loads and page writes per tool (250 strokes, 64 samples each). Times are
+microseconds and exclude page rendering.
 
 ### Visual fidelity across sessions
 
@@ -161,7 +179,7 @@ dots on a small selection. Lasso already picked the nearest corner.
 
 ## Storage and rollback
 
-Current writes use snapshot 14, page 10 and draft 8. The store retains older
+Current writes use snapshot 15, page 11 and draft 8. The store retains older
 readers and recovery records. A code rollback cannot convert newer private
 data. Test an older build only on compatible copies. See the [migration
 record](xopp-export.md#storage-and-downgrade-behavior).

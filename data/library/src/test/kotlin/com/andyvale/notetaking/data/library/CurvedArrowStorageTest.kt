@@ -28,7 +28,7 @@ class CurvedArrowStorageTest {
         store.write(document)
         assertEquals(document,FileDocumentStore(root,dispatcher,{}).load("doc"))
         val manifest=File(root,"doc/revisions/00000000000000000001.json")
-        assertTrue(manifest.readText().contains("\"schemaVersion\":14"))
+        assertTrue(manifest.readText().contains("\"schemaVersion\":15"))
         manifest.writeText("interrupted")
         assertEquals(blank,FileDocumentStore(root,dispatcher,{}).load("doc"))
     }
@@ -59,10 +59,28 @@ class CurvedArrowStorageTest {
         store.write(document)
         val manifest=File(root,"old/revisions/00000000000000000000.json")
         val page=File(root,"old/pages").listFiles()!!.single()
-        val bytes=page.readBytes();java.nio.ByteBuffer.wrap(bytes).putInt(4,7)
+        val buffer=java.io.ByteArrayOutputStream()
+        java.io.DataOutputStream(buffer).use { out ->
+            out.writeInt(0x4E544950);out.writeInt(7);out.writeInt(1)
+            out.writeUTF("layer");out.writeBoolean(false);out.writeInt(1)
+            out.writeUTF(shape.id);out.writeInt(2);out.writeLong(shape.colorArgb)
+            out.writeBoolean(false);out.writeFloat(shape.baseWidth);out.writeInt(0)
+            out.writeInt(shape.points.size)
+            shape.points.forEach { out.writeFloat(it.x);out.writeFloat(it.y) }
+            out.writeInt(shape.pattern.style.ordinal);out.writeFloat(shape.pattern.markPoints)
+            out.writeFloat(shape.pattern.gapPoints);out.writeFloat(shape.pattern.phasePoints)
+            fun record(json:String) {
+                val data=json.encodeToByteArray()
+                out.writeBoolean(true);out.writeInt(data.size);out.write(data)
+            }
+            record(kotlinx.serialization.json.Json.encodeToString(source))
+            out.writeInt(1);out.writeInt(3)
+            record(kotlinx.serialization.json.Json.encodeToString(requireNotNull(shape.recognition)))
+        }
+        val bytes=buffer.toByteArray()
         val sha=java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         File(page.parentFile,"$sha.page").writeBytes(bytes)
-        val prior=manifest.readText().replace("\"schemaVersion\":14","\"schemaVersion\":11").replace(page.nameWithoutExtension,sha)
+        val prior=manifest.readText().replace("\"schemaVersion\":15","\"schemaVersion\":11").replace(page.nameWithoutExtension,sha).replace("\"bytes\":"+page.length(),"\"bytes\":"+bytes.size)
         manifest.writeText(prior)
         val reopened=checkNotNull(FileDocumentStore(root,dispatcher,{}).load("old"))
         assertEquals(document,reopened)
