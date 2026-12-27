@@ -1960,10 +1960,13 @@ private class CommittedInkView(context: Context) : View(context) {
         var strokes=0;var samples=0L
         page.layers.forEach { layer -> layer.elements.forEach { element ->
             if(element is DocumentElement.InkStroke && available[element.id]?.domain !== element) {
-                // Prepared eraser meshes already have a synchronous publication path below.
-                val preparedCut = this.page?.id == page.id && partialPreview.isNotEmpty() &&
-                    preparedFragments.containsKey(element.samples)
-                if (!preparedCut) {
+                // setPage consumes these exact worker meshes synchronously. Counting
+                // them again would hide large selections while rebuilding the same ink.
+                val staged = pendingSelectionEdit
+                val prepared = this.page?.id == page.id && preparedFragments.containsKey(element.samples) &&
+                    (partialPreview.isNotEmpty() || (staged?.pageId == page.id &&
+                        staged.meshes[element.id] === preparedFragments[element.samples]?.first))
+                if (!prepared) {
                     strokes++
                     samples += element.samples.size
                     if (strokes > 32 || samples > 4096) return true

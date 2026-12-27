@@ -12,6 +12,28 @@ import org.junit.Test
 
 /** Real native Ink meshes and the same shared pointer filter used by the editor. Disposable pages. */
 class LassoDeviceTest {
+    @Test fun largeMoveUsesStagedMeshesWithoutHidingThePage() = fixture { scenario ->
+        var rebuild:Boolean?=null
+        scenario.onActivity { activity ->
+            val v=activity.inkView
+            val center=v.documentPointForTesting(v.width/2f,v.height/2f)
+            val group=List(64) { stroke("s$it",center.first+it%8,center.second+it/8).copy(captureOrder=it.toLong()) }
+            val page=blank().copy(layers=listOf(NoteLayer("layer",group)))
+            v.setPage(page)
+            v.tool=InkTool.LASSO
+            v.setSelectedStrokeIds(group.mapTo(hashSetOf()) { it.id })
+            v.onSelectionEdit={ _,_,replacements,_ ->
+                val updated=page.copy(layers=listOf(NoteLayer("layer",group.map { replacements.getValue(it.id)!! })))
+                rebuild=v.needsPagePreparation(updated)
+                v.setPage(updated)
+                true
+            }
+            val box=v.selectionBoundsForTesting
+            drag(v,box.centerX(),box.centerY(),box.centerX()+80f,box.centerY()+50f)
+        }
+        await(scenario) { rebuild!=null }
+        assertEquals(false,rebuild)
+    }
     @Test fun inclusiveTapSelectsTopmostExclusiveTapDoesNothingAndDeleteIsAtomicAcrossLayers() = fixture { scenario ->
         lateinit var original: NotePage
         scenario.onActivity { activity ->
