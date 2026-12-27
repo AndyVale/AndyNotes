@@ -100,6 +100,9 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     var onViewportChanged: (List<String>,String?) -> Unit = { _,_ -> }
     /** Synchronous true means the ready editing page was activated before input delivery. */
     var onActivatePage: (String) -> Boolean = { false }
+    /** A verified raster can accept stylus ink, never hit tests against missing geometry. */
+    var appendOnlyPreview=false
+    var onBeginPreviewInk:(String)->Boolean={false}
     var onIsPageReady:(String)->Boolean={true}
     /** A visible pair is still showing the previous revision during a cross-page edit. */
     var pagePublicationPending:Boolean=false
@@ -312,6 +315,19 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     private val pendingPenCompletion=hashSetOf<InProgressStrokeId>()
     private val pendingPenPublication=mutableListOf<Pair<String,List<com.andyvale.notetaking.core.document.StrokeSample>>>()
     private var replayingInput=false
+    /** A capture undone before its first full frame must not keep erasing queued forever.
+     * Only retire input known to have reached a previous document revision. */
+    fun discardWithdrawnCaptures(previous:NotePage, current:NotePage) {
+        pendingPenPublication.removeAll { (id,samples) ->
+            if(id!=current.id || !pageContainsCapture(previous,samples) || pageContainsCapture(current,samples)) false
+            else {
+                patternedPen.reject(samples)
+                committedView.discardPendingStroke(samples)
+                true
+            }
+        }
+    }
+
     private fun waitingForPen()=pendingPenCompletion.any { strokePages[it]==page?.id } || pendingPenPublication.any { it.first==page?.id }
     private fun pageContainsCapture(value:NotePage,samples:List<com.andyvale.notetaking.core.document.StrokeSample>)=value.layers.any { layer ->
         layer.elements.any { (it is DocumentElement.InkStroke && it.samples===samples) ||
@@ -919,7 +935,13 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
                     val target=continuous?.hit(event.x,event.y)
                     if(target==null)pageInputSuppressed=true
                     else if(!onIsPageReady(target)) {
-                        onActivatePage(target);pageInputSuppressed=true
+                        if(event.getToolType(event.actionIndex)==MotionEvent.TOOL_TYPE_STYLUS &&
+                            effectiveTool.drawsInk && textDraft==null && onBeginPreviewInk(target)) {
+                            viewportPageId=target
+                            onEditingPageChanged(target)
+                        } else {
+                            onActivatePage(target);pageInputSuppressed=true
+                        }
                     }
                     else if(target!=page?.id) {
                         if(textDraft!=null) {
@@ -1019,6 +1041,10 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         return true
     }
     private fun dispatchLogicalInput(event:MotionEvent,config:PenInputConfiguration,continuation:Boolean):Boolean {
+        if(appendOnlyPreview && (0 until event.pointerCount).any {
+            event.getToolType(it)==MotionEvent.TOOL_TYPE_ERASER ||
+                (event.getToolType(it)==MotionEvent.TOOL_TYPE_STYLUS && !config.tool.drawsInk)
+        }) return true
         if(deferTextLasso(event,config,continuation))return true
         if(eraserGesture?.finished==true || awaitingEraserPage!=null || selection.isCommitting ||
             (!replayingInput && deferredInput.isNotEmpty()) || (!config.tool.drawsInk && waitingForPen())) {
@@ -1073,7 +1099,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             return true
         }
         if(textDraft!=null)return true
-        if(!continuingInput && pasteHold.onEvent(event,effectiveTool.drawsInk || effectiveTool==InkTool.LASSO)) return true
+        if(!appendOnlyPreview && !continuingInput && pasteHold.onEvent(event,effectiveTool.drawsInk || effectiveTool==InkTool.LASSO)) return true
         val selected=selection.ids.isNotEmpty()
         if (activeMode == null && (!continuingInput || effectiveTool==InkTool.LASSO) &&
             !(processingInput?.shortcut==true && (effectiveTool==InkTool.STROKE_ERASER || effectiveTool==InkTool.REGULAR_ERASER)) &&
@@ -1165,9 +1191,12 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             if(page?.id==sourcePageId)pendingPenPublication+=publication
             val accepted=onStrokeCompleted(captured)
             pendingPenCompletion.remove(id)
-            if(!accepted || page?.let { it.id!=sourcePageId || pageContainsCapture(it,captured.samples) }==true)
-                pendingPenPublication.removeAll { it.second===captured.samples }
-            if (accepted && page?.id == sourcePageId) committedView.addPendingStroke(stroke)
+            // The completion callback can publish synchronously. Never overlay
+            // that stroke a second time on the freshly committed page.
+            val current=page
+            if (accepted && current?.id==sourcePageId && !pageContainsCapture(current,captured.samples)) {
+                committedView.addPendingStroke(stroke,captured.samples)
+            } else pendingPenPublication.removeAll { it.second===captured.samples }
         }
         inProgressView.removeFinishedStrokes(strokes.keys)
         resumeDeferredInput()
@@ -1566,7 +1595,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             if(allowUndo && textDraft==null)undoDetector.onTouchEvent(event) else undoDetector.reset()
             return
         }
-        if(continuous!=null && textDraft==null && event.actionMasked==MotionEvent.ACTION_DOWN &&
+        if(!appendOnlyPreview && continuous!=null && textDraft==null && event.actionMasked==MotionEvent.ACTION_DOWN &&
             effectiveTool==InkTool.WRITING && !selection.owns(event.x,event.y)) {
             val target=continuous?.hit(event.x,event.y)
             if(target!=null && target!=page?.id) {
@@ -1575,15 +1604,15 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
                 finally { preserveFilteredContact=false }
             }
         }
-        if(textDraft!=null || effectiveTool==InkTool.WRITING) { handleWritingFingerEvent(event,allowUndo);return }
+        if(!appendOnlyPreview && (textDraft!=null || effectiveTool==InkTool.WRITING)) { handleWritingFingerEvent(event,allowUndo);return }
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             gestureViewport = floatArrayOf(viewportScale, viewportPanX, viewportPanY);stackGesture=continuous?.snapshot()
         }
 
         // The first finger can be over a selection. Keep the initial DOWN and
         // motion history so a second finger can take over without losing a tap.
-        val selectionContact=selection.handleFinger(event)
-        if (allowUndo && !selectionContact) outsideFingerTap.onTouchEvent(event) else outsideFingerTap.reset()
+        val selectionContact=!appendOnlyPreview && selection.handleFinger(event)
+        if (!appendOnlyPreview && allowUndo && !selectionContact) outsideFingerTap.onTouchEvent(event) else outsideFingerTap.reset()
         handlePageNavigation(event,allowUndo)
         if (event.actionMasked == MotionEvent.ACTION_UP) gestureViewport = null
     }
@@ -1910,7 +1939,7 @@ private class CommittedInkView(context: Context) : View(context) {
         invalidate()
     }
     private var nextGroup = 0
-    private var pendingStrokes: List<Stroke> = emptyList()
+    private var pendingStrokes: List<Pair<Stroke,List<com.andyvale.notetaking.core.document.StrokeSample>>> = emptyList()
     private var partialPreview: Map<String, List<Stroke>> = emptyMap()
     private var partialNative:Map<String,List<NativeStrokeGeometry>> = emptyMap()
     private var hiddenStrokeIds: Set<String> = emptySet()
@@ -2135,8 +2164,13 @@ private class CommittedInkView(context: Context) : View(context) {
         invalidate()
     }
 
-    fun addPendingStroke(stroke: Stroke) {
-        pendingStrokes = pendingStrokes + stroke
+    fun discardPendingStroke(samples:List<com.andyvale.notetaking.core.document.StrokeSample>) {
+        pendingStrokes = pendingStrokes.filterNot { it.second === samples }
+        invalidate()
+    }
+
+    fun addPendingStroke(stroke: Stroke, samples:List<com.andyvale.notetaking.core.document.StrokeSample>) {
+        pendingStrokes = pendingStrokes + (stroke to samples)
         invalidate()
     }
 
@@ -2272,7 +2306,7 @@ private class CommittedInkView(context: Context) : View(context) {
                 }
             }
             // Pending wet-to-dry handoff is drawn once, outside the cached committed chunks.
-            if (strokes === renderedStrokes || strokes.isEmpty()) pendingStrokes.forEach(scope::drawStroke)
+            if (strokes === renderedStrokes || strokes.isEmpty()) pendingStrokes.forEach { scope.drawStroke(it.first) }
         }
     }
     private fun drawText(canvas:Canvas,item:CachedText) {

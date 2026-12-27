@@ -60,13 +60,13 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private var latestSelection = emptySet<String>()
     private var loadingSource: NotePage? = null
     private var displayed: PreparedEditorPage? = null
-    private var singlePreview: PreparedEditorPage? = null
+    private var activePreview: PreparedEditorPage? = null
     internal var previewIds: Set<String> = emptySet()
         private set
     private var previewContact = false
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) previewContact = singlePreview != null
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) previewContact = !scrollMode && activePreview != null && !ink.appendOnlyPreview
         return previewContact || super.dispatchTouchEvent(event)
     }
 
@@ -97,6 +97,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
                 refreshVisible();loadVisible()
             }
         }
+        ink.onBeginPreviewInk=::beginPreviewInk
         ink.onActivatePage={ id -> activatePage(id) }
         ink.onIsPageReady={ id -> pageById(id)?.let { cache.ready(it)!=null || keepsDisplayedInk(it) }==true }
         ink.onDeferPageEdit={ id,continuation ->
@@ -133,22 +134,64 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private fun showPreview(entry: PreparedEditorPage) {
         if (scrollMode) {
             if (pendingPageSwap.isEmpty()) bindVisibleEntries(ink.visibleStackPages)
-        } else if (latestPage?.let { compatible(entry.source, it) } == true && singlePreview !== entry) {
-            singlePreview = entry
+        } else if (latestPage?.let { compatible(entry.source, it) } == true && activePreview !== entry) {
+            bindPreview(entry)
             previewIds = setOf(entry.source.id)
-            ink.publishPreparedPage(entry.displayPage, entry.ink, emptySet())
-            ink.setPdfBackground(entry.source.id, entry.bitmap)
-            ink.visibility = VISIBLE
-            status.visibility = GONE
         }
     }
 
-    private fun clearSinglePreview() {
-        if (singlePreview == null) return
-        singlePreview = null
+    private fun PreparedEditorPage.acceptsInk() = !source.pendingContent &&
+        (rasterOnly || source.layers.all { it.elements.isEmpty() })
+
+    private fun bindPreview(entry: PreparedEditorPage) {
+        activePreview = entry
+        displayed = null
+        activePageAvailable = false
+        ink.appendOnlyPreview = entry.acceptsInk() && ink.textDraft == null
+        ink.publishPreparedPage(entry.displayPage, entry.ink, emptySet())
+        ink.setPdfBackground(entry.source.id, entry.bitmap)
+        ink.setEditingPageAvailable(true)
+        ink.visibility = VISIBLE
+        status.visibility = GONE
+    }
+
+    private fun beginPreviewInk(id: String): Boolean {
+        if (!scrollMode || holdingFrame || pendingPageSwap.isNotEmpty() || id !in previewIds) return false
+        val target = pageById(id) ?: return false
+        if (target.pendingContent || ink.textDraft != null) return false
+        if (acceptsPreviewAppend(target)) return true
+        val entry = cache.preview(target)?.takeIf { it.acceptsInk() } ?: return false
+        // Transfer ownership from passive loading to the normal editing page worker.
+        if (loadingSource?.id != id) {
+            visibleLoading?.cancel()
+            visibleLoading=null
+            showPage(target,emptySet(),documentPages)
+            if (cache.ready(target)!=null) return true
+        }
+        bindPreview(entry)
+        bindVisibleEntries(ink.visibleStackPages)
+        return true
+    }
+
+    private fun acceptsPreviewAppend(page: NotePage) = ink.appendOnlyPreview &&
+        activePreview?.let { compatible(it.source,page) || penAppend(it.source,page) } == true
+
+    // A passive image alone never expands history scope. A visible stroke
+    // completed against it must be undoable before mesh preparation ends.
+    private fun hasPreviewInk(page: NotePage): Boolean {
+        val base = activePreview?.source ?: return false
+        return acceptsPreviewAppend(page) && base.layers.indices.any {
+            page.layers[it].elements.size > base.layers[it].elements.size
+        }
+    }
+
+    private fun clearActivePreview() {
+        if (activePreview == null) return
+        ink.appendOnlyPreview=false
+        activePreview = null
         previewIds = emptySet()
-        ink.visibility = INVISIBLE
-        status.visibility = VISIBLE
+        if (scrollMode) ink.setEditingPageAvailable(false)
+        else { ink.visibility = INVISIBLE; status.visibility = VISIBLE; reportDisplayedPage(null) }
     }
 
     private suspend fun rasterize(page: NotePage, background: Bitmap?): Bitmap? = try {
@@ -290,9 +333,16 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             page.id in pendingPageSwap -> pendingPageSwap
             else -> emptySet()
         }
-        if (scrollMode != scroll) clearSinglePreview()
-        if(scrollMode!=scroll) { stopVisiblePreviews();visibleLoading?.cancel();visibleLoading=null;visibleFailures.clear();visibleIds=emptyList();reportedPages=emptySet() }
-        scrollMode=scroll
+        if (scrollMode != scroll) {
+            clearActivePreview()
+            stopVisiblePreviews()
+            visibleLoading?.cancel()
+            visibleLoading=null
+            visibleFailures.clear()
+            visibleIds=emptyList()
+            reportedPages=emptySet()
+            scrollMode=scroll
+        }
         documentPages=pages
         ink.configurePages(pages,scroll,selected,navigation)
         if(scroll) {
@@ -351,7 +401,9 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         } }
         val actual=entries.mapTo(hashSetOf()) { it.source.id }
         val previews = ids.mapNotNull { id ->
-            if (id in actual || id in visibleFailures) null else pageById(id)?.let(cache::preview)
+            if (id in actual || id in visibleFailures) null else pageById(id)?.let { page ->
+                if (acceptsPreviewAppend(page)) activePreview else cache.preview(page)
+            }
         }
         previewIds = previews.mapTo(hashSetOf()) { it.source.id }
         ink.showVisiblePreparedPages((entries + previews).map {
@@ -361,6 +413,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             if (entry.source.id in ids && ink.visibility == VISIBLE &&
                 pageById(entry.source.id)?.let(entry::matches) == true) actual += entry.source.id
         }
+        latestPage?.takeIf { it.id in ids && hasPreviewInk(it) }?.let { actual += it.id }
         reportPages(actual)
     }
     private fun loadVisible() {
@@ -389,7 +442,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
                     catch(_:Exception) { if(documentPages.any { compatible(it,next) })visibleFailures+=next.id }
                     refreshVisible()
                 }
-            } finally { visibleLoading=null }
+            } finally { if (visibleLoading === coroutineContext[Job]) visibleLoading=null }
         }
     }
     private fun reportPages(ids:Set<String>) {
@@ -397,7 +450,12 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
         if(reportedPages!=value) { reportedPages=value;onDisplayedPagesChanged(value) }
     }
     fun showPage(page: NotePage, selection: Set<String>, pages: List<NotePage> = listOf(page)) {
-        val moved = latestPage?.id != page.id
+        val previousPage = latestPage
+        val moved = previousPage?.id != page.id
+        if (!moved && ink.appendOnlyPreview && previousPage != null &&
+            previousPage.layers !== page.layers && !penAppend(previousPage,page)) {
+            ink.discardWithdrawnCaptures(previousPage,page)
+        }
         latestPage = page; latestSelection = selection; documentPages = pages
         // AndroidView can bind before the resource monitor assigns a preview budget.
         // onAttachedToWindow replays the latest request once that budget is known.
@@ -414,9 +472,14 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             cache.beginForegroundLoad()
             return
         }
-        if (loading?.isActive == true && loadingSource?.let { compatible(it, page) || (keepsDisplayedInk(page) && penAppend(it, page)) } == true) return
+        val preparing = loadingSource
+        if (loading?.isActive == true && preparing != null &&
+            (compatible(preparing,page) || ((keepsDisplayedInk(page) || acceptsPreviewAppend(page)) && penAppend(preparing,page)))) {
+            if (!scrollMode && ink.appendOnlyPreview) reportDisplayedPage(page.id.takeIf { hasPreviewInk(page) })
+            return
+        }
         holdingFrame=false
-        clearSinglePreview()
+        clearActivePreview()
         val ready = cache.ready(page)
         if (ready != null) {
             loading?.cancel(); loadingSource = null
@@ -476,8 +539,19 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
                 var previous = reuse
                 while (true) {
                     val started=SystemClock.elapsedRealtime()
-                    val entry = foregroundPage(source, previous)
+                    val entry = if (ink.appendOnlyPreview && source !== page)
+                        prepare(source, previous, false, independentPreview=true)
+                    else foregroundPage(source, previous)
                     val current = latestPage ?: return@launch
+                    // Publishing a prefix clears pending ink. Reuse its meshes offscreen
+                    // until the prepared revision contains every accepted preview stroke.
+                    if (!compatible(entry.source,current) && acceptsPreviewAppend(current) &&
+                        penAppend(entry.source,current)) {
+                        previous=entry
+                        source=current
+                        loadingSource=current
+                        continue
+                    }
                     // Publish completed prefixes without cancelling the next contact or dropping
                     // its wet preview. Destructive edits/page changes must never accept a prefix.
                     if (!compatible(entry.source, current) && !(keepInk && penAppend(entry.source, current))) return@launch
@@ -493,14 +567,14 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: OutOfMemoryError) {
-                clearSinglePreview()
+                clearActivePreview()
                 resources.onLowMemory()
                 if(keepInk)feedback(context.getString(R.string.editor_ink_loading_failed))
                 if(scrollMode) { visibleFailures+=page.id;refreshVisible() }
                 status.text=context.getString(if(paper)R.string.editor_ink_loading_failed else R.string.editor_pdf_background_failed)
             }
             catch (_: Exception) {
-                clearSinglePreview()
+                clearActivePreview()
                 if(keepInk)feedback(context.getString(R.string.editor_ink_loading_failed))
                 if(scrollMode) { visibleFailures+=page.id;refreshVisible() }
                 if (latestPage?.let { compatible(it, page) } == true)
@@ -529,7 +603,8 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
 
     private fun displayBoundPage(entry: PreparedEditorPage) {
         holdingFrame=false
-        singlePreview = null
+        ink.appendOnlyPreview=false
+        activePreview = null
         if (!scrollMode) previewIds = emptySet()
         activePageAvailable=true;ink.setEditingPageAvailable(true)
         ink.setPdfBackground(entry.source.id, entry.bitmap)
@@ -573,10 +648,10 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             if (holdingFrame || ink.visibility != VISIBLE) latestPage?.let { showPage(it,latestSelection,documentPages) }
             else reportDisplayedPage(displayed?.source?.id)
             if(scrollMode) { refreshVisible();loadVisible() }
-        } else { stopVisiblePreviews();warmPreview?.cancel();clearSinglePreview(); provider?.releaseReader(); ink.releaseVisibleResources();reportPages(emptySet());loading?.cancel();textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null }
+        } else { stopVisiblePreviews();warmPreview?.cancel();clearActivePreview(); provider?.releaseReader(); ink.releaseVisibleResources();reportPages(emptySet());loading?.cancel();textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null }
     }
     override fun onDetachedFromWindow() {
-        clearSinglePreview()
+        clearActivePreview()
         pendingPageSwap=emptySet()
         holdingFrame=false
         ink.pagePublicationPending=false

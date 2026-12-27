@@ -30,6 +30,92 @@ class ContinuousPagesDeviceTest {
             if(tool==MotionEvent.TOOL_TYPE_STYLUS)InputDevice.SOURCE_STYLUS else InputDevice.SOURCE_TOUCHSCREEN,0)
         try { view.dispatchTouchEvent(event) } finally { event.recycle() }
     }
+    @Test fun writeOnVerifiedPreviewBeforeGeometryAndThroughPublication() {
+        PreloadTestActivity.provider=null
+        val old=List(500) { n ->
+            DocumentElement.InkStroke("old$n",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff193c90,1.5f,.1f),
+                listOf(StrokeSample(10f+n,30f,0,.7f),StrokeSample(10f+n,40f,20,.7f)),n.toLong())
+        }
+        val base=page(1).copy(layers=listOf(NoteLayer("l1",old))).apply { markVerifiedRecord("7".repeat(64)) }
+        val files=PagePreviewFiles(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir)
+        kotlinx.coroutines.runBlocking {
+            files.store(base,checkNotNull(com.andyvale.notetaking.engine.ink.handwritingPreview(base,null)))
+        }
+        for(mode in listOf("single","scroll","neighbor")) {
+            val scroll=mode!="single"
+            val neighbor=page(0).copy(heightPoints=64f)
+            var owner=if(mode=="neighbor")neighbor.id else base.id
+            var displayed=emptySet<String>()
+            var current=base
+            val gate=kotlinx.coroutines.CompletableDeferred<Unit>()
+            val captures=mutableListOf<String>()
+            fun bind(surface:PdfEditorSurface) {
+                val pages=if(mode=="neighbor")listOf(neighbor,current) else listOf(current)
+                surface.showDocument(pages.first { it.id==owner },emptySet(),pages,scroll,pages.first().id,0)
+            }
+            fun contact(surface:PdfEditorSurface,action:Int,time:Long) {
+                val x=surface.width/2f
+                val y=if(scroll)checkNotNull(surface.ink.pageViewportBounds(base.id)).centerY() else surface.height/2f
+                input(surface,action,x+action*15f,y,time,SystemClock.uptimeMillis())
+            }
+            ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val surface=activity.surface
+                    surface.applyResourceStateForTesting(PreloadResources(96L*1024*1024))
+                    surface.beforePagePreparation={ if(it.id==base.id)gate.await() }
+                    surface.onEditingPageChanged={ owner=it }
+                    surface.onDisplayedPagesChanged={ displayed=it }
+                    surface.ink.onStrokeCompleted={ capture ->
+                        assertEquals(base.id,capture.pageId)
+                        val id="new${captures.size}"
+                        captures+=id
+                        val stroke=DocumentElement.InkStroke(id,capture.brush,capture.samples,500L+captures.size)
+                        current=current.copy(layers=listOf(NoteLayer("l1",current.layers.single().elements+stroke)))
+                        bind(surface)
+                        true
+                    }
+                    bind(surface)
+                }
+                try {
+                    await(scenario) { base.id in it.previewIds && !it.isLayoutRequested }
+                    scenario.onActivity {
+                        val t=SystemClock.uptimeMillis()
+                        contact(it.surface,MotionEvent.ACTION_DOWN,t)
+                        contact(it.surface,MotionEvent.ACTION_MOVE,t)
+                        contact(it.surface,MotionEvent.ACTION_UP,t)
+                    }
+                    await(scenario) { captures.size==1 && base.id in it.previewIds && base.id in displayed }
+                    scenario.onActivity {
+                        current=base
+                        bind(it.surface)
+                        assertFalse(base.id in displayed)
+                        val t=SystemClock.uptimeMillis()
+                        contact(it.surface,MotionEvent.ACTION_DOWN,t)
+                        contact(it.surface,MotionEvent.ACTION_MOVE,t)
+                        contact(it.surface,MotionEvent.ACTION_UP,t)
+                    }
+                    await(scenario) { captures.size==2 && base.id in it.previewIds && base.id in displayed }
+                    val t=SystemClock.uptimeMillis()
+                    scenario.onActivity { contact(it.surface,MotionEvent.ACTION_DOWN,t) }
+                    gate.complete(Unit)
+                    await(scenario) { it.previewIds.isEmpty() && it.ink.onIsPageReady(base.id) }
+                    scenario.onActivity {
+                        contact(it.surface,MotionEvent.ACTION_MOVE,t)
+                        contact(it.surface,MotionEvent.ACTION_UP,t)
+                    }
+                    await(scenario) { captures.size==3 && it.ink.onIsPageReady(base.id) }
+                    scenario.onActivity {
+                        assertEquals(502,current.layers.single().elements.size)
+                        assertEquals(listOf("new1","new2"),current.layers.single().elements.takeLast(2).map { element -> element.id })
+                        current=base
+                        bind(it.surface)
+                    }
+                    await(scenario) { it.ink.onIsPageReady(base.id) && it.previewIds.isEmpty() }
+                } finally { gate.complete(Unit) }
+            }
+        }
+    }
+
     private fun pair(view:android.view.View,action:Int,x:Float,y:Float,spread:Float,down:Long,time:Long) {
         val properties=Array(2) { i -> MotionEvent.PointerProperties().apply { id=i;toolType=MotionEvent.TOOL_TYPE_FINGER } }
         val coords=Array(2) { i -> MotionEvent.PointerCoords().apply { this.x=x+(if(i==0)-spread else spread);this.y=y;pressure=.5f;size=.01f } }

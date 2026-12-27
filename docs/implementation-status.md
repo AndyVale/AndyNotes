@@ -14,7 +14,7 @@ the build they evaluated. A passing test does not grant product approval.
 
 ## Storage and rendering performance roadmap
 
-Milestones 1–5 are approved and milestone 6 is in review. Review each against the same tablet
+Milestones 1–6 are approved and milestone 7 is in review. Review each against the same tablet
 fixtures before moving to the next.
 
 1. **Binary stroke storage.** Replace embedded stroke and recognition JSON,
@@ -47,6 +47,36 @@ fixtures before moving to the next.
    verification. If conversion proves infeasible, offer explicit PDF export
    for visual preservation before retirement. PDF cannot preserve full
    editability or pen history.
+
+### Immediate writing
+
+In Single page and Scroll pages, a verified handwriting raster or plain
+PDF preview accepts new stylus ink, including on a neighboring visible
+page. Pages awaiting verification, loading placeholders and annotated
+PDF previews without a complete raster still wait. Lasso, erasers, text
+and paste require the full editing surface. No new document format is
+involved. The normal session owns each completed stroke and durability
+still depends on the save indicator.
+
+The rendered preview stays separate from the page model. The editor
+retains pending ink over the preview and reuses the prepared geometry to
+catch up with accepted appends before swapping frames. Only pages with
+newly displayed ink join history scope early. Withdrawing an early stroke
+removes its temporary display and pending publication. A destructive
+change invalidates incompatible work.
+
+The release editor test
+`writeOnVerifiedPreviewBeforeGeometryAndThroughPublication` blocks mesh
+preparation for a synthetic 500-stroke page. It sends stylus events,
+simulates undo by restoring the prior revision, writes again and keeps
+a stroke down across publication. It checks both modes and a neighboring
+scroll page. This fixture uses an in-memory callback.
+
+For physical review, open Field notes - dense page and Field notes -
+scrolling in Test. Write as soon as the preview appears, continue into
+the full frame, undo and redo, then wait for Saved and reopen. Check
+for duplicated, missing or displaced strokes and try the eraser after
+the handoff. This milestone does not reduce time to the first preview.
 
 ### Persistent previews
 
