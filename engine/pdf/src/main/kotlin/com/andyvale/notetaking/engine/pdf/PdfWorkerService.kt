@@ -21,8 +21,10 @@ internal object PdfNative {
     init { System.loadLibrary("note_pdf") }
     external fun inspect(fd: Int): DoubleArray
     external fun inspectFormula(fd: Int): DoubleArray
-    external fun text(fd: Int, page: Int): DoubleArray
-    external fun render(fd: Int, page: Int, bitmap: Bitmap, transparent: Boolean = false)
+    external fun prepareReader(fd: Int): Boolean
+    external fun closeReader()
+    external fun text(page: Int): DoubleArray
+    external fun render(fd: Int, page: Int, bitmap: Bitmap, transparent: Boolean, session: Boolean)
     external fun export(fd: Int, request: Int, output: Int)
     external fun compose(fd: Int, request: Int, output: Int)
     external fun mergeBackgrounds(request:Int,output:Int)
@@ -54,11 +56,11 @@ abstract class PdfWorkerService : Service() {
 
         override fun execute(
             requestId: Long, operation: Int, input: ParcelFileDescriptor,
-            output: ParcelFileDescriptor, request: ParcelFileDescriptor?, page: Int,
+            output: ParcelFileDescriptor?, request: ParcelFileDescriptor?, page: Int,
             width: Int, height: Int,
         ): Bundle {
             checkCaller()
-            input.use { source -> output.use { destination -> request.use { overlay ->
+            input.use { source -> output.use { target -> request.use { overlay ->
                 if (!gate.tryLock()) return report("BUSY", 0)
                 val started = android.os.SystemClock.elapsedRealtime()
                 activeId.set(requestId)
@@ -68,34 +70,43 @@ abstract class PdfWorkerService : Service() {
                 main.postDelayed(watchdog, 30_000)
                 try {
                     if ((operation == PdfOperation.EXPORT.code || operation == PdfOperation.COMPOSE.code || operation == PdfOperation.MERGE_BACKGROUNDS.code) != writer) return report("INVALID", 0)
+                    val direct = operation == PdfOperation.EDITOR_BITMAP.code
+                    if (!direct && target == null) return report("INVALID", 0)
+                    fun destination() = requireNotNull(target)
+                    var image: Bitmap? = null
+                    var reused = false
                     val job = worker.submit<String> {
                         try {
                             check(Looper.myLooper() != Looper.getMainLooper())
+                            if (direct || operation == PdfOperation.TEXT.code) {
+                                reused = PdfNative.prepareReader(source.fd)
+                            } else if (!writer) PdfNative.closeReader()
                             when (operation) {
-                                PdfOperation.INSPECT.code -> writeNumbers(destination, PdfNative.inspect(source.fd))
-                                PdfOperation.INSPECT_FORMULA.code -> writeNumbers(destination,PdfNative.inspectFormula(source.fd))
-                                PdfOperation.TEXT.code -> writeNumbers(destination, PdfNative.text(source.fd, page))
-                                PdfOperation.RENDER.code, PdfOperation.RENDER_TRANSPARENT.code -> {
+                                PdfOperation.INSPECT.code -> writeNumbers(destination(), PdfNative.inspect(source.fd))
+                                PdfOperation.INSPECT_FORMULA.code -> writeNumbers(destination(),PdfNative.inspectFormula(source.fd))
+                                PdfOperation.TEXT.code -> writeNumbers(destination(), PdfNative.text(page))
+                                PdfOperation.EDITOR_BITMAP.code, PdfOperation.RENDER.code, PdfOperation.RENDER_TRANSPARENT.code -> {
                                     require(width in 1..2048 && height in 1..2048) { "LIMIT" }
                                     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                                     try {
-                                        PdfNative.render(source.fd, page, bitmap, operation == PdfOperation.RENDER_TRANSPARENT.code)
-                                        ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.dup(destination.fileDescriptor)).use {
+                                        PdfNative.render(source.fd, page, bitmap, operation == PdfOperation.RENDER_TRANSPARENT.code, direct)
+                                        if (direct) image = bitmap.asShared()
+                                        else ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.dup(destination().fileDescriptor)).use {
                                             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
                                             it.flush()
                                         }
                                     } finally { bitmap.recycle() }
                                 }
                                 PdfOperation.MERGE_BACKGROUNDS.code -> {
-                                    PdfNative.mergeBackgrounds(requireNotNull(overlay).fd,destination.fd)
+                                    PdfNative.mergeBackgrounds(requireNotNull(overlay).fd,destination().fd)
                                 }
                                 PdfOperation.COMPOSE.code -> {
                                     requireNotNull(overlay) { "INVALID" }
-                                    PdfNative.compose(source.fd,overlay.fd,destination.fd)
+                                    PdfNative.compose(source.fd,overlay.fd,destination().fd)
                                 }
                                 PdfOperation.EXPORT.code -> {
                                     requireNotNull(overlay) { "INVALID" }
-                                    PdfNative.export(source.fd, overlay.fd, destination.fd)
+                                    PdfNative.export(source.fd, overlay.fd, destination().fd)
                                 }
                                 else -> return@submit "INVALID"
                             }
@@ -104,7 +115,11 @@ abstract class PdfWorkerService : Service() {
                             error.message.takeIf { it in FAILURE_CODES } ?: "INVALID"
                         } catch (_: java.io.IOException) { "IO" }
                     }
-                    return report(job.get(29, TimeUnit.SECONDS), android.os.SystemClock.elapsedRealtime() - started)
+                    val status = job.get(29, TimeUnit.SECONDS)
+                    return report(status, android.os.SystemClock.elapsedRealtime() - started).apply {
+                        putBoolean("reused", reused)
+                        image?.let { putParcelable("bitmap", it) }
+                    }
                 } catch (_: java.util.concurrent.TimeoutException) {
                     Process.killProcess(Process.myPid())
                     return report("TIMEOUT", 0)
@@ -137,7 +152,11 @@ abstract class PdfWorkerService : Service() {
         putLong("elapsedMillis", elapsed)
     }
     override fun onBind(intent: Intent?): IBinder = binder
-    override fun onDestroy() { worker.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() {
+        // Native state belongs to the executor thread and is destroyed when it exits.
+        worker.shutdownNow()
+        super.onDestroy()
+    }
 
     private companion object {
         val FAILURE_CODES = setOf("INVALID", "ENCRYPTED", "FORMS", "LIMIT", "UNSUPPORTED", "IO")

@@ -218,6 +218,25 @@ struct Document {
     Document() { initialize(); value = FPDF_CreateNewDocument(); require(value, "LIMIT"); }
     ~Document() { FPDF_CloseDocument(value); }
 };
+// Confined to the isolated reader's single executor thread. PDFium borrows
+// the bytes until Document destruction. Discard QPDF's parse tree after validation.
+struct Reader {
+    struct stat identity;
+    std::vector<char> bytes;
+    std::vector<PageInfo> metadata;
+    Document document;
+
+    Reader(struct stat stamp, Source&& source)
+        : identity(stamp), bytes(std::move(source.bytes)), metadata(std::move(source.metadata)), document(bytes) {}
+
+    bool matches(const struct stat& other) const {
+        return identity.st_dev == other.st_dev && identity.st_ino == other.st_ino &&
+            identity.st_size == other.st_size &&
+            identity.st_mtim.tv_sec == other.st_mtim.tv_sec && identity.st_mtim.tv_nsec == other.st_mtim.tv_nsec &&
+            identity.st_ctim.tv_sec == other.st_ctim.tv_sec && identity.st_ctim.tv_nsec == other.st_ctim.tv_nsec;
+    }
+};
+thread_local std::unique_ptr<Reader> reader;
 struct Page {
     FPDF_PAGE value;
     Page(FPDF_DOCUMENT doc, int index) : value(FPDF_LoadPage(doc, index)) { require(value, "INVALID"); }
@@ -353,14 +372,29 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_inspectFormula(JNIEnv* env,job
         return array(env,values);
     } catch(...) { throwJava(env);return nullptr; }
 }
-extern "C" JNIEXPORT jdoubleArray JNICALL
-Java_com_andyvale_notetaking_engine_pdf_PdfNative_text(JNIEnv* env, jobject, jint fd, jint index) {
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_andyvale_notetaking_engine_pdf_PdfNative_prepareReader(JNIEnv* env, jobject, jint fd) {
     try {
-        Source src(fd); require(index >= 0 && size_t(index) < src.pages.size(), "INVALID");
-        Document doc(src.bytes); Page page(doc.value, index); TextPage text(page.value);
+        struct stat stamp{};
+        require(fstat(fd, &stamp) == 0, "IO");
+        if (reader && reader->matches(stamp)) return JNI_TRUE;
+        reader.reset();
+        reader = std::make_unique<Reader>(stamp, Source(fd));
+        return JNI_FALSE;
+    } catch (...) { throwJava(env); return JNI_FALSE; }
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_andyvale_notetaking_engine_pdf_PdfNative_closeReader(JNIEnv*, jobject) {
+    reader.reset();
+}
+extern "C" JNIEXPORT jdoubleArray JNICALL
+Java_com_andyvale_notetaking_engine_pdf_PdfNative_text(JNIEnv* env, jobject, jint index) {
+    try {
+        require(reader && index >= 0 && size_t(index) < reader->metadata.size(), "INVALID");
+        Page page(reader->document.value, index); TextPage text(page.value);
         int count = FPDFText_CountChars(text.value); require(count >= 0 && count <= MaxChars, "LIMIT");
         std::vector<double> result; result.reserve(size_t(count)*5);
-        const auto& info = src.metadata[index];
+        const auto& info = reader->metadata[index];
         for (int i = 0; i < count; ++i) {
             auto scalar = FPDFText_GetUnicode(text.value, i);
             double l, r, b, t;
@@ -373,11 +407,17 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_text(JNIEnv* env, jobject, jin
     } catch (...) { throwJava(env); return nullptr; }
 }
 extern "C" JNIEXPORT void JNICALL
-Java_com_andyvale_notetaking_engine_pdf_PdfNative_render(JNIEnv* env, jobject, jint fd, jint index, jobject bitmap, jboolean transparent) {
+Java_com_andyvale_notetaking_engine_pdf_PdfNative_render(JNIEnv* env, jobject, jint fd, jint index, jobject bitmap, jboolean transparent, jboolean session) {
     try {
         std::unique_ptr<CacheLimits> limits;if(transparent)limits=std::make_unique<CacheLimits>();
-        Source src(fd); require(index >= 0 && size_t(index) < src.pages.size(), "INVALID");
-        Document doc(src.bytes); Page page(doc.value,index);
+        std::unique_ptr<Reader> standalone;
+        if (!session) {
+            struct stat unused{};
+            standalone = std::make_unique<Reader>(unused, Source(fd));
+        }
+        const auto& active = session ? reader : standalone;
+        require(active && index >= 0 && size_t(index) < active->metadata.size(), "INVALID");
+        Page page(active->document.value, index);
         AndroidBitmapInfo info{};
         require(AndroidBitmap_getInfo(env,bitmap,&info) == ANDROID_BITMAP_RESULT_SUCCESS &&
             info.format == ANDROID_BITMAP_FORMAT_RGBA_8888 && info.width <= 2048 && info.height <= 2048, "LIMIT");
@@ -386,7 +426,7 @@ Java_com_andyvale_notetaking_engine_pdf_PdfNative_render(JNIEnv* env, jobject, j
         auto target = FPDFBitmap_CreateEx(int(info.width),int(info.height),FPDFBitmap_BGRA,pixels,int(info.stride));
         if (!target) { AndroidBitmap_unlockPixels(env,bitmap); throw Failure("LIMIT"); }
         FPDFBitmap_FillRect(target,0,0,int(info.width),int(info.height),transparent ? 0x00000000 : 0xffffffff);
-        FPDF_RenderPageBitmap(target,page.value,0,0,int(info.width),int(info.height),0,FPDF_ANNOT|FPDF_REVERSE_BYTE_ORDER);
+        FPDF_RenderPageBitmap(target,page.value,0,0,int(info.width),int(info.height),0,FPDF_ANNOT|FPDF_REVERSE_BYTE_ORDER|(session ? FPDF_RENDER_LIMITEDIMAGECACHE : 0));
         FPDFBitmap_Destroy(target);
         AndroidBitmap_unlockPixels(env,bitmap);
     } catch (...) { throwJava(env); }

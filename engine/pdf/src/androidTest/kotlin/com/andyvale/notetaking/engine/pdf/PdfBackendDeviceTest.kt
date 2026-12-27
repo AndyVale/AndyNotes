@@ -59,6 +59,89 @@ class PdfBackendDeviceTest {
         }
     }
 
+    private suspend fun direct(backend: PdfBackend, source: File, page: Int) =
+        ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).use {
+            backend.renderPage(it, page, 1448, 2048)
+        }
+
+    @Test fun editorSharesImmutablePixelsAndReusesOnlyTheValidatedSource(): Unit = runBlocking {
+        PdfBackend(context).use { backend ->
+            val source = fixture("static.pdf")
+            val png = File(root, "reference.png")
+            assertEquals("OK", call(backend, PdfOperation.RENDER, source, png, page = 2,
+                width = 1448, height = 2048).status)
+            val first = direct(backend, source, 2)
+            assertEquals("OK", first.status)
+            assertNotEquals(Process.myUid(), first.uid)
+            assertFalse(first.reused)
+            val pixels = checkNotNull(first.bitmap)
+            assertFalse(pixels.isMutable)
+            assertTrue(pixels.sameAs(BitmapFactory.decodeFile(png.path)))
+            val text = call(backend, PdfOperation.TEXT, source, File(root, "session-text.bin"))
+            assertTrue(text.reused)
+            val second = direct(backend, source, 3)
+            assertTrue(second.reused)
+            assertEquals(first.pid, second.pid)
+            backend.releaseReader()
+            instrumentation.waitForIdleSync()
+            assertFalse(direct(backend, source, 0).reused)
+            assertEquals("INVALID", direct(backend, source, 500).status)
+            val other = direct(backend, fixture("scan.pdf"), 0)
+            assertEquals("OK", other.status)
+            assertFalse(other.reused)
+            assertFalse(pixels.sameAs(other.bitmap))
+            assertFalse(direct(backend, source, 0).reused)
+            assertEquals("ENCRYPTED", direct(backend, fixture("encrypted.pdf"), 0).status)
+        }
+    }
+
+    @Test fun compareLongDocumentNavigation(): Unit = runBlocking {
+        val source = File(root, "navigation.pdf")
+        val pdf = android.graphics.pdf.PdfDocument()
+        try {
+            val paint = android.graphics.Paint().apply { textSize = 12f }
+            repeat(200) { n ->
+                val page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, n + 1).create())
+                repeat(40) { row ->
+                    page.canvas.drawText("Page ${n + 1}   Line ${row + 1}   PDF navigation and rendering", 40f, 50f + row * 18, paint)
+                }
+                pdf.finishPage(page)
+            }
+            source.outputStream().use(pdf::writeTo)
+        } finally { pdf.close() }
+        val png = File(root, "baseline.png")
+        val pages = listOf(0, 169, 170, 171, 120, 121, 199)
+        val baseline = mutableListOf<Long>()
+        val shared = mutableListOf<Long>()
+        PdfBackend(context).use { backend ->
+            for (page in pages) {
+                val start = android.os.SystemClock.elapsedRealtime()
+                ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).use { input ->
+                    ParcelFileDescriptor.open(png, ParcelFileDescriptor.MODE_CREATE or
+                        ParcelFileDescriptor.MODE_TRUNCATE or ParcelFileDescriptor.MODE_READ_WRITE).use { output ->
+                        assertEquals("OK", backend.run(PdfOperation.RENDER, input, output,
+                            page = page, width = 1448, height = 2048).status)
+                    }
+                }
+                val image = checkNotNull(BitmapFactory.decodeFile(png.path))
+                baseline += android.os.SystemClock.elapsedRealtime() - start
+                image.recycle()
+            }
+            for (page in pages) {
+                val start = android.os.SystemClock.elapsedRealtime()
+                val report = direct(backend, source, page)
+                val image = checkNotNull(report.bitmap) { report.status }
+                shared += android.os.SystemClock.elapsedRealtime() - start
+                assertEquals(page != 0, report.reused)
+                if (page == pages.last()) assertTrue(image.sameAs(BitmapFactory.decodeFile(png.path)))
+                image.recycle()
+            }
+        }
+        instrumentation.sendStatus(2, android.os.Bundle().apply {
+            putString("renderMillis", "PNG=$baseline shared=$shared")
+        })
+    }
+
     @Test fun exportedInkKeepsSelfIntersectionsFilledInBothModes():Unit = runBlocking {
         val source=fixture("static.pdf")
         val originalHash=MessageDigest.getInstance("SHA-256").digest(source.readBytes())
