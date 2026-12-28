@@ -31,6 +31,29 @@ import org.robolectric.annotation.Config
 class FileDocumentStoreTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
+    @Test fun switchingAmongSmallNotesDoesNotEncodeUnchangedInkAgain() = runTest {
+        val store = FileDocumentStore(temporaryFolder.newFolder(), StandardTestDispatcher(testScheduler), {})
+        val source = addStroke(blankDocument(), "ink", 0)
+        val page = source.pages.single()
+        val stroke = page.layers.single().elements.single() as DocumentElement.InkStroke
+        var reads = 0
+        val samples = object : AbstractList<StrokeSample>() {
+            override val size = stroke.samples.size
+            override fun get(index: Int): StrokeSample {
+                reads++
+                return stroke.samples[index]
+            }
+        }
+        val ink = page.copy(layers = listOf(NoteLayer("layer", listOf(stroke.copy(samples = samples)))))
+        val note = source.copy(pages = listOf(ink))
+        store.write(note)
+        assertTrue(reads > 0)
+        repeat(9) { store.write(blankDocument().copy(id = "other-$it")) }
+        reads = 0
+        store.write(note.copy(revision = note.revision + 1, title = "Renamed"))
+        assertEquals(0, reads)
+    }
+
     @Test fun repeatedMovesFromPackedSamplesPersistFinalCoordinates() = runTest {
         val store = FileDocumentStore(temporaryFolder.newFolder(), StandardTestDispatcher(testScheduler), {})
         val first = addStroke(blankDocument(), "ink", 0)

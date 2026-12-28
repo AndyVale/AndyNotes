@@ -73,14 +73,25 @@ internal class FileDocumentStore(
     }
 
     private data class CachedPage(val layers:WeakReference<List<NoteLayer>>,val blob:PageBlob?)
-    private val pageCache=object:LinkedHashMap<String,Map<String,CachedPage>>(8,0.75f,true) {
-        override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Map<String,CachedPage>>)=size>8
+    // Bound weak reuse metadata by pages, so opening a few small notes cannot
+    // displace a dense document. One maximum-size document fits in the budget.
+    private val pageCache = LinkedHashMap<String, Map<String, CachedPage>>(8, 0.75f, true)
+    private var cachedPages = 0
+
+    private fun rememberPages(id: String, records: Map<String, CachedPage>) = synchronized(pageCache) {
+        cachedPages -= pageCache.put(id, records)?.size ?: 0
+        cachedPages += records.size
+        val oldest = pageCache.entries.iterator()
+        while (cachedPages > MAX_PAGES) {
+            cachedPages -= oldest.next().value.size
+            oldest.remove()
+        }
     }
 
     override suspend fun write(document: NoteDocument): Unit = withContext(ioDispatcher) {
         check(document.pages.none { it.pendingContent })
         val metadata=metadata(document).requireValid()
-        check(document.pages.size<=10000) { "The note exceeds the supported page count." }
+        check(document.pages.size<=MAX_PAGES) { "The note exceeds the supported page count." }
         val elementIds=HashSet<String>()
         document.pages.forEach { p -> p.layers.forEach { l -> l.elements.forEach { check(elementIds.add(it.id)) { "Duplicate stroke identity." } } } }
         val directory=revisionsDirectory(document.id).apply { check(mkdirs() || isDirectory) }
@@ -147,9 +158,9 @@ internal class FileDocumentStore(
             catch(_:AtomicMoveNotSupportedException) { check(temporary.renameTo(target)) }
             directorySync(directory)
             check(readEnvelope(target)==envelope) { "Saved note verification failed." }
-            synchronized(pageCache) {
-                pageCache[document.id]=document.pages.associate { it.id to CachedPage(WeakReference(it.layers),references[it.id]) }
-            }
+            rememberPages(document.id, document.pages.associate {
+                it.id to CachedPage(WeakReference(it.layers), references[it.id])
+            })
             document.pages.forEach { page -> references[page.id]?.let { page.markVerifiedRecord(it.sha256) } }
             pruneOldRevisions(directory)
             prunePageBlobs(directory)
@@ -292,16 +303,16 @@ internal class FileDocumentStore(
                     withContext(ioDispatcher) {
                         val page=verified(pages.getValue(id))
                         cached[id]=CachedPage(WeakReference(page.layers),envelope.pageBlobs[id])
-                        if(cached.size==pages.size) synchronized(pageCache) { pageCache[initial.id]=cached.toMap() }
+                        if(cached.size==pages.size) rememberPages(initial.id, cached.toMap())
                         page
                     }
                 })
                 return initial
             }
             val loaded=document.copy(pages=document.pages.map(::verified)).requireValid()
-            synchronized(pageCache) { pageCache[loaded.id]=loaded.pages.associate {
+            rememberPages(loaded.id, loaded.pages.associate {
                 it.id to CachedPage(WeakReference(it.layers),envelope.pageBlobs[it.id])
-            } }
+            })
             return loaded
         } catch(e:UnsupportedStorageVersionException) { throw e }
         catch(e:Exception) { throw StorageCorruptionException("Saved page data is invalid.",e) }
@@ -373,6 +384,7 @@ internal class FileDocumentStore(
     )
 
     private companion object {
+        const val MAX_PAGES = 10_000
         const val CURRENT_SCHEMA_VERSION = 15
         val SUPPORTED_SCHEMA_VERSIONS = 1..CURRENT_SCHEMA_VERSION
         const val MAX_MANIFEST_BYTES = 16 * 1024 * 1024
