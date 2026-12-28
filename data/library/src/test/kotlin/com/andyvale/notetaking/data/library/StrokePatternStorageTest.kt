@@ -1,9 +1,7 @@
 package com.andyvale.notetaking.data.library
 
 import com.andyvale.notetaking.core.document.*
-import java.io.DataOutputStream
 import java.io.File
-import java.security.MessageDigest
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -49,17 +47,5 @@ class StrokePatternStorageTest {
         val records=File(root,"doc/pages").listFiles()!!.associate { it.name to it.readBytes().toList() }
         store.write(document.copy(revision=1,updatedAtEpochMillis=1,title="Renamed"))
         assertEquals(records,File(root,"doc/pages").listFiles()!!.associate { it.name to it.readBytes().toList() })
-    }
-    @Test fun actualVersionFiveNativePageDefaultsToContinuousWithoutInventedSamples() {
-        val file=temporary.newFile()
-        DataOutputStream(file.outputStream()).use { out ->
-            out.writeInt(0x4E544950);out.writeInt(5);out.writeInt(1)
-            out.writeUTF("layer");out.writeBoolean(false);out.writeInt(1)
-            out.writeUTF("native");out.writeInt(2);out.writeLong(0xff123456);out.writeBoolean(false);out.writeFloat(1f)
-            out.writeInt(0);out.writeInt(2);out.writeFloat(0f);out.writeFloat(0f);out.writeFloat(30f);out.writeFloat(0f)
-        }
-        val digest=MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
-        val s=PageBinaryCodec.read(file,PageBlob(digest,file.length())).single().elements.single() as DocumentElement.NativeStroke
-        assertEquals(StrokePattern(),s.pattern);assertNull(s.sourceInk)
     }
 }

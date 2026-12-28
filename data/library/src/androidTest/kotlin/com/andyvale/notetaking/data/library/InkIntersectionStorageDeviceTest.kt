@@ -16,7 +16,7 @@ import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.sin
 
-/** Actual schema-5 save/reopen in the separate library test package, never the user library. */
+/** Actual save/reopen in the separate library test package, never the user library. */
 class InkIntersectionStorageDeviceTest {
     private fun isBlue(bitmap:Bitmap,x:Int,y:Int):Boolean {
         val c=bitmap.getPixel(x,y);return Color.alpha(c)==255 && Color.red(c)<60 && Color.green(c)<100 && Color.blue(c)>100

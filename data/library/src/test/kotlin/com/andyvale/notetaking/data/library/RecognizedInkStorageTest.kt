@@ -1,11 +1,8 @@
 package com.andyvale.notetaking.data.library
 
 import com.andyvale.notetaking.core.document.*
-import java.io.DataOutputStream
 import java.io.File
-import java.security.MessageDigest
 import kotlinx.coroutines.test.*
-import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -43,20 +40,5 @@ class RecognizedInkStorageTest {
         val file=temporary.newFile();val blob=PageBinaryCodec.write(file,listOf(NoteLayer("layer",listOf(shape))))
         val loaded=PageBinaryCodec.read(file,blob).single().elements.single() as DocumentElement.NativeStroke
         assertEquals(shape,loaded);assertEquals(shape.visibleMarks(),loaded.visibleMarks())
-    }
-    @Test fun actualPageSixPatternRetainsStyleAndDefaultsToNoRecognition() {
-        val file=temporary.newFile();val stroke=source.patterned(StrokePattern(LineStyle.DASHED,phasePoints=2.5f))
-        DataOutputStream(file.outputStream()).use { out ->
-            out.writeInt(0x4E544950);out.writeInt(6);out.writeInt(1)
-            out.writeUTF("layer");out.writeBoolean(false);out.writeInt(1)
-            out.writeUTF(stroke.id);out.writeInt(2);out.writeLong(stroke.colorArgb);out.writeBoolean(false);out.writeFloat(stroke.baseWidth)
-            out.writeInt(stroke.segmentWidths.size);stroke.segmentWidths.forEach(out::writeFloat)
-            out.writeInt(stroke.points.size);stroke.points.forEach { out.writeFloat(it.x);out.writeFloat(it.y) }
-            out.writeInt(stroke.pattern.style.ordinal);out.writeFloat(6f);out.writeFloat(3f);out.writeFloat(2.5f)
-            out.writeBoolean(true);val bytes=Json.encodeToString(source).encodeToByteArray();out.writeInt(bytes.size);out.write(bytes)
-        }
-        val digest=MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
-        val restored=PageBinaryCodec.read(file,PageBlob(digest,file.length())).single().elements.single() as DocumentElement.NativeStroke
-        assertEquals(stroke,restored);assertNull(restored.recognition)
     }
 }

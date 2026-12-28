@@ -3,7 +3,6 @@ package com.andyvale.notetaking.data.library
 import com.andyvale.notetaking.core.document.*
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -24,17 +23,15 @@ class LargeNoteStorageTest {
             d.copy(pages=listOf(d.pages.single().copy(layers=listOf(NoteLayer("layer",listOf(stroke))))))
         }
     }
-    @Test fun largerThanOldSixteenMiBLimitReopensWithAllSamplesAndMetadata() = runTest {
+    @Test fun densePageReopensWithAllSamplesAndMetadata() = runTest {
         val root=temporary.newFolder();val store=FileDocumentStore(root,StandardTestDispatcher(testScheduler),{})
         val document=note(120000)
-        val legacy=Json { encodeDefaults=true }.encodeToString(NoteDocument.serializer(),document)
-        assertTrue(legacy.toByteArray().size>16*1024*1024)
         store.write(document)
         val loaded=checkNotNull(store.load(document.id))
         assertTrue("All fields and observed sample values must round-trip",document==loaded)
         assertTrue((loaded.pages.single().layers.single().elements.single() as DocumentElement.InkStroke).samples is PackedStrokeSamples)
         assertTrue(File(root,"document/revisions/00000000000000000000.json").length()<4096)
-        assertTrue(File(root,"document/pages").walkTopDown().filter { it.isFile }.sumOf { it.length() }<legacy.length/3)
+        assertTrue(File(root,"document/pages").walkTopDown().filter { it.isFile }.sumOf { it.length() }<4L*1024*1024)
     }
     @Test fun hundredsOfPagesUseIndependentRecordsAndOnlyChangedPagesAreRewritten() = runTest {
         val root=temporary.newFolder();val store=FileDocumentStore(root,StandardTestDispatcher(testScheduler),{})
@@ -58,18 +55,14 @@ class LargeNoteStorageTest {
         assertEquals(1,store.scan().summaries.size)
         assertTrue(store.scan().documents.isEmpty())
     }
-    @Test fun legacyMigrationKeepsARecoveryCopyAndAFutureSchemaStillBlocksFallback() = runTest {
-        val root=temporary.newFolder();val store=FileDocumentStore(root,StandardTestDispatcher(testScheduler),{})
-        val document=note(100);val revisions=File(root,"document/revisions").apply { mkdirs() }
-        val legacy="{\"schemaVersion\":4,\"document\":"+Json.encodeToString(NoteDocument.serializer(),document)+"}"
-        File(revisions,"00000000000000000000.json").writeText(legacy)
-        val old=checkNotNull(store.load(document.id));store.write(old)
-        assertEquals(legacy,File(revisions,"00000000000000000000.legacy.json").readText())
-        assertTrue(File(revisions,"00000000000000000000.json").readText().contains("\"schemaVersion\":15"))
-        assertTrue(document==store.load(document.id))
-        File(revisions,"00000000000000000000.json").writeText("broken")
-        assertTrue(document==store.load(document.id))
-        File(revisions,"00000000000000000000.json").writeText("{\"schemaVersion\":99,\"document\":{}}")
-        assertTrue(runCatching { store.load(document.id) }.exceptionOrNull() is UnsupportedStorageVersionException)
+
+    @Test fun unsupportedPageHeaderCannotBeReadAsCurrentInk() = runTest {
+        val file = temporary.newFile()
+        val blob = PageBinaryCodec.write(file, note(67).pages.single().layers)
+        java.io.RandomAccessFile(file, "rw").use { it.seek(4); it.writeInt(999) }
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+            .joinToString("") { "%02x".format(it) }
+        val error = runCatching { PageBinaryCodec.read(file, blob.copy(sha256 = digest)) }.exceptionOrNull()
+        assertTrue(error is UnsupportedStorageVersionException)
     }
 }

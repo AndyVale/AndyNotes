@@ -102,7 +102,7 @@ class FileDocumentStoreTest {
     }
 
     @Test
-    fun schemaFiveRetainsExactPdfGeometryAndSchemaThreeStillOpens() = runTest {
+    fun retainsExactPdfGeometry() = runTest {
         val root=temporaryFolder.newFolder("pdf-schema")
         val store=FileDocumentStore(root,StandardTestDispatcher(testScheduler),directorySync={})
         val base=blankDocument()
@@ -120,11 +120,6 @@ class FileDocumentStoreTest {
         store.discardInterruptedImports()
         assertEquals(null,store.load("interrupted"))
         assertEquals(pdf,store.load(pdf.id))
-        val legacy=base.copy(id="legacy")
-        store.write(legacy)
-        val snapshot=java.io.File(root,"legacy/revisions").listFiles()!!.single { it.extension=="json" }
-        snapshot.writeText(snapshot.readText().replace("\"schemaVersion\":15","\"schemaVersion\":3"))
-        assertEquals(legacy,store.load(legacy.id))
     }
 
     @Test
@@ -153,7 +148,7 @@ class FileDocumentStoreTest {
     }
 
     @Test
-    fun insertedAndRecoloredCopiesReopenWithoutMigrationOrClipboardState() = runTest {
+    fun insertedAndRecoloredCopiesReopenWithoutClipboardState() = runTest {
         val root=temporaryFolder.newFolder("clipboard-strokes")
         val store=FileDocumentStore(root,StandardTestDispatcher(testScheduler),directorySync={})
         val original=addStroke(blankDocument(),"source",0)
@@ -186,16 +181,12 @@ class FileDocumentStoreTest {
     }
 
     @Test
-    fun versionThreeRetainsPaperPresetAndVersionTwoDefaultsToInheritance() = runTest {
+    fun retainsPaperPreset() = runTest {
         val root = temporaryFolder.newFolder("paper-preset")
         val store = FileDocumentStore(root, StandardTestDispatcher(testScheduler), directorySync = {})
         val initial = blankDocument().copy(newPagePreset = PaperSettings(300f, 400f, PageBackground.Ruled()))
         store.write(initial)
         assertEquals(initial, store.load(initial.id))
-        val snapshot = root.resolve("document/revisions/00000000000000000000.json")
-        // A hand-authored v2 fixture intentionally omits the new optional field.
-        snapshot.writeText("""{"schemaVersion":2,"document":{"id":"document","title":"Untitled note","revision":0,"createdAtEpochMillis":1,"updatedAtEpochMillis":1,"pages":[{"id":"page","widthPoints":595.2756,"heightPoints":841.8898,"background":{"type":"blank"},"layers":[{"id":"layer","elements":[]}]}]}}""")
-        assertEquals(blankDocument(), store.load("document"))
     }
 
     @Test
@@ -320,23 +311,6 @@ class FileDocumentStoreTest {
         assertEquals(document, store.load(document.id))
         val encoded = root.resolve("document/revisions/00000000000000000001.json").readText()
         assertTrue(encoded.contains("\"schemaVersion\":15"))
-    }
-
-    @Test
-    fun load_acceptsLegacyVersionOneBlankDocument() = runTest {
-        val root = temporaryFolder.newFolder("legacy-v1")
-        val revisions = root.resolve("document/revisions")
-        assertTrue(revisions.mkdirs())
-        revisions.resolve("00000000000000000000.json").writeText(
-            """{"schemaVersion":1,"document":{"id":"document","title":"Untitled note","revision":0,"createdAtEpochMillis":1,"updatedAtEpochMillis":1,"pages":[{"id":"page","widthPoints":595.2756,"heightPoints":841.8898,"background":{"type":"blank"},"layers":[{"id":"layer","elements":[]}]}]}}""",
-        )
-        val store = FileDocumentStore(
-            root,
-            StandardTestDispatcher(testScheduler),
-            directorySync = {},
-        )
-
-        assertEquals(blankDocument(), store.load("document"))
     }
 
     @Test

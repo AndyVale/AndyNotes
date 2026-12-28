@@ -61,17 +61,6 @@ internal class FileDocumentStore(
         opening ?: Opening(document)
     }
 
-    private data class LegacyRead(val file:File,val bytes:Long,val modified:Long,val schema:Int,val document:WeakReference<NoteDocument>)
-    @Volatile private var legacyRead:LegacyRead?=null
-    private fun fileDigest(file:File):String {
-        val digest=java.security.MessageDigest.getInstance("SHA-256")
-        file.inputStream().buffered().use { input ->
-            val buffer=ByteArray(65536)
-            while(true) { val count=input.read(buffer);if(count<0)break;digest.update(buffer,0,count) }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-
     private data class CachedPage(val layers:WeakReference<List<NoteLayer>>,val blob:PageBlob?)
     // Bound weak reuse metadata by pages, so opening a few small notes cannot
     // displace a dense document. One maximum-size document fits in the budget.
@@ -125,27 +114,9 @@ internal class FileDocumentStore(
         val target=File(directory,revisionFileName(document.revision))
         if(target.exists()) {
             try {
-                val cached=legacyRead?.takeIf { it.file==target && it.bytes==target.length() && it.modified==target.lastModified() && it.document.get()===document }
-                val existing=if(cached==null)readEnvelope(target) else StoredDocumentEnvelope(cached.schema,document)
-
-                val same=if(existing.schemaVersion==CURRENT_SCHEMA_VERSION) existing==envelope
-                    else if(existing.schemaVersion>=5) readSnapshot(target)==document else existing.document==document
-                check(same) { "A different note revision already uses this identity." }
+                check(readEnvelope(target) == envelope) { "A different note revision already uses this identity." }
                 directorySync(directory)
-                if(existing.schemaVersion==CURRENT_SCHEMA_VERSION)return@withContext
-                // A verified old snapshot remains available until the new manifest is durable.
-                val backup=File(directory,target.name.removeSuffix(".json")+".legacy.json")
-                val expected=fileDigest(target)
-                if(!backup.exists() || fileDigest(backup)!=expected) {
-                    val staged=File(directory,".${UUID.randomUUID()}.legacy.tmp")
-                    try {
-                        FileOutputStream(staged).use { output -> target.inputStream().use { it.copyTo(output) };output.fd.sync() }
-                        check(fileDigest(staged)==expected) { "Legacy recovery verification failed." }
-                        try { Files.move(staged.toPath(),backup.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING) }
-                        catch(_:AtomicMoveNotSupportedException) { check(staged.renameTo(backup)) }
-                        directorySync(directory)
-                    } finally { staged.delete() }
-                }
+                return@withContext
             } catch(_:StorageCorruptionException) {
                 check(target.renameTo(File(directory,".${target.name}.${UUID.randomUUID()}.corrupt")))
                 directorySync(directory);pruneCorruptRevisions(directory)
@@ -246,8 +217,8 @@ internal class FileDocumentStore(
         files.forEach { file ->
             try {
                 val version=storageVersion(file)
-                if(version !in SUPPORTED_SCHEMA_VERSIONS)throw UnsupportedStorageVersionException("This note requires a newer storage version.")
-                check(file.length() in 1..MAX_LEGACY_BYTES)
+                if(version != CURRENT_SCHEMA_VERSION)throw UnsupportedStorageVersionException("Unsupported note storage format.")
+                check(file.length() in 1..MAX_MANIFEST_BYTES)
                 val summary=file.inputStream().buffered().use { json.decodeFromStream(SummaryEnvelope.serializer(),it) }.document
                 check(summary.id==documentId && summary.revision>=0 && summary.title.isNotBlank())
                 return DocumentSummary(summary.id,summary.title,summary.revision,summary.updatedAtEpochMillis)
@@ -258,12 +229,13 @@ internal class FileDocumentStore(
     }
 
     private fun readEnvelope(file:File):StoredDocumentEnvelope {
-        if(file.length() !in 1..MAX_LEGACY_BYTES)throw StorageCorruptionException("Saved note size is invalid.")
+        if(file.length() !in 1..MAX_MANIFEST_BYTES)throw StorageCorruptionException("Saved note size is invalid.")
         try {
             val version=storageVersion(file)
-            if(version !in SUPPORTED_SCHEMA_VERSIONS)throw UnsupportedStorageVersionException("This note was written by an unsupported storage version.")
-            if(version>=5 && file.length()>MAX_MANIFEST_BYTES)throw StorageCorruptionException("Saved note metadata is too large.")
-            return json.decodeFromString(StoredDocumentEnvelope.serializer(),file.readText())
+            if(version != CURRENT_SCHEMA_VERSION)throw UnsupportedStorageVersionException("This note was written by an unsupported storage version.")
+            return json.decodeFromString(StoredDocumentEnvelope.serializer(),file.readText()).also {
+                if (it.schemaVersion != CURRENT_SCHEMA_VERSION) throw UnsupportedStorageVersionException("Unsupported note storage format.")
+            }
         } catch(e:UnsupportedStorageVersionException) { throw e }
         catch(e:StorageCorruptionException) { throw e }
         catch(e:Exception) { throw StorageCorruptionException("Saved note data is invalid.",e) }
@@ -273,11 +245,6 @@ internal class FileDocumentStore(
         val envelope=readEnvelope(file)
         try {
             val document=envelope.document
-            if(envelope.schemaVersion<5) {
-                document.requireValid()
-                legacyRead=LegacyRead(file,file.length(),file.lastModified(),envelope.schemaVersion,WeakReference(document))
-                return document
-            }
             document.requireValid()
             check(envelope.pageBlobs.keys==document.pages.map { it.id }.toSet())
             val directory=File(checkNotNull(checkNotNull(file.parentFile).parentFile),"pages")
@@ -322,7 +289,7 @@ internal class FileDocumentStore(
         val retained=HashSet<String>()
         // Preserve dependencies of all retained valid revisions; uncertainty forbids reclamation.
         try { revisionFiles(directory).forEach { file ->
-            if(storageVersion(file)>=5)readEnvelope(file).pageBlobs.values.filterNotNull().forEach { retained+=it.sha256+".page" }
+            readEnvelope(file).pageBlobs.values.filterNotNull().forEach { retained+=it.sha256+".page" }
         } } catch(_:Exception) { return }
         File(directory.parentFile,"pages").listFiles().orEmpty().filter { it.name.endsWith(".page") && it.name !in retained }
             .forEach { check(it.delete()) { "Unable to prune unused page recovery data." } }
@@ -336,7 +303,7 @@ internal class FileDocumentStore(
     private fun revisionFiles(directory: File): List<File> = directory.listFiles()
         .orEmpty()
         .filter { it.isFile && REVISION_FILE.matches(it.name) }
-        .sortedWith(compareByDescending<File> { it.name.take(REVISION_DIGITS) }.thenBy { it.name.contains(".legacy.") })
+        .sortedByDescending { it.name }
 
     private fun pruneOldRevisions(directory: File) {
         revisionFiles(directory)
@@ -380,15 +347,13 @@ internal class FileDocumentStore(
     private data class StoredDocumentEnvelope(
         val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
         val document: NoteDocument,
-        val pageBlobs: Map<String,PageBlob?> = emptyMap(),
+        val pageBlobs: Map<String,PageBlob?>,
     )
 
     private companion object {
         const val MAX_PAGES = 10_000
         const val CURRENT_SCHEMA_VERSION = 15
-        val SUPPORTED_SCHEMA_VERSIONS = 1..CURRENT_SCHEMA_VERSION
         const val MAX_MANIFEST_BYTES = 16 * 1024 * 1024
-        const val MAX_LEGACY_BYTES = 128L * 1024 * 1024
         const val RETAINED_REVISIONS = 3
         const val RETAINED_CORRUPT_REVISIONS = 1
         const val REVISION_DIGITS = 20
@@ -397,7 +362,7 @@ internal class FileDocumentStore(
         const val SNAPSHOT_SUFFIX = ".json"
         const val CORRUPT_SUFFIX = ".corrupt"
         val SAFE_ID = Regex("[A-Za-z0-9_-]{1,64}")
-        val REVISION_FILE = Regex("[0-9]{$REVISION_DIGITS}(?:\\.legacy)?\\.json")
+        val REVISION_FILE = Regex("[0-9]{$REVISION_DIGITS}\\.json")
     }
 }
 

@@ -38,17 +38,17 @@ class FileTextDraftRepositoryTest {
         assertEquals(DraftReadResult.Failed,FileTextDraftRepository(root,backgroundScope).read("doc"))
         assertEquals("broken",file.readText())
     }
-    @Test fun versionTwoFrameDraftsRoundTripAndLegacyDraftsRemainReadable()=runTest {
+    @Test fun frameDraftsRoundTripAndUnsupportedDraftsArePreserved()=runTest {
         val root=temporary.newFolder();val repo=FileTextDraftRepository(root,backgroundScope)
         val value=draft("Wrapped recovery").copy(widthPoints=80f,minimumHeightPoints=30f,heightPoints=60f,backgroundArgb=0x80ffff00)
         repo.save(value);runCurrent();advanceTimeBy(201);runCurrent()
         assertTrue(File(root,"doc.json").readText().contains("\"version\":8"))
         assertEquals(value,(FileTextDraftRepository(root,backgroundScope).read("doc") as DraftReadResult.Ready).draft)
-        File(root,"doc.json").writeText("{\"version\":2,\"draft\":"+kotlinx.serialization.json.Json.encodeToString(value)+"}")
-        assertEquals(value,(FileTextDraftRepository(root,backgroundScope).read("doc") as DraftReadResult.Ready).draft)
-        val legacy=draft("Legacy recovery")
-        File(root,"doc.json").writeText("{\"version\":1,\"draft\":"+kotlinx.serialization.json.Json.encodeToString(legacy)+"}")
-        assertEquals(legacy,(FileTextDraftRepository(root,backgroundScope).read("doc") as DraftReadResult.Ready).draft)
+        val file = File(root,"doc.json")
+        val unsupported = file.readText().replace("\"version\":8", "\"version\":999")
+        file.writeText(unsupported)
+        assertEquals(DraftReadResult.Failed, FileTextDraftRepository(root,backgroundScope).read("doc"))
+        assertEquals(unsupported, file.readText())
     }
     @Test fun richRecoveryRetainsExactSourceRangesGeometryAndComposition()=runTest {
         val root=temporary.newFolder();val repo=FileTextDraftRepository(root,backgroundScope)

@@ -30,7 +30,7 @@ internal class FileTextDraftRepository(private val root: File, scope: CoroutineS
     private val mutable = MutableStateFlow<Map<String, DraftWriteState>>(emptyMap())
     override val writes = mutable.asStateFlow()
     private data class Pending(val token: Long, val value: TextDraft?)
-    @Serializable private data class Record(val version: Int = 1, val draft: TextDraft)
+    @Serializable private data class Record(val version: Int, val draft: TextDraft)
     init { scope.launch { for (ignored in signal) {
         // A short bounded debounce avoids writing once per key, without depending on screen lifetime.
         delay(200)
@@ -69,7 +69,7 @@ internal class FileTextDraftRepository(private val root: File, scope: CoroutineS
                 val file = file(documentId)
                 if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return@withLock DraftReadResult.Ready(null)
                 val bytes = file.openRead().use { it.readNBytes(MAX_BYTES + 1) }; check(bytes.size <= MAX_BYTES)
-                val record = Json.decodeFromString<Record>(bytes.decodeToString()); check(record.version in 1..8)
+                val record = Json.decodeFromString<Record>(bytes.decodeToString()); check(record.version == 8)
                 check(record.draft.documentId == documentId)
                 DraftReadResult.Ready(record.draft.requireValid())
             } catch (cancelled: CancellationException) { throw cancelled }
