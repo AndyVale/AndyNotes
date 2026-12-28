@@ -74,6 +74,24 @@ In two later TCL release runs the fourth of five release-to-frame
 measurements was 37 ms and 46 ms respectively with deferred translation and display list reuse.
 This benchmark excludes disk writes and cross-page transfers.
 
+Undo and redo can reuse displayed meshes when the two revisions share
+the same input list and brush and differ only by a translation. The tablet
+tests check immediate publication for 1,000 strokes in both page modes and
+check pixels after restoring a smaller whole group. Unrelated replacements
+still use the previous-frame handoff.
+
+Freehand loops with more than 16 edges use the page bounds index on the
+loop segments as well as on the strokes. The original points remain intact.
+On a 320-segment oval crossing dense handwriting, the TCL release test
+selected 694 of 1,000 strokes before and after the change. First selection
+went from 213 to 167 ms and the third of four subsequent
+measurements went from 56 to 27 ms.
+
+A stylus down in the canvas margin or a page gap dismisses a lasso
+selection or finishes a text draft through the normal editor callback.
+Selection handles and text controls retain priority. Toolbar events stay
+outside canvas handling.
+
 For physical review, select several lines on Field notes - dense page,
 drag back and forth, release and immediately start another move. Repeat
 with a partial line and a freehand lasso. Check the boundary, cancel a
