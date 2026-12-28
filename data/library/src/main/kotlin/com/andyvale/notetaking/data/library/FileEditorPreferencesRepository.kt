@@ -43,7 +43,7 @@ internal class FileEditorPreferencesRepository(
     init {
         // The injected application scope uses Dispatchers.IO; no storage access runs in Compose.
         scope.launch {
-            var needsUpgrade = false
+            var initialize = false
             writes.withLock {
                 try {
                     val record = if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) {
@@ -51,12 +51,11 @@ internal class FileEditorPreferencesRepository(
                         if (bytes.size > MAX_BYTES) throw IOException("Preferences too large")
                         Json.decodeFromString<Record>(bytes.decodeToString())
                     } else null
-                    val colors = record?.colors() ?: PenColorPreferences()
-                    needsUpgrade = record == null || record.version == 1
-                    val initialized = if (needsUpgrade && colors.favorites.isEmpty()) colors.copy(
+                    initialize = record == null
+                    val initialized = record?.colors() ?: PenColorPreferences(
                         favorites = PenColorPreferences.INITIAL_FAVORITES,
-                        recent = colors.recent.filterNot { it in PenColorPreferences.INITIAL_FAVORITES },
-                    ) else colors
+                        recent = PenColorPreferences.DEFAULT_COLORS - PenColorPreferences.INITIAL_FAVORITES.toSet(),
+                    )
                     mutable.value = PenColorState(initialized, writing = record?.writing() ?: WritingOptions(), penMode = record?.penMode ?: com.andyvale.notetaking.core.document.PenMode.REGULAR, lineStyle = record?.lineStyle ?: com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS)
                 } catch (_: IOException) {
                     mutable.value = PenColorState(saveFailed = true)
@@ -66,9 +65,8 @@ internal class FileEditorPreferencesRepository(
                     mutable.value = PenColorState(saveFailed = true)
                 }
             }
-            // Persist the one-time decision even without a color click, including an empty
-            // legacy profile. Subsequent unpin-all must never trigger seeding again.
-            if (needsUpgrade) persist()
+            // Persist defaults once so an intentionally empty palette stays empty.
+            if (initialize) persist()
         }
     }
 
@@ -128,7 +126,7 @@ internal class FileEditorPreferencesRepository(
         }
     }
 
-    @Serializable private data class Record(val version: Int = 1, val selected: Int,
+    @Serializable private data class Record(val version: Int, val selected: Int,
         val favorites: List<Int>, val recent: List<Int>,
         val fixedWidth: Boolean = false,
         val highlighterSize: Int = WritingOptions().highlighterSize,
@@ -139,13 +137,12 @@ internal class FileEditorPreferencesRepository(
         val lineStyle: com.andyvale.notetaking.core.document.LineStyle = com.andyvale.notetaking.core.document.LineStyle.CONTINUOUS) {
         fun writing() = WritingOptions(fixedWidth, highlighterSize, highlighterFixed, highlighterMode, highlighterArgb)
         fun colors(): PenColorPreferences {
-            require(version in 1..6 && recent.size <= 8)
+            require(version == 6 && recent.size <= PenColorPreferences.MAX_RECENT_COLORS)
             val all = favorites + recent + selected
             require(all.all { it ushr 24 == 255 })
             require(favorites.distinct() == favorites && recent.distinct() == recent)
             require(favorites.none { it in recent })
-            // Older profiles contained eight recents. Preserve all pinned choices on upgrade.
-            return PenColorPreferences(selected, favorites, recent.take(PenColorPreferences.MAX_RECENT_COLORS))
+            return PenColorPreferences(selected, favorites, recent)
         }
     }
 

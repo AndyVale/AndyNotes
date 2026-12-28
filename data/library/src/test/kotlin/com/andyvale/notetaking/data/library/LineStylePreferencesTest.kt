@@ -15,9 +15,9 @@ import org.robolectric.annotation.Config
 @Config(sdk=[35])
 class LineStylePreferencesTest {
     @get:Rule val temporary=TemporaryFolder()
-    @Test fun writingOptionsUpgradeWithoutChangingPenColorOrMode()=runTest {
+    @Test fun writingOptionsPersistWithoutChangingPenColorOrMode()=runTest {
         val file=temporary.newFile("tools.json").apply {
-            writeText("""{"version":4,"selected":-16777216,"favorites":[],"recent":[],"penMode":"MAGIC"}""")
+            writeText("""{"version":6,"selected":-16777216,"favorites":[],"recent":[],"penMode":"MAGIC"}""")
         }
         val first=FileEditorPreferencesRepository(file,this)
         advanceUntilIdle()
@@ -31,8 +31,8 @@ class LineStylePreferencesTest {
         assertEquals(before.copy(writing=options),reopened.penColors.value)
     }
 
-    @Test fun legacyModeDefaultsToRegularAndMagicIsIndependentOfStyle()=runTest {
-        val file=File(temporary.root,"magic.json").apply { writeText("""{"version":3,"selected":-16777216,"favorites":[],"recent":[],"lineStyle":"DOTTED"}""") }
+    @Test fun modeDefaultsToRegularAndMagicIsIndependentOfStyle()=runTest {
+        val file=File(temporary.root,"magic.json").apply { writeText("""{"version":6,"selected":-16777216,"favorites":[],"recent":[],"lineStyle":"DOTTED"}""") }
         val first=FileEditorPreferencesRepository(file,this);advanceUntilIdle()
         assertEquals(com.andyvale.notetaking.core.document.PenMode.REGULAR,first.penColors.value.penMode)
         first.selectPenMode(com.andyvale.notetaking.core.document.PenMode.MAGIC);advanceUntilIdle()
@@ -42,8 +42,8 @@ class LineStylePreferencesTest {
         reopened.selectLineStyle(LineStyle.DASHED);advanceUntilIdle()
         assertEquals(com.andyvale.notetaking.core.document.PenMode.MAGIC,reopened.penColors.value.penMode)
     }
-    @Test fun legacyColorsDefaultToContinuousAndNewStyleSurvivesReopen()=runTest {
-        val file=File(temporary.root,"colors.json").apply { writeText("""{"version":2,"selected":-16777216,"favorites":[],"recent":[]}""") }
+    @Test fun colorsDefaultToContinuousAndNewStyleSurvivesReopen()=runTest {
+        val file=File(temporary.root,"colors.json").apply { writeText("""{"version":6,"selected":-16777216,"favorites":[],"recent":[]}""") }
         val first=FileEditorPreferencesRepository(file,this);advanceUntilIdle()
         assertEquals(LineStyle.CONTINUOUS,first.penColors.value.lineStyle)
         val colors=first.penColors.value.colors

@@ -55,32 +55,6 @@ class FileEditorPreferencesRepositoryTest {
         assertFalse(reopened.penColors.value.saveFailed)
     }
 
-    @Test fun legacyEmptyPinsUpgradeOnceWithoutChangingSelectedColorOrRecentOrder() = runTest {
-        val selected=0xFF112233.toInt();val gray=0xFF616161.toInt()
-        val file=temporary.newFile("legacy.json").apply {
-            writeText("""{"version":1,"selected":$selected,"favorites":[],"recent":[$selected,-16777216,$gray]}""")
-        }
-        val repository=FileEditorPreferencesRepository(file,this);advanceUntilIdle()
-        assertEquals(selected,repository.penColors.value.colors.selectedArgb)
-        assertEquals(listOf(selected,gray),repository.penColors.value.colors.recent)
-        assertEquals(PenColorPreferences.INITIAL_FAVORITES,repository.penColors.value.colors.favorites)
-        val reopened=FileEditorPreferencesRepository(file,this);advanceUntilIdle()
-        assertEquals(repository.penColors.value.colors,reopened.penColors.value.colors)
-    }
-
-    @Test fun olderEightRecentProfileLoadsFourWithoutDroppingPinnedColors() = runTest {
-        val recent = (1..8).map { it or 0xFF000000.toInt() }
-        val pinned = (20..31).map { it or 0xFF000000.toInt() }
-        val file = temporary.newFile("colors.json").apply {
-            writeText("""{"version":1,"selected":${recent.first()},"favorites":[${pinned.joinToString()}],"recent":[${recent.joinToString()}]}""")
-        }
-        val repository = FileEditorPreferencesRepository(file, this)
-        advanceUntilIdle()
-        assertEquals(recent.take(4), repository.penColors.value.colors.recent)
-        assertEquals(pinned, repository.penColors.value.colors.favorites)
-        assertFalse(repository.penColors.value.saveFailed)
-    }
-
     @Test fun selectedRecentAndPinnedColorsSurviveReopening() = runTest {
         val file = File(temporary.root, "colors.json")
         val first = FileEditorPreferencesRepository(file, this)
