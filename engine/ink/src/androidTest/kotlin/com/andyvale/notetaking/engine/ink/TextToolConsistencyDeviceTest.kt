@@ -123,6 +123,42 @@ class TextToolConsistencyDeviceTest {
         }
     }
 
+    @Test fun penOnCanvasMarginDismissesLassoAndFinishesTextInBothModes() {
+        for (scroll in listOf(false, true)) {
+            ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
+                await(scenario) { it.isLaidOut }
+                var finished = 0
+                fun margin(v: InkEditorView) {
+                    val y = v.height * .8f
+                    assertTrue(v.documentPointForTesting(1f, y).first < 0f)
+                    single(v, MotionEvent.ACTION_DOWN, 1f, y, MotionEvent.TOOL_TYPE_STYLUS)
+                    single(v, MotionEvent.ACTION_UP, 1f, y, MotionEvent.TOOL_TYPE_STYLUS)
+                }
+                scenario.onActivity {
+                    val v = it.inkView
+                    val dot = DocumentElement.InkStroke("dot", InkBrush(InkBrushFamily.PRESSURE_PEN, 0xff000000, 2f, .1f),
+                        listOf(StrokeSample(100f, 100f, 0)), 0)
+                    val page = DocumentFactory.blankA4("doc","page","layer",0).pages.single()
+                        .copy(layers = listOf(NoteLayer("layer", listOf(dot))))
+                    v.configurePages(listOf(page), scroll, page.id, 0)
+                    v.setPage(page)
+                    v.tool = InkTool.LASSO
+                    v.setSelectedStrokeIds(setOf(dot.id))
+                    assertEquals(setOf(dot.id), v.selectedStrokeIdsForTesting)
+                    margin(v)
+                    assertTrue(v.selectedStrokeIdsForTesting.isEmpty())
+                    v.tool = InkTool.WRITING
+                    v.textDraft = TextDraft("doc","page","draft","Keep source",TextStyle(),100f,100f,
+                        widthPoints=140f,minimumHeightPoints=70f,heightPoints=70f)
+                    v.onFinishTextRequested = { finished++ }
+                }
+                await(scenario) { it.textEditorForTesting.hasFocus() }
+                scenario.onActivity { margin(it.inkView) }
+                await(scenario) { finished == 1 }
+            }
+        }
+    }
+
     @Test fun outsideSingleFingerDragsKeepTheDraftAndViewportUnchanged() {
         ActivityScenario.launch(InkTestActivity::class.java).use { s ->
             await(s) { it.isLaidOut }

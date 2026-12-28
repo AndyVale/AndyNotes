@@ -928,15 +928,26 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
                 return true
             }
         }
-        if(continuous!=null) {
-            if(event.actionMasked==MotionEvent.ACTION_DOWN) {
-                pageInputSuppressed=false
-                val pen=event.getToolType(event.actionIndex) in listOf(MotionEvent.TOOL_TYPE_STYLUS,MotionEvent.TOOL_TYPE_ERASER)
-                if(pen)selectionBeforePageSwitch=false
-                if(pen && !selection.owns(event.x,event.y)) {
-                    val target=continuous?.hit(event.x,event.y)
-                    if(target==null)pageInputSuppressed=true
-                    else if(!onIsPageReady(target)) {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            pageInputSuppressed = false
+            val pen = event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS ||
+                event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER
+            if (pen) selectionBeforePageSwitch = false
+            val hasSelection = textDraft != null || selection.ids.isNotEmpty()
+            if (pen && (continuous != null || hasSelection) && !selection.owns(event.x,event.y) &&
+                !(textDraft != null && writingOverlay.owns(event))) {
+                val target = continuous?.hit(event.x,event.y)
+                val outside = if (continuous == null) !mapToDocument(event.x,event.y) else target == null
+                if (outside) {
+                    // Only the canvas receives these contacts. Consume the entire gesture
+                    // so moving back over paper cannot start a stroke after dismissal.
+                    if (hasSelection && !textCommitting) {
+                        selection.dismissSelection()
+                        if (textDraft != null) requestWriting(event.x,event.y)
+                    }
+                    pageInputSuppressed = true
+                } else if (target != null) {
+                    if(!onIsPageReady(target)) {
                         if(event.getToolType(event.actionIndex)==MotionEvent.TOOL_TYPE_STYLUS &&
                             effectiveTool.drawsInk && textDraft==null && onBeginPreviewInk(target)) {
                             viewportPageId=target
@@ -962,14 +973,15 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
                     } else { viewportPageId=target;onEditingPageChanged(target) }
                 }
             }
-            if(pageInputSuppressed && (0 until event.pointerCount).none { event.getToolType(it)==MotionEvent.TOOL_TYPE_STYLUS || event.getToolType(it)==MotionEvent.TOOL_TYPE_ERASER }) {
-                fingerFilter.onTouchEvent(event,penActive=true)
-                return true
+        }
+        if (pageInputSuppressed) {
+            if ((0 until event.pointerCount).none { event.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS ||
+                    event.getToolType(it) == MotionEvent.TOOL_TYPE_ERASER }) {
+                fingerFilter.onTouchEvent(event, penActive = true)
             }
-            if(pageInputSuppressed && (0 until event.pointerCount).any { event.getToolType(it)==MotionEvent.TOOL_TYPE_STYLUS || event.getToolType(it)==MotionEvent.TOOL_TYPE_ERASER }) {
-                if(event.actionMasked==MotionEvent.ACTION_UP || event.actionMasked==MotionEvent.ACTION_CANCEL)pageInputSuppressed=false
-                return true
-            }
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)
+                pageInputSuppressed = false
+            return true
         }
         signalTime=event.eventTime
         penContacts.beginObservation()
