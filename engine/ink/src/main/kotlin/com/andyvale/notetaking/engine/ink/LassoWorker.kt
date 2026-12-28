@@ -51,7 +51,7 @@ internal class LassoWorker(context: Context,
     private val graphicRenderer=NativeGraphicRenderer(context)
     private val executor = Executors.newSingleThreadExecutor { task -> Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); task.run() }, "ink-selection").apply { isDaemon = true } }
     private val main = Handler(Looper.getMainLooper())
-    private val cache = HashMap<String, Geometry>()
+    private val cache = HashMap<String, List<LassoPoint>>()
     private var snapshot: List<SelectionStroke>? = null
     private var index: PageRegionIndex<SelectionStroke>? = null
     @Volatile private var closed = false
@@ -74,25 +74,37 @@ internal class LassoWorker(context: Context,
         try {
             prepareNow(strokes)
             val region = LassoRegion(vertices)
+            val edgeIndex = if (vertices.size > 16) PageRegionIndex(region.edges) { (a, b) ->
+                RectF(minOf(a.x,b.x), minOf(a.y,b.y), maxOf(a.x,b.x), maxOf(a.y,b.y))
+            } else null
+            val polygon by lazy {
+                android.graphics.Path().apply {
+                    moveTo(vertices.first().x, vertices.first().y)
+                    for (n in 1 until vertices.size) lineTo(vertices[n].x, vertices[n].y)
+                    close()
+                }
+            }
             val query = bounds(vertices)
             val candidates = requireNotNull(index).query(query)
             val selected = LinkedHashSet<String>()
             val ordered = if (topmostOnly) candidates.asReversed() else candidates
             for (stroke in ordered) {
                 checkActive()
-                // Strict containment with no possible edge crossing works for concave
-                // lassos too. Boundary contacts still use the exact inclusion rules.
-                if (stroke.source is DocumentElement.InkStroke && stroke.bounds()?.let { region.encloses(it) } == true) {
-                    selected += stroke.source.id
-                    if (topmostOnly) break
+                // With no possible boundary contact the entire box has one parity,
+                // including the empty corners of a concave or self-crossing loop.
+                val box = stroke.bounds() ?: continue
+                val nearby = edgeIndex?.query(box) ?: region.edges.filter { (a,b) ->
+                    maxOf(a.x,b.x) >= box.left && minOf(a.x,b.x) <= box.right &&
+                        maxOf(a.y,b.y) >= box.top && minOf(a.y,b.y) <= box.bottom
+                }
+                if (stroke.source !is DocumentElement.NativeStroke && nearby.isEmpty() && !box.isEmpty) {
+                    if (region.position(LassoPoint(box.left,box.top)) > 0) {
+                        selected += stroke.source.id
+                        if (topmostOnly) break
+                    }
                     continue
                 }
-                val geometry = cache.getOrPut(stroke.source.id) { geometry(stroke) }
                 if(stroke.source is DocumentElement.NativeStroke) {
-                    val polygon=android.graphics.Path().apply {
-                        vertices.firstOrNull()?.let { moveTo(it.x,it.y) }
-                        vertices.drop(1).forEach { lineTo(it.x,it.y) };close()
-                    }
                     val path=android.graphics.Path(requireNotNull(stroke.native).path)
                     check(path.op(polygon,if(inclusion==LassoInclusion.INCLUSIVE)android.graphics.Path.Op.INTERSECT else android.graphics.Path.Op.DIFFERENCE))
                     val matches=if(inclusion==LassoInclusion.INCLUSIVE)!path.isEmpty else path.isEmpty
@@ -102,19 +114,20 @@ internal class LassoWorker(context: Context,
                 // Public outline vertices establish containment; native segment/mesh tests
                 // catch crossings, boundary contact, and lasso loops wholly inside thick ink.
                 val boundaryHit = if(stroke.source is DocumentElement.TextElement || stroke.source is DocumentElement.NativeGraphic) {
-                    val box=geometry.bounds
-                    region.edges.any { (a,b) -> LassoRegion(listOf(a,b,b)).selectsTriangle(
+                    nearby.any { (a,b) -> LassoRegion(listOf(a,b,b)).selectsTriangle(
                         LassoPoint(box.left,box.top),LassoPoint(box.right,box.top),LassoPoint(box.right,box.bottom),LassoInclusion.INCLUSIVE) ||
                         LassoRegion(listOf(a,b,b)).selectsTriangle(LassoPoint(box.left,box.top),LassoPoint(box.right,box.bottom),LassoPoint(box.left,box.bottom),LassoInclusion.INCLUSIVE) }
-                } else region.edges.any { (a,b) ->
-                    requireNotNull(geometry.entry.rendered).shape.intersects(
+                } else nearby.any { (a,b) ->
+                    requireNotNull(stroke.rendered).shape.intersects(
                         MutableSegment(MutableVec(a.x-stroke.offset.x,a.y-stroke.offset.y),
                             MutableVec(b.x-stroke.offset.x,b.y-stroke.offset.y)),AffineTransform.IDENTITY)
                 }
-                val matches = when(inclusion) {
-                    LassoInclusion.INCLUSIVE -> boundaryHit || geometry.outline.any { region.position(it)>=0 }
-                    LassoInclusion.EXCLUSIVE -> !boundaryHit && geometry.outline.isNotEmpty() &&
-                        geometry.outline.all { region.position(it)>0 }
+                val matches = if (boundaryHit) inclusion == LassoInclusion.INCLUSIVE else {
+                    val outline = cache.getOrPut(stroke.source.id) { outline(stroke) }
+                    when (inclusion) {
+                        LassoInclusion.INCLUSIVE -> outline.any { region.position(it) >= 0 }
+                        LassoInclusion.EXCLUSIVE -> outline.isNotEmpty() && outline.all { region.position(it) > 0 }
+                    }
                 }
                 if (matches) { selected += stroke.source.id; if (topmostOnly) break }
             }
@@ -211,12 +224,12 @@ internal class LassoWorker(context: Context,
         snapshot = strokes
     }
 
-    private fun geometry(entry: SelectionStroke): Geometry {
+    private fun outline(entry: SelectionStroke): List<LassoPoint> {
         val outline = ArrayList<LassoPoint>()
         val position = MutableVec()
         if(entry.source is DocumentElement.TextElement || entry.source is DocumentElement.NativeStroke || entry.source is DocumentElement.NativeGraphic) {
             val box=requireNotNull(entry.bounds())
-            return Geometry(entry,listOf(LassoPoint(box.left,box.top),LassoPoint(box.right,box.top),LassoPoint(box.right,box.bottom),LassoPoint(box.left,box.bottom)),box)
+            return listOf(LassoPoint(box.left,box.top),LassoPoint(box.right,box.top),LassoPoint(box.right,box.bottom),LassoPoint(box.left,box.bottom))
         }
         val mesh=requireNotNull(entry.rendered).shape
         mesh.initializeSpatialIndex()
@@ -230,15 +243,8 @@ internal class LassoWorker(context: Context,
             }
         }
         check(outline.isNotEmpty() || mesh.computeBoundingBox()==null) { "Ink geometry has no supported outline." }
-        val box=entry.bounds() ?: RectF()
-        return Geometry(entry, outline, box)
+        return outline
     }
-
-    private fun LassoRegion.encloses(box: RectF): Boolean =
-        !box.isEmpty && edges.none { (a,b) ->
-            maxOf(a.x,b.x) >= box.left && minOf(a.x,b.x) <= box.right &&
-                maxOf(a.y,b.y) >= box.top && minOf(a.y,b.y) <= box.bottom
-        } && position(LassoPoint(box.left,box.top)) > 0
 
     private fun meshes(elements: Collection<DocumentElement>): Map<String,Stroke> {
         val ink=elements.filterIsInstance<DocumentElement.InkStroke>()
@@ -294,7 +300,6 @@ internal class LassoWorker(context: Context,
     }
     private fun publish(work: () -> Unit) { val token=runningEpoch; main.post { if (!closed && epoch==token) work() } }
     override fun close() { closed = true; executor.shutdownNow() }
-    private data class Geometry(val entry: SelectionStroke, val outline: List<LassoPoint>, val bounds: RectF)
     companion object {
         private fun bounds(points: List<LassoPoint>): RectF = if (points.isEmpty()) RectF() else RectF(
             points.minOf { it.x },points.minOf { it.y },points.maxOf { it.x },points.maxOf { it.y })

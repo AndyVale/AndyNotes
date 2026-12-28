@@ -34,6 +34,7 @@ class LassoRegion(val vertices: List<LassoPoint>) {
     fun position(p: LassoPoint): Int {
         var inside = false
         for ((a, b) in edges) {
+            if (p.y < minOf(a.y, b.y) || p.y > maxOf(a.y, b.y)) continue
             if (onSegment(p, a, b)) return 0
             if ((a.y > p.y) != (b.y > p.y) &&
                 p.x.toDouble() < (b.x.toDouble()-a.x)*(p.y-a.y)/(b.y-a.y)+a.x) inside = !inside

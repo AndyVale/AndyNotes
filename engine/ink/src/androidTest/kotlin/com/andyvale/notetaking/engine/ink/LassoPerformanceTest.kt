@@ -17,7 +17,9 @@ class LassoPerformanceTest {
     @Test fun crowdedPageSelectionAndMovement() = benchmark(false)
     @Test fun thousandStrokeGroup() = benchmark(true)
 
-    private fun benchmark(large:Boolean) {
+    @Test fun freehandAcrossDensePage() = benchmark(true, freehand = true)
+
+    private fun benchmark(large:Boolean, freehand:Boolean = false) {
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
             instrumentation.waitForIdleSync()
@@ -31,6 +33,7 @@ class LassoPerformanceTest {
                 page=page.copy(layers=listOf(page.layers.single().copy(elements=strokes)))
                 scenario.onActivity { activity ->
                     activity.inkView.setPage(page);activity.inkView.tool=InkTool.LASSO
+                    if (freehand) activity.inkView.lassoSettings = LassoSettings(shape = LassoShape.FREEHAND)
                     activity.inkView.onSelectionEdit={ _,expected,replacements,_ ->
                         val doc=DocumentFactory.blankA4("perf",page.id,"layer",0).copy(pages=listOf(page))
                         val result=doc.applyCommand(DocumentCommand.EditStrokes("move",page.id,expected,replacements),1) as CommandResult.Applied
@@ -58,11 +61,22 @@ class LassoPerformanceTest {
                         fun sx(x:Float)=(x-p0.first)*scale
                         fun sy(y:Float)=(y-p0.second)*scale
                         val start=SystemClock.uptimeMillis()
-                        send(v,MotionEvent.ACTION_DOWN,sx(15f),sy(15f),start)
-                        send(v,MotionEvent.ACTION_MOVE,sx(if(large)580f else 85f),sy(if(large)180f else 45f),start)
+                        val endX = if (freehand) 560f else if (large) 580f else 85f
+                        val endY = if (freehand) 92f else if (large) 180f else 45f
+                        if (freehand) {
+                            for (step in 0 until 320) {
+                                val angle = step * Math.PI / 160
+                                send(v, if (step == 0) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_MOVE,
+                                    sx(300f + 260f * kotlin.math.cos(angle).toFloat()),
+                                    sy(92f + 69f * kotlin.math.sin(angle).toFloat()), start)
+                            }
+                        } else {
+                            send(v,MotionEvent.ACTION_DOWN,sx(15f),sy(15f),start)
+                            send(v,MotionEvent.ACTION_MOVE,sx(endX),sy(endY),start)
+                        }
                         began=System.nanoTime()
                         val input=System.nanoTime()
-                        send(v,MotionEvent.ACTION_UP,sx(if(large)580f else 85f),sy(if(large)180f else 45f),start)
+                        send(v,MotionEvent.ACTION_UP,sx(endX),sy(endY),start)
                         dispatch+=(System.nanoTime()-input)/1e6
                     }
                     assertTrue("No selection frame",frame.await(30,TimeUnit.SECONDS))
@@ -99,7 +113,7 @@ class LassoPerformanceTest {
                     }
                     assertTrue("Move was not published",frame.await(30,TimeUnit.SECONDS))
                 }
-                if(large)assertEquals(count,selectedCount)
+                if(freehand) assertTrue(selectedCount in 600..850) else if(large)assertEquals(count,selectedCount)
                 val message="LASSO count=$count selected=$selectedCount firstSelectionMs=${selection.first()} warmSelectionP95Ms=${p95(selection.drop(1))} movePreviewP95Ms=${p95(preview)} moveCommitP95Ms=${p95(movement)} dispatchP95Ms=${p95(dispatch)} dispatchMaxMs=${dispatch.max()}"
                 instrumentation.sendStatus(0,Bundle().apply { putString("stream",message+"\n") })
             }
