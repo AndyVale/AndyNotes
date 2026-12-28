@@ -56,7 +56,12 @@ class LassoDeviceTest {
                 DocumentElement.InkStroke("s$n",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff193c90,2f,.1f),
                     listOf(StrokeSample(center.first-24,row,0,.8f),StrokeSample(center.first+24,row,20,.8f)),n.toLong())
             }
-            v.setPage(blank().copy(layers=listOf(NoteLayer("layer",group))))
+            val page = blank().copy(layers=listOf(NoteLayer("layer",group)))
+            v.setPage(page)
+            v.onSelectionEdit = { _, _, replacements, _ ->
+                v.setPage(page.copy(layers = listOf(NoteLayer("layer", group.map { requireNotNull(replacements[it.id]) }))))
+                true
+            }
             v.tool=InkTool.LASSO
             v.setSelectedStrokeIds(group.mapTo(hashSetOf()) { it.id })
         }
@@ -69,6 +74,10 @@ class LassoDeviceTest {
         checkInk(160)
         frame { send(it,MotionEvent.ACTION_CANCEL,start,listOf(Contact(1,x+160,y))) }
         checkInk(0)
+        frame { drag(it, x, y, x + 160, y) }
+        await(scenario) { !it.selectionPendingForTesting }
+        assertEquals(count, frame { it.invalidate() })
+        checkInk(160)
     }
 
     @Test fun largeMoveUsesStagedMeshesWithoutHidingThePage() = fixture { scenario ->
@@ -79,12 +88,21 @@ class LassoDeviceTest {
             val group=List(64) { stroke("s$it",center.first+it%8,center.second+it/8).copy(captureOrder=it.toLong()) }
             val page=blank().copy(layers=listOf(NoteLayer("layer",group)))
             v.setPage(page)
+            val before = v.preparationSnapshot(page)
             v.tool=InkTool.LASSO
             v.setSelectedStrokeIds(group.mapTo(hashSetOf()) { it.id })
             v.onSelectionEdit={ _,_,replacements,_ ->
                 val updated=page.copy(layers=listOf(NoteLayer("layer",group.map { replacements.getValue(it.id)!! })))
                 rebuild=v.needsPagePreparation(updated)
                 v.setPage(updated)
+                val after = v.preparationSnapshot(updated)
+                for (element in group) {
+                    assertSame(before.strokes.getValue(element.id).second, after.strokes.getValue(element.id).second)
+                    val shift = after.offsets.getValue(element.id)
+                    val sample = after.strokes.getValue(element.id).first.samples.single()
+                    assertEquals(element.samples.single().xPoints + shift.x, sample.xPoints, 0.001f)
+                    assertEquals(element.samples.single().yPoints + shift.y, sample.yPoints, 0.001f)
+                }
                 true
             }
             val box=v.selectionBoundsForTesting
@@ -92,6 +110,12 @@ class LassoDeviceTest {
         }
         await(scenario) { rebuild!=null }
         assertEquals(false,rebuild)
+        scenario.onActivity { activity ->
+            val v = activity.inkView
+            v.setSelectedStrokeIds(emptySet())
+            tap(v, v.width/2f + 80f, v.height/2f + 50f)
+        }
+        await(scenario) { it.selectedStrokeIdsForTesting.isNotEmpty() }
     }
     @Test fun inclusiveTapSelectsTopmostExclusiveTapDoesNothingAndDeleteIsAtomicAcrossLayers() = fixture { scenario ->
         lateinit var original: NotePage

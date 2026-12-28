@@ -60,10 +60,19 @@ frame fell from 80 to 20 ms, and release to the committed frame from
 
 A pressure mesh entirely inside the lasso with no possible edge contact
 can skip outline extraction. A whole display group can translate in place.
-Partial groups and shape changes still redraw. Release uses the two page
-preparation lanes for large selections and still rebuilds moved meshes
-before publication. This remains a noticeable delay. No persisted
-coordinates, undo rules or interchange formats changed.
+On release, a same-page translation reuses the SDK meshes and complete
+display lists of uniformly moved groups. Mixed groups redraw. Hit testing
+accounts for each mesh offset. Rotation and resizing still rebuild meshes.
+
+Each moved ink stroke exposes its final sample coordinates through an
+immutable list with one accumulated translation. The normal background
+save writes those coordinates into the existing binary record. The shortcut
+is session-local. Reopening requires no extra operation or format migration.
+The save indicator still tracks durability independently of frame timing.
+
+In two later TCL release runs the fourth of five release-to-frame
+measurements was 37 ms and 46 ms respectively with deferred translation and display list reuse.
+This benchmark excludes disk writes and cross-page transfers.
 
 For physical review, select several lines on Field notes - dense page,
 drag back and forth, release and immediately start another move. Repeat

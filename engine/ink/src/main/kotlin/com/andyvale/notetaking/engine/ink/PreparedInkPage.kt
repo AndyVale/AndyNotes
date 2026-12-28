@@ -27,6 +27,7 @@ class PreparedInkPage internal constructor(
     internal val graphics:Map<String,PreparedNativeGraphic> = emptyMap(),
     internal val nativePaper:NativePaperGeometry?=null,
     val nativePreparationMillis:Double=0.0,
+    internal val offsets:Map<String, MeshOffset> = emptyMap(),
 ) {
     /** Conservative public-geometry estimate including native/path/display-list overhead; not a heap measurement. */
     val estimatedBytes:Long = 4096 + (nativePaper?.estimatedBytes ?: 0) + graphics.values.sumOf { it.estimatedBytes } + nativeStrokes.values.sumOf { it.estimatedBytes } + texts.values.sumOf { it.second.estimatedBytes } + strokes.entries.sumOf { (id,value) ->
@@ -106,9 +107,11 @@ suspend fun prepareInkPage(page:NotePage,reuse:PreparedInkPage?=null,speculative
     } }.awaitAll()
     val text=textJob.await()
     val native=nativeJob.await();val graphics=graphicsJob.await();val paper=paperJob.await()
-    PreparedInkPage(ready.flatMap { it.strokes }.toMap(),ready.flatMap { it.paths.entries.map { entry -> entry.key to entry.value } }.toMap(),
+    val renderedStrokes = ready.flatMap { it.strokes }.toMap()
+    PreparedInkPage(renderedStrokes,ready.flatMap { it.paths.entries.map { entry -> entry.key to entry.value } }.toMap(),
         ready.flatMap { it.bytes.entries.map { entry -> entry.key to entry.value } }.toMap(),ready.sumOf { it.cpuMillis }+text.second,text.first,native,graphics,paper,
-        if(hasNative)(android.os.SystemClock.elapsedRealtime()-nativeStarted).toDouble() else 0.0)
+        if(hasNative)(android.os.SystemClock.elapsedRealtime()-nativeStarted).toDouble() else 0.0,
+        reuse?.offsets?.filterKeys { id -> renderedStrokes[id] != null && renderedStrokes[id] === reuse.strokes[id] }.orEmpty())
 }
 
 private data class PreparationPartition(

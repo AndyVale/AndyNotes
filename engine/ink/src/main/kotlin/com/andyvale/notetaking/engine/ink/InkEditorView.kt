@@ -1936,7 +1936,7 @@ private class CommittedInkView(context: Context) : View(context) {
         val next=if(matrix.isIdentity) emptySet() else ids
         // A whole group translating together keeps the same display list. A mixed
         // group or a shape-changing edit still needs individual stroke transforms.
-        val nextTranslation=value.a==1f && value.b==0f && value.c==0f && value.d==1f
+        val nextTranslation=value.isTranslation
         for(chunk in chunks) {
             fun needsRecording(selected:Set<String>, translation:Boolean):Boolean {
                 if(selected.isEmpty())return false
@@ -2060,7 +2060,10 @@ private class CommittedInkView(context: Context) : View(context) {
             available.mapValues { it.value.estimatedBytes },texts=(if(this.page?.id==page.id)textCache else retainedPages[page.id]?.texts.orEmpty()).mapValues { it.value.source to it.value.prepared },
             nativeStrokes=(if(this.page?.id==page.id)nativeCache else retainedPages[page.id]?.nativeStrokes.orEmpty()).toMap(),
             graphics=(if(this.page?.id==page.id)graphicCache else retainedPages[page.id]?.graphics.orEmpty()).toMap(),
-            nativePaper=if(this.page?.id==page.id)nativePaper else retainedPages[page.id]?.nativePaper)
+            nativePaper=if(this.page?.id==page.id)nativePaper else retainedPages[page.id]?.nativePaper,
+            offsets=available.mapNotNull { (id, cached) ->
+                cached.offset.takeUnless { it == MeshOffset.Zero }?.let { id to it }
+            }.toMap())
     }
 
     fun setPage(page: NotePage) {
@@ -2081,8 +2084,7 @@ private class CommittedInkView(context: Context) : View(context) {
         this.page = page
         nativePaper=if(page.background is PageBackground.XoppPaper)preparedPage?.nativePaper?.takeIf { it.matches(page) }
             ?: nativePaper?.takeIf { it.matches(page) } ?: error("Imported paper must be prepared before publication.") else null
-        val oldChunks = java.util.IdentityHashMap<CachedStroke, RenderChunk>()
-        chunks.forEach { oldChunks[it.strokes.first()] = it }
+        val oldChunks = chunks.associateBy { it.strokes.first().domain.id }
         val domainStrokes = page.layers.flatMap { layer ->
             layer.elements.filterIsInstance<DocumentElement.InkStroke>()
         }
@@ -2094,8 +2096,17 @@ private class CommittedInkView(context: Context) : View(context) {
             val rendered = cached ?: run {
                 val prepared = preparedFragments[domain.samples]
                 val group = prepared?.second ?: if (previousGroup != null && groupCount < 32) previousGroup else nextGroup++
-                CachedStroke(domain, prepared?.first ?: preparedPage?.strokes?.get(domain.id)?.takeIf { it.first===domain }?.second ?: domain.toSdkStroke(), requireNotNull(group), preparedPage?.outlines?.get(domain.id),
-                    preparedPage?.strokeBytes?.get(domain.id) ?: (2048L+domain.samples.size*256L))
+                val ready = preparedPage?.takeIf { it.strokes[domain.id]?.first === domain }
+                val sdk = prepared?.first ?: ready?.strokes?.get(domain.id)?.second ?: domain.toSdkStroke()
+                val staged = pendingSelectionEdit?.takeIf {
+                    prepared != null && it.replacements[domain.id] === domain && it.meshes[domain.id] === sdk
+                }
+                val offset = if (prepared != null) staged?.offsets?.get(domain.id) else ready?.offsets?.get(domain.id)
+                val previous = cache[domain.id]?.takeIf { it.sdk === sdk }
+                val outline = previous?.outline ?: ready?.takeIf { it.strokes[domain.id]?.second === sdk }?.outlines?.get(domain.id)
+                CachedStroke(domain, sdk, requireNotNull(group), outline,
+                    previous?.estimatedBytes ?: ready?.strokeBytes?.get(domain.id) ?: (2048L+domain.samples.size*256L),
+                    offset ?: MeshOffset.Zero)
                     .also { cache[domain.id] = it }
             }
             if (rendered.group == previousGroup) groupCount++ else { previousGroup = rendered.group; groupCount = 1 }
@@ -2132,7 +2143,7 @@ private class CommittedInkView(context: Context) : View(context) {
         selectionSnapshot = allElements.mapNotNull { source -> when(source) {
             is DocumentElement.NativeGraphic -> SelectionStroke(source,graphic=graphicCache[source.id])
             is DocumentElement.NativeStroke -> nativeCache[source.id]?.let { SelectionStroke(source,native=it) }
-            is DocumentElement.InkStroke -> cache[source.id]?.let { SelectionStroke(source,it.sdk) }
+            is DocumentElement.InkStroke -> cache[source.id]?.let { SelectionStroke(source,it.sdk,offset=it.offset) }
             is DocumentElement.TextElement -> textCache[source.id]?.let { SelectionStroke(source,text=it.prepared) }
         } }
         val positions=allElements.mapIndexed { index,e -> e.id to index }.toMap()
@@ -2142,9 +2153,14 @@ private class CommittedInkView(context: Context) : View(context) {
             var end = first + 1
             while (end < renderedStrokes.size && end-first < 32 && renderedStrokes[end].group == renderedStrokes[first].group && positions.getValue(renderedStrokes[end].domain.id)==positions.getValue(renderedStrokes[end-1].domain.id)+1) end++
             val strokes = renderedStrokes.subList(first, end).toList()
-            val previous = oldChunks[strokes.first()]
-            updatedChunks += previous?.takeIf { old -> old.strokes.size == strokes.size && strokes.indices.all { old.strokes[it] === strokes[it] } }
-                ?: RenderChunk(strokes)
+            val previous = oldChunks[strokes.first().domain.id]
+            updatedChunks += when {
+                previous == null -> RenderChunk(strokes)
+                previous.strokes.size == strokes.size && strokes.indices.all { previous.strokes[it] === strokes[it] } -> previous
+                selectionTranslation && hiddenStrokeIds.isEmpty() && partialPreview.isEmpty() &&
+                    previous.commitTranslation(strokes) -> previous
+                else -> RenderChunk(strokes)
+            }
             first = end
         }
         val retainedChunks = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<RenderChunk, Boolean>())
@@ -2355,14 +2371,25 @@ private class CommittedInkView(context: Context) : View(context) {
                 if (rendered.domain.id !in hiddenStrokeIds) {
                     val pieces = partialPreview[rendered.domain.id]
                     if (rendered.domain.id in selectionIds) {
-                        drawCanvas.withSave { concat(selectionMatrix); scope.drawStroke(selectionMeshes[rendered.domain.id] ?: rendered.sdk) }
+                        drawCanvas.withSave {
+                            concat(selectionMatrix)
+                            val preview = selectionMeshes[rendered.domain.id]
+                            if (preview == null) translate(rendered.offset.x, rendered.offset.y)
+                            scope.drawStroke(preview ?: rendered.sdk)
+                        }
                     } else if (pieces == null) {
                         if (rendered.bounds?.let { drawCanvas.quickReject(it) } == true) return@forEach
+                        val shifted = rendered.offset != MeshOffset.Zero
+                        if (shifted) {
+                            drawCanvas.save()
+                            drawCanvas.translate(rendered.offset.x, rendered.offset.y)
+                        }
                         val outline=rendered.outline
                         if(outline!=null) {
                             outlinePaint.color=rendered.domain.brush.colorArgb.toInt()
                             drawCanvas.drawPath(outline,outlinePaint)
                         } else scope.drawStroke(rendered.sdk)
+                        if (shifted) drawCanvas.restore()
                     } else pieces.forEach(scope::drawStroke)
                 }
             }
@@ -2397,7 +2424,29 @@ private class CommittedInkView(context: Context) : View(context) {
             item.prepared.draw(this)
         }
     }
-    private class RenderChunk(val strokes: List<CachedStroke>):RenderItem {
+    private class RenderChunk(strokes: List<CachedStroke>):RenderItem {
+        var strokes = strokes
+            private set
+
+        // Rebase the recording to the committed page origin. A mixed group, clipped
+        // recording or different mesh needs a fresh display list at the new position.
+        fun commitTranslation(next: List<CachedStroke>): Boolean {
+            if (dirty || !complete || !node.hasDisplayList() || strokes.size != next.size) return false
+            val dx = next.first().offset.x - strokes.first().offset.x
+            val dy = next.first().offset.y - strokes.first().offset.y
+            for (index in next.indices) {
+                val old = strokes[index]
+                val new = next[index]
+                if (old.sdk !== new.sdk || new.offset.x - old.offset.x != dx || new.offset.y - old.offset.y != dy)
+                    return false
+            }
+            strokes = next
+            documentBounds.offset(dx, dy)
+            originX -= dx * scale
+            originY -= dy * scale
+            return true
+        }
+
         val node = android.graphics.RenderNode("ink-chunk")
         var dirty = true
         var complete = false
@@ -2425,8 +2474,11 @@ private class CommittedInkView(context: Context) : View(context) {
         val group: Int,
         val outline: android.graphics.Path? = null,
         val estimatedBytes:Long,
+        val offset: MeshOffset,
     ) {
-        val bounds=sdk.shape.computeBoundingBox()?.let { RectF(it.xMin,it.yMin,it.xMax,it.yMax) }
+        val bounds=sdk.shape.computeBoundingBox()?.let {
+            RectF(it.xMin + offset.x, it.yMin + offset.y, it.xMax + offset.x, it.yMax + offset.y)
+        }
     }
     override fun onDetachedFromWindow() {
         chunks.forEach { it.node.discardDisplayList(); it.dirty = true }

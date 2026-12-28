@@ -18,14 +18,19 @@ import com.andyvale.notetaking.core.document.*
 import java.util.concurrent.Executors
 
 /** Immutable input/render handles. All mesh inspection and replacement meshing is worker-owned. */
-internal data class SelectionStroke(val source: DocumentElement, val rendered: Stroke? = null, val text: PreparedText? = null, val native:NativeStrokeGeometry? = null, val graphic:PreparedNativeGraphic? = null) {
+internal data class SelectionStroke(val source: DocumentElement, val rendered: Stroke? = null, val text: PreparedText? = null, val native:NativeStrokeGeometry? = null, val graphic:PreparedNativeGraphic? = null, val offset: MeshOffset = MeshOffset.Zero) {
     fun bounds(): RectF? = when(val value=source) {
         is DocumentElement.NativeGraphic -> RectF(value.xPoints,value.yPoints,value.xPoints+value.widthPoints,value.yPoints+value.heightPoints)
         is DocumentElement.NativeStroke -> native?.bounds?.let(::RectF)
-        is DocumentElement.InkStroke -> rendered?.shape?.computeBoundingBox()?.let { RectF(it.xMin,it.yMin,it.xMax,it.yMax) }
+        is DocumentElement.InkStroke -> rendered?.shape?.computeBoundingBox()?.let { RectF(it.xMin,it.yMin,it.xMax,it.yMax).apply { offset(this@SelectionStroke.offset.x,this@SelectionStroke.offset.y) } }
         is DocumentElement.TextElement -> RectF(value.xPoints+minOf(0f,value.paintedBounds?.left ?: 0f),value.yPoints+minOf(0f,value.paintedBounds?.top ?: 0f),value.xPoints+maxOf(value.widthPoints,value.paintedBounds?.right ?: value.widthPoints),value.yPoints+maxOf(value.heightPoints,value.paintedBounds?.bottom ?: value.heightPoints))
     }
 }
+/** Document-space displacement from the immutable SDK mesh to its current stroke. */
+internal data class MeshOffset(val x: Float, val y: Float) {
+    companion object { val Zero = MeshOffset(0f, 0f) }
+}
+
 internal data class SelectionEdit(
     val pageId: String,
     val expected: Map<String, DocumentElement>,
@@ -36,6 +41,7 @@ internal data class SelectionEdit(
     val texts: Map<String, Pair<DocumentElement.TextElement, PreparedText>> = emptyMap(),
     val nativeStrokes: Map<String,NativeStrokeGeometry> = emptyMap(),
     val graphics: Map<String,PreparedNativeGraphic> = emptyMap(),
+    val offsets: Map<String,MeshOffset> = emptyMap(),
 )
 
 internal class LassoWorker(context: Context,
@@ -102,7 +108,8 @@ internal class LassoWorker(context: Context,
                         LassoRegion(listOf(a,b,b)).selectsTriangle(LassoPoint(box.left,box.top),LassoPoint(box.right,box.bottom),LassoPoint(box.left,box.bottom),LassoInclusion.INCLUSIVE) }
                 } else region.edges.any { (a,b) ->
                     requireNotNull(geometry.entry.rendered).shape.intersects(
-                        MutableSegment(MutableVec(a.x,a.y),MutableVec(b.x,b.y)),AffineTransform.IDENTITY)
+                        MutableSegment(MutableVec(a.x-stroke.offset.x,a.y-stroke.offset.y),
+                            MutableVec(b.x-stroke.offset.x,b.y-stroke.offset.y)),AffineTransform.IDENTITY)
                 }
                 val matches = when(inclusion) {
                     LassoInclusion.INCLUSIVE -> boundaryHit || geometry.outline.any { region.position(it)>=0 }
@@ -132,11 +139,19 @@ internal class LassoWorker(context: Context,
         Trace.beginSection("Lasso.prepareTransform")
         try {
             val replacements = strokes.associate { entry -> checkActive(); entry.source.id to transform.applyElement(entry.source) }
-            val meshes = meshes(replacements.values)
+            val offsets = mutableMapOf<String, MeshOffset>()
+            val meshes = if (transform.isTranslation && strokes.all { it.source !is DocumentElement.InkStroke || it.rendered != null }) {
+                strokes.mapNotNull { entry ->
+                    entry.rendered?.let { mesh ->
+                        offsets[entry.source.id] = MeshOffset(entry.offset.x + transform.tx, entry.offset.y + transform.ty)
+                        entry.source.id to mesh
+                    }
+                }.toMap()
+            } else meshes(replacements.values)
             val preparedTexts = texts(replacements.values)
             val native=nativeStrokes(replacements.values)
             val graphics=graphics(replacements.values,strokes)
-            publish { complete(SelectionEdit(pageId,strokes.associate { it.source.id to it.source },replacements,meshes,texts=preparedTexts,nativeStrokes=native,graphics=graphics)) }
+            publish { complete(SelectionEdit(pageId,strokes.associate { it.source.id to it.source },replacements,meshes,texts=preparedTexts,nativeStrokes=native,graphics=graphics,offsets=offsets)) }
         } catch (_: java.util.concurrent.CancellationException) { /* Superseded by navigation/Undo. */ }
         catch (_: OutOfMemoryError) { publish(failed) }
         catch (_: RuntimeException) { publish(failed) }
@@ -210,12 +225,12 @@ internal class LassoWorker(context: Context,
                 for (i in 0 until mesh.getOutlineVertexCount(group,path)) {
                     if(i % 256 == 0) checkActive()
                     mesh.populateOutlinePosition(group,path,i,position)
-                    outline += LassoPoint(position.x,position.y)
+                    outline += LassoPoint(position.x+entry.offset.x,position.y+entry.offset.y)
                 }
             }
         }
         check(outline.isNotEmpty() || mesh.computeBoundingBox()==null) { "Ink geometry has no supported outline." }
-        val box=mesh.computeBoundingBox()?.let { RectF(it.xMin,it.yMin,it.xMax,it.yMax) } ?: RectF()
+        val box=entry.bounds() ?: RectF()
         return Geometry(entry, outline, box)
     }
 
