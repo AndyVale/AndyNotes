@@ -48,6 +48,8 @@ class LassoDeviceTest {
             image.recycle()
             assertTrue(pixels.any { android.graphics.Color.blue(it)>android.graphics.Color.red(it)+60 })
         }
+        lateinit var original: NotePage
+        lateinit var moved: NotePage
         val count=frame { v ->
             x=v.width/2f;y=v.height/2f
             val center=v.documentPointForTesting(x,y)
@@ -57,9 +59,11 @@ class LassoDeviceTest {
                     listOf(StrokeSample(center.first-24,row,0,.8f),StrokeSample(center.first+24,row,20,.8f)),n.toLong())
             }
             val page = blank().copy(layers=listOf(NoteLayer("layer",group)))
+            original = page
             v.setPage(page)
             v.onSelectionEdit = { _, _, replacements, _ ->
-                v.setPage(page.copy(layers = listOf(NoteLayer("layer", group.map { requireNotNull(replacements[it.id]) }))))
+                moved = page.copy(layers = listOf(NoteLayer("layer", group.map { requireNotNull(replacements[it.id]) })))
+                v.setPage(moved)
                 true
             }
             v.tool=InkTool.LASSO
@@ -77,6 +81,10 @@ class LassoDeviceTest {
         frame { drag(it, x, y, x + 160, y) }
         await(scenario) { !it.selectionPendingForTesting }
         assertEquals(count, frame { it.invalidate() })
+        checkInk(160)
+        assertEquals(count, frame { it.setPage(original) })
+        checkInk(0)
+        assertEquals(count, frame { it.setPage(moved) })
         checkInk(160)
     }
 

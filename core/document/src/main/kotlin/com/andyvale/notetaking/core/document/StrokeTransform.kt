@@ -68,3 +68,13 @@ private class TranslatedSamples(
         it.copy(xPoints = it.xPoints + dx, yPoints = it.yPoints + dy)
     }
 }
+
+/** History can reuse geometry only when both revisions share the exact same input and brush. */
+fun DocumentElement.InkStroke.translationFrom(previous: DocumentElement.InkStroke): StrokeTransform? {
+    if (id != previous.id || brush != previous.brush) return null
+    val before = previous.samples as? TranslatedSamples
+    val after = samples as? TranslatedSamples
+    if ((before?.source ?: previous.samples) !== (after?.source ?: samples)) return null
+    return StrokeTransform(dx = (after?.dx ?: 0f) - (before?.dx ?: 0f),
+        dy = (after?.dy ?: 0f) - (before?.dy ?: 0f))
+}

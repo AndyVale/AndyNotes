@@ -63,6 +63,34 @@ class AdaptivePagePreloadDeviceTest {
         }
     }
 
+    @Test fun translationUndoAndRedoReuseTheDisplayedInkImmediately() {
+        PreloadTestActivity.provider = null
+        val original = page(1, 1000)
+        val shift = com.andyvale.notetaking.core.document.StrokeTransform(dy = 100f)
+        val moved = original.copy(layers = original.layers.map { layer ->
+            layer.copy(elements = layer.elements.map { shift.apply(it as DocumentElement.InkStroke) })
+        })
+        for (scroll in listOf(false, true)) {
+            ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+                var displayed = emptySet<String>()
+                scenario.onActivity {
+                    it.surface.onDisplayedPagesChanged = { ids -> displayed = ids }
+                    it.surface.showDocument(moved, emptySet(), listOf(moved), scroll, moved.id, 0)
+                }
+                await(scenario) { moved.id in displayed }
+                scenario.onActivity {
+                    val surface = it.surface
+                    for (target in listOf(original, moved)) {
+                        assertFalse(surface.ink.needsPagePreparation(target))
+                        surface.showDocument(target, emptySet(), listOf(target), scroll, target.id, 0)
+                        assertFalse(surface.ink.pagePublicationPending)
+                        assertTrue(surface.ink.isShown)
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun undoAndRedoKeepThePreviousFrameUntilLargeReplacementIsReady() {
         PreloadTestActivity.provider=null
         val original=page(1,64)

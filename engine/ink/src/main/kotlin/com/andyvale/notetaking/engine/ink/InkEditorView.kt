@@ -1,6 +1,7 @@
 package com.andyvale.notetaking.engine.ink
 
 import com.andyvale.notetaking.core.document.StrokeTip
+import com.andyvale.notetaking.core.document.translationFrom
 import com.andyvale.notetaking.core.contracts.WritingOptions
 import android.content.Context
 import android.graphics.Canvas
@@ -2042,7 +2043,7 @@ private class CommittedInkView(context: Context) : View(context) {
                 val prepared = this.page?.id == page.id && preparedFragments.containsKey(element.samples) &&
                     (partialPreview.isNotEmpty() || (staged?.pageId == page.id &&
                         staged.meshes[element.id] === preparedFragments[element.samples]?.first))
-                if (!prepared) {
+                if (!prepared && available[element.id]?.let { element.translationFrom(it.domain) } == null) {
                     strokes++
                     samples += element.samples.size
                     if (strokes > 32 || samples > 4096) return true
@@ -2096,6 +2097,14 @@ private class CommittedInkView(context: Context) : View(context) {
             val rendered = cached ?: run {
                 val prepared = preparedFragments[domain.samples]
                 val group = prepared?.second ?: if (previousGroup != null && groupCount < 32) previousGroup else nextGroup++
+                // Undo and redo publish prior domain objects without a staged selection edit.
+                if (prepared == null) cache[domain.id]?.let { old ->
+                    domain.translationFrom(old.domain)?.let { move ->
+                        return@run old.copy(domain = domain, offset = MeshOffset(
+                            old.offset.x + move.dx, old.offset.y + move.dy
+                        )).also { cache[domain.id] = it }
+                    }
+                }
                 val ready = preparedPage?.takeIf { it.strokes[domain.id]?.first === domain }
                 val sdk = prepared?.first ?: ready?.strokes?.get(domain.id)?.second ?: domain.toSdkStroke()
                 val staged = pendingSelectionEdit?.takeIf {
