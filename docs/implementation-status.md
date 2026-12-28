@@ -14,7 +14,7 @@ the build they evaluated. A passing test does not grant product approval.
 
 ## Storage and rendering performance roadmap
 
-Milestones 1–6 are approved and milestone 7 is in review. Review each against the same tablet
+Milestones 1–7 are approved and milestone 8 is in review. Review each against the same tablet
 fixtures before moving to the next.
 
 1. **Binary stroke storage.** Replace embedded stroke and recognition JSON,
@@ -47,6 +47,20 @@ fixtures before moving to the next.
    verification. If conversion proves infeasible, offer explicit PDF export
    for visual preservation before retirement. PDF cannot preserve full
    editability or pen history.
+
+### Regional editing
+
+Selection and native-vector erasing use a worker-owned bounds tree per
+page snapshot. Queries include touching edges and restore stacking order.
+The lasso delays copying outline vertices and initializing per-stroke mesh
+indexes until the selection bounds reach them. The eraser expands native
+bounds for the widest segment before testing exact cuts, including pattern
+gaps. Pressure ink retains its existing 32-segment eraser index.
+
+In one TCL release test on 1,000 pressure strokes, selecting 25 strokes
+first took 160 ms before and 85 ms after the index change. Warm selection
+p95 was about 31 ms in both runs. These are individual observations.
+The pressure eraser benchmark does not measure native-vector filtering.
 
 ### Immediate writing
 

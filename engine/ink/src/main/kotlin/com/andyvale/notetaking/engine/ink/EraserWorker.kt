@@ -1,5 +1,6 @@
 package com.andyvale.notetaking.engine.ink
 
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -29,6 +30,7 @@ internal class EraserWorker {
     private val executor = Executors.newSingleThreadExecutor { task ->
         Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); task.run() }, "ink-eraser").apply { isDaemon = true }
     }
+    private lateinit var nativeIndex: PageRegionIndex<DocumentElement.NativeStroke>
     private var indexedPage: NotePage? = null
     private var index: EraserSpatialIndex? = null
     private val requestedPage = java.util.concurrent.atomic.AtomicReference<NotePage?>()
@@ -55,6 +57,8 @@ internal class EraserWorker {
         Trace.beginSection("Eraser.index")
         try {
             index = EraserSpatialIndex(page.layers.flatMap { it.elements.filterIsInstance<DocumentElement.InkStroke>() })
+            val native = page.layers.flatMap { it.elements.filterIsInstance<DocumentElement.NativeStroke>() }
+            nativeIndex = PageRegionIndex(native) { it.eraserBounds() }
             indexedPage = page
         } finally { Trace.endSection() }
     }
@@ -76,7 +80,6 @@ internal class EraserWorker {
         private val dirty = linkedSetOf<String>()
         private val replacements = linkedMapOf<String, List<DocumentElement.InkStroke>>()
         private val meshes = linkedMapOf<String, List<Stroke>>()
-        private val nativeSources=page.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.NativeStroke>()
         private val nativeReplacements=linkedMapOf<String,List<DocumentElement.NativeStroke>>()
         private val nativeGeometry=linkedMapOf<String,List<NativeStrokeGeometry>>()
         private val nativeDirty=linkedSetOf<String>()
@@ -106,7 +109,10 @@ internal class EraserWorker {
                 Trace.beginSection("Eraser.geometry")
                 try { for (sweep in batch) {
                     if (canceled.get()) return
-                    nativeSources.forEach { source ->
+                    val area = RectF(sweep.x,sweep.y,sweep.endX,sweep.endY)
+                    area.sort()
+                    area.inset(-radius,-radius)
+                    nativeIndex.query(area).forEach { source ->
                         if(canceled.get())return
                         val before=nativeReplacements[source.id] ?: listOf(source)
                         val after=before.flatMap { it.eraseNativePart(sweep.x,sweep.y,sweep.endX,sweep.endY,radius) }

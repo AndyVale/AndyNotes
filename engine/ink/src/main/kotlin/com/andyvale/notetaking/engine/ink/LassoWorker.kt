@@ -43,9 +43,9 @@ internal class LassoWorker(context: Context,
     private val graphicRenderer=NativeGraphicRenderer(context)
     private val executor = Executors.newSingleThreadExecutor { task -> Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); task.run() }, "ink-selection").apply { isDaemon = true } }
     private val main = Handler(Looper.getMainLooper())
-    private var cache = emptyMap<String, Geometry>()
+    private val cache = HashMap<String, Geometry>()
     private var snapshot: List<SelectionStroke>? = null
-    private var root: Node? = null
+    private var index: PageRegionIndex<SelectionStroke>? = null
     @Volatile private var closed = false
     @Volatile private var epoch = 0
     private var runningEpoch = 0
@@ -67,14 +67,12 @@ internal class LassoWorker(context: Context,
             prepareNow(strokes)
             val region = LassoRegion(vertices)
             val query = bounds(vertices)
-            val candidates = HashSet<String>()
-            root?.query(query, candidates)
+            val candidates = requireNotNull(index).query(query)
             val selected = LinkedHashSet<String>()
-            val ordered = if (topmostOnly) strokes.asReversed() else strokes
+            val ordered = if (topmostOnly) candidates.asReversed() else candidates
             for (stroke in ordered) {
                 checkActive()
-                val geometry = cache.getValue(stroke.source.id)
-                if (stroke.source.id !in candidates) continue
+                val geometry = cache.getOrPut(stroke.source.id) { geometry(stroke) }
                 if(stroke.source is DocumentElement.NativeStroke) {
                     val polygon=android.graphics.Path().apply {
                         vertices.firstOrNull()?.let { moveTo(it.x,it.y) }
@@ -177,12 +175,15 @@ internal class LassoWorker(context: Context,
 
     private fun prepareNow(strokes: List<SelectionStroke>) {
         if (snapshot === strokes) return
-        val old = cache
-        val updated = strokes.associate { entry -> checkActive(); entry.source.id to
-            (old[entry.source.id]?.takeIf { it.entry.source == entry.source && it.entry.rendered === entry.rendered } ?: geometry(entry)) }
+        // Building all native mesh indexes and copying every outline here delayed
+        // the first tap. Only candidates need either operation.
+        val next = PageRegionIndex(strokes) { entry ->
+            checkActive()
+            entry.bounds() ?: RectF()
+        }
         checkActive()
-        cache = updated
-        root = Node.build(cache.values.toList())
+        cache.clear()
+        index = next
         snapshot = strokes
     }
 
@@ -245,25 +246,6 @@ internal class LassoWorker(context: Context,
     private fun publish(work: () -> Unit) { val token=runningEpoch; main.post { if (!closed && epoch==token) work() } }
     override fun close() { closed = true; executor.shutdownNow() }
     private data class Geometry(val entry: SelectionStroke, val outline: List<LassoPoint>, val bounds: RectF)
-    /** Balanced bounds hierarchy, rebuilt only when a page snapshot changes. */
-    private class Node(val bounds: RectF, val leaves: List<Geometry>, val children: List<Node>) {
-        fun query(area: RectF, out: MutableSet<String>) {
-            if (!touches(bounds,area)) return
-            leaves.forEach { if (touches(it.bounds,area)) out += it.entry.source.id }
-            children.forEach { it.query(area,out) }
-        }
-        companion object {
-            fun build(entries: List<Geometry>): Node? {
-                if (entries.isEmpty()) return null
-                val box = RectF(entries.first().bounds).apply { entries.drop(1).forEach { union(it.bounds) } }
-                if (entries.size <= 16) return Node(box,entries, emptyList())
-                val sorted = entries.sortedBy { if (box.width() >= box.height()) it.bounds.centerX() else it.bounds.centerY() }
-                val middle = sorted.size/2
-                return Node(box, emptyList(), listOfNotNull(build(sorted.subList(0,middle)),build(sorted.subList(middle,sorted.size))))
-            }
-            private fun touches(a: RectF,b: RectF) = a.left<=b.right && a.right>=b.left && a.top<=b.bottom && a.bottom>=b.top
-        }
-    }
     companion object {
         private fun bounds(points: List<LassoPoint>): RectF = if (points.isEmpty()) RectF() else RectF(
             points.minOf { it.x },points.minOf { it.y },points.maxOf { it.x },points.maxOf { it.y })
