@@ -249,7 +249,9 @@ class LassoClipboardDeviceTest {
         f.selectAll()
         f.scenario.onActivity { activity ->
             val v=activity.inkView;val box=v.selectionBoundsForTesting
-            val controls=SelectionAction.entries.filter { it!=SelectionAction.PASTE && it!=SelectionAction.EDIT }.map { v.actionBoundsForTesting(it) }
+            val hidden=setOf(SelectionAction.PASTE,SelectionAction.EDIT,SelectionAction.CONVERT_FORMULA)
+            hidden.forEach { assertTrue(v.actionBoundsForTesting(it).isEmpty) }
+            val controls=SelectionAction.entries.filterNot { it in hidden }.map { v.actionBoundsForTesting(it) }
             val target=48*v.resources.displayMetrics.density
             controls.forEach { rect ->
                 assertEquals(target,rect.width(),1f);assertEquals(target,rect.height(),1f)
