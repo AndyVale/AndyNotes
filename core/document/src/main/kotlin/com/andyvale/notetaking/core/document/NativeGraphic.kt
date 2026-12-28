@@ -11,8 +11,8 @@ fun DocumentElement.NativeGraphic.requireValid(): DocumentElement.NativeGraphic 
     require(widthPoints.isFinite() && widthPoints > 0 && widthPoints <= 100000)
     require(heightPoints.isFinite() && heightPoints > 0 && heightPoints <= 100000)
     if(kind==NativeGraphicKind.FILLED_RECTANGLE) {
-        require(encodedAsset.isEmpty() && source==null);requireNotNull(rectangle).requireValid()
-    } else { require(rectangle==null);require(encodedAsset.length in 1..16*1024*1024) }
+        require(asset.size == 0 && source==null);requireNotNull(rectangle).requireValid()
+    } else { require(rectangle==null);require(asset.size in 1..GraphicAsset.MAX_BYTES) }
     if (kind == NativeGraphicKind.PDF_FORMULA) require(source != null && source.length <= 65536)
     else require(source == null)
 }

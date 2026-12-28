@@ -20,7 +20,6 @@ import java.io.DataInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
-import java.util.Base64
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -214,12 +213,12 @@ class AndroidFileImport @Inject constructor(
                                         is DocumentElement.TextElement->{restoredPreparation+=2048L+value.text.length*80L;typesetter.prepare(value)}
                                         is DocumentElement.NativeGraphic-> {
                                             restoredPreparation+=if(value.kind==NativeGraphicKind.PNG_IMAGE) {
-                                                val bitmap=NativeGraphicRenderer.decodePng(Base64.getDecoder().decode(value.encodedAsset))
+                                                val bitmap=NativeGraphicRenderer.decodePng(value.asset.copyBytes())
                                                 try { bitmap.allocationByteCount.toLong()+2048 } finally { bitmap.recycle() }
                                             } else if(value.kind==NativeGraphicKind.PDF_FORMULA)16L*1024*1024 else 512
                                             // Companion graphics must use cache bytes admitted from the actual projection.
                                             if(value.kind!=NativeGraphicKind.FILLED_RECTANGLE) {
-                                                val digest=sha256(Base64.getDecoder().decode(value.encodedAsset))
+                                                val digest=value.asset.sha256
                                                 val admitted=parsed.pages[index].layers.flatMap { it.elements }.any { e -> when(e) {
                                                     is XoppElement.Image->digest==sha256(e.encoded)
                                                     is XoppElement.Formula->digest==sha256(e.encoded)
@@ -284,5 +283,5 @@ class AndroidFileImport @Inject constructor(
         when { text.font.startsWith("DejaVu Sans Mono")->TextFont.MONO;text.font.startsWith("DejaVu Serif")->TextFont.SERIF;else->TextFont.SANS },
         text.size,argb(text.rgba),text.font.contains("Bold"),text.font.contains("Italic"))
     private fun graphic(id:String,bounds:XoppBounds,kind:NativeGraphicKind,bytes:ByteArray,source:String?) =
-        DocumentElement.NativeGraphic(id,bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top,kind,Base64.getEncoder().encodeToString(bytes),source)
+        DocumentElement.NativeGraphic(id,bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top,kind,GraphicAsset.fromBytes(bytes),source)
 }

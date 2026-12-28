@@ -14,7 +14,6 @@ import com.andyvale.notetaking.engine.pdf.PdfBackend
 import com.andyvale.notetaking.engine.pdf.PdfOperation
 import java.io.DataInputStream
 import java.io.File
-import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -46,11 +45,11 @@ class NativeGraphicRenderer(context:Context) {
     suspend fun prepare(source:DocumentElement.NativeGraphic,reuse:PreparedNativeGraphic?=null,pageExtent:Float=Float.MAX_VALUE):PreparedNativeGraphic = mutex.withLock {
         if(source.kind==NativeGraphicKind.FILLED_RECTANGLE) { source.requireValid();return@withLock PreparedNativeGraphic(source,null) }
         val resolution=minOf(2048f,maxOf(source.widthPoints,source.heightPoints)*8,pageExtent*8).toInt().coerceAtLeast(1)
-        if(reuse!=null && reuse.source.kind==source.kind && reuse.source.encodedAsset==source.encodedAsset && (source.kind==NativeGraphicKind.PNG_IMAGE || reuse.previewPixels==resolution))
+        if(reuse!=null && reuse.source.kind==source.kind && reuse.source.asset==source.asset && (source.kind==NativeGraphicKind.PNG_IMAGE || reuse.previewPixels==resolution))
             return@withLock reuse.withSource(source)
         withContext(Dispatchers.IO) {
             source.requireValid();currentCoroutineContext().ensureActive()
-            val bytes=Base64.getDecoder().decode(source.encodedAsset)
+            val bytes=source.asset.copyBytes()
             check(bytes.size in 1..12*1024*1024) { "The imported image exceeds the supported size." }
             val bitmap=when(source.kind) {
                 NativeGraphicKind.PNG_IMAGE -> decodePng(bytes)

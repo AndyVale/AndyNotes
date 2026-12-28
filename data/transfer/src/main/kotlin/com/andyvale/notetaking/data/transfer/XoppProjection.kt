@@ -4,7 +4,6 @@ import android.content.Context
 import com.andyvale.notetaking.core.document.*
 import com.andyvale.notetaking.engine.text.*
 import com.andyvale.notetaking.format.xopp.*
-import java.util.Base64
 import kotlin.math.*
 
 internal class XoppProjection(context:Context,private val active:()->Unit) {
@@ -57,8 +56,8 @@ internal class XoppProjection(context:Context,private val active:()->Unit) {
             is DocumentElement.NativeGraphic -> {
                 val b=XoppBounds(value.xPoints,value.yPoints,value.xPoints+value.widthPoints,value.yPoints+value.heightPoints)
                 listOf(when(value.kind) {
-                    NativeGraphicKind.PNG_IMAGE->XoppElement.Image(b,Base64.getDecoder().decode(value.encodedAsset))
-                    NativeGraphicKind.PDF_FORMULA->XoppElement.Formula(requireNotNull(value.source),b,Base64.getDecoder().decode(value.encodedAsset))
+                    NativeGraphicKind.PNG_IMAGE->XoppElement.Image(b,value.asset.copyBytes())
+                    NativeGraphicKind.PDF_FORMULA->XoppElement.Formula(requireNotNull(value.source),b,value.asset.copyBytes())
                     NativeGraphicKind.FILLED_RECTANGLE->requireNotNull(value.rectangle).let { XoppElement.Rectangle(b,rgba(it.colorArgb),it.fillOpacity,it.strokeWidthPoints) }
                 })
             }

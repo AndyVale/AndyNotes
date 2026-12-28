@@ -41,7 +41,7 @@ class NativeElementEditingTest {
     }
     @Test fun changedNativeSourceGeometryOrCacheInvalidatesConversionFingerprint() {
         val fingerprint=formula.conversionFingerprint()
-        for(changed in listOf(formula.copy(source="x"),formula.copy(xPoints=21f),formula.copy(encodedAsset="QQ==")))
+        for(changed in listOf(formula.copy(source="x"),formula.copy(xPoints=21f),formula.copy(asset=GraphicAsset.fromBase64("QQ=="))))
             assertNotEquals(fingerprint,changed.conversionFingerprint())
     }
     @Test fun conversionDraftStoresOnlyAReferenceAndRetainsCursorComposition() {

@@ -951,7 +951,7 @@ private class DefaultDocumentSession(
                     is com.andyvale.notetaking.core.document.DocumentElement.NativeStroke -> 128L+element.points.size.toLong()*12+
                         (element.sourceInk?.samples?.size?.toLong() ?: 0L)*32+
                         (element.recognition?.original?.samples?.size?.toLong() ?: 0L)*32
-                    is com.andyvale.notetaking.core.document.DocumentElement.NativeGraphic -> 128L+element.encodedAsset.length.toLong()*2
+                    is com.andyvale.notetaking.core.document.DocumentElement.NativeGraphic -> 128L+element.asset.size
                     is com.andyvale.notetaking.core.document.DocumentElement.TextElement -> 128L+element.text.length.toLong()*4 }
             } }
         }

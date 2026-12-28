@@ -110,7 +110,7 @@ sealed interface DocumentElement {
         @Volatile internal var geometryValidated: Boolean = false
     }
 
-    /** Immutable owned PNG or validated PDF-formula cache, stored in the private page record. */
+    /** A placement shares its immutable source when copied or moved. */
     @Serializable
     @SerialName("native_graphic")
     data class NativeGraphic(
@@ -120,10 +120,17 @@ sealed interface DocumentElement {
         val widthPoints: Float,
         val heightPoints: Float,
         val kind: NativeGraphicKind,
-        val encodedAsset: String,
+        @SerialName("encodedAsset") val asset: GraphicAsset,
         val source: String? = null,
         val rectangle:NativeRectangleStyle? = null,
-    ) : DocumentElement
+    ) : DocumentElement {
+        constructor(
+            id: String, xPoints: Float, yPoints: Float, widthPoints: Float, heightPoints: Float,
+            kind: NativeGraphicKind, encodedAsset: String, source: String? = null,
+            rectangle: NativeRectangleStyle? = null,
+        ) : this(id, xPoints, yPoints, widthPoints, heightPoints, kind,
+            GraphicAsset.fromBase64(encodedAsset), source, rectangle)
+    }
 
     /** Source text plus measured layout bounds; no platform layout/renderer objects are stored. */
     @Serializable

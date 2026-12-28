@@ -8,7 +8,6 @@ import com.andyvale.notetaking.engine.pdf.PdfOperation
 import java.io.DataOutputStream
 import java.io.File
 import java.io.OutputStream
-import java.util.Base64
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -17,7 +16,7 @@ internal suspend fun writeNativeFormulaOverlay(context:Context,document:NoteDocu
     data class Part(val kind:Int,val index:Int,val x:Float,val y:Float,val width:Float,val height:Float)
     val descriptions=ArrayList<List<Part>>()
     val segments=ArrayList<NotePage>()
-    val caches=LinkedHashMap<String,Int>()
+    val caches=LinkedHashMap<GraphicAsset,Int>()
     document.pages.forEach { source ->
         currentCoroutineContext().ensureActive()
         val parts=ArrayList<Part>()
@@ -33,7 +32,7 @@ internal suspend fun writeNativeFormulaOverlay(context:Context,document:NoteDocu
         source.layers.flatMap { it.elements }.forEach { element ->
             if(element is DocumentElement.NativeGraphic && element.kind==NativeGraphicKind.PDF_FORMULA) {
                 flush()
-                val index=caches.getOrPut(element.encodedAsset) { caches.size }
+                val index=caches.getOrPut(element.asset) { caches.size }
                 parts+=Part(1,index,element.xPoints,element.yPoints,element.widthPoints,element.heightPoints)
             } else pending.add(element)
         }
@@ -58,7 +57,7 @@ internal suspend fun writeNativeFormulaOverlay(context:Context,document:NoteDocu
             var total=0L
             caches.keys.forEach { encoded ->
                 currentCoroutineContext().ensureActive()
-                val bytes=Base64.getDecoder().decode(encoded);total+=bytes.size
+                val bytes=encoded.copyBytes();total+=bytes.size
                 check(bytes.size in 1..12*1024*1024 && total<=48L*1024*1024)
                 request.writeInt(bytes.size);request.write(bytes)
             }

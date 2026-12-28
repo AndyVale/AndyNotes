@@ -10,7 +10,7 @@ fun DocumentElement.NativeGraphic.conversionFingerprint():String {
     val digest=java.security.MessageDigest.getInstance("SHA-256")
     val geometry=java.nio.ByteBuffer.allocate(20).putFloat(xPoints).putFloat(yPoints).putFloat(widthPoints).putFloat(heightPoints).putInt(kind.ordinal).array()
     digest.update(geometry)
-    for(field in listOf(id,source.orEmpty(),encodedAsset)) {
+    for(field in listOf(id,source.orEmpty(),asset.base64())) {
         val bytes=field.encodeToByteArray()
         digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array());digest.update(bytes)
     }

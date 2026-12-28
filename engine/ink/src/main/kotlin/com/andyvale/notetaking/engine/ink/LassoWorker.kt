@@ -280,7 +280,7 @@ internal class LassoWorker(context: Context,
             checkActive()
             val old=available[source.id]?.graphic
             // A move changes placement only; keep the already validated pixels/cache handle.
-            val prepared=if(old!=null && old.source.encodedAsset==source.encodedAsset && old.source.kind==source.kind && old.source.widthPoints==source.widthPoints && old.source.heightPoints==source.heightPoints)
+            val prepared=if(old!=null && old.source.asset==source.asset && old.source.kind==source.kind && old.source.widthPoints==source.widthPoints && old.source.heightPoints==source.heightPoints)
                 old.withSource(source) else kotlinx.coroutines.runBlocking { graphicRenderer.prepare(source,old) }
             checkActive();source.id to prepared
         }

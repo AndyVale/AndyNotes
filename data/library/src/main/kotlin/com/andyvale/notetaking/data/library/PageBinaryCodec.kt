@@ -36,7 +36,7 @@ internal object PageBinaryCodec {
                         output.writeFloat(element.xPoints);output.writeFloat(element.yPoints)
                         output.writeFloat(element.widthPoints);output.writeFloat(element.heightPoints)
                         output.writeInt(element.kind.ordinal)
-                        val asset=(element.rectangle?.let { kotlinx.serialization.json.Json.encodeToString(it) } ?: element.encodedAsset).encodeToByteArray();output.writeInt(asset.size);output.write(asset)
+                        val asset=(element.rectangle?.let { kotlinx.serialization.json.Json.encodeToString(it) } ?: element.asset.base64()).encodeToByteArray();output.writeInt(asset.size);output.write(asset)
                         output.writeBoolean(element.source!=null)
                         element.source?.let { val text=it.encodeToByteArray();output.writeInt(text.size);output.write(text) }
                     }
