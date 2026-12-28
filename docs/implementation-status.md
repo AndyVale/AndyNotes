@@ -48,6 +48,27 @@ fixtures before moving to the next.
    for visual preservation before retirement. PDF cannot preserve full
    editability or pen history.
 
+### Regional drawing
+
+At constant zoom the renderer translates unchanged complete display
+lists as the page pans. Recording is restricted to intersecting groups.
+A small group crossing the viewport edge keeps its whole recording, so
+the next frame can reveal more of it. Oversized groups stay clipped and
+are recorded again when the viewport moves. Changes to scale, selected
+geometry or eraser previews invalidate affected recordings. Individual
+mesh and native path bounds also reject drawing outside the canvas clip.
+
+`RegionalDrawingDeviceTest` counts hardware recordings on a tall synthetic
+page and checks actual window pixels after scrolling. A small pan reused
+the existing group. Scrolling to the bottom recorded the second group.
+The first 1,000-stroke lasso selection took 58 ms in the combined run.
+These changes do not defer building offscreen editable meshes. Opening
+still prepares the full page before all tools become available.
+
+For physical review, open both Field notes fixtures in Test. Zoom in,
+pan slowly across handwriting, reverse direction, move a selection over
+a viewport edge, erase and undo. Check for seams, stale ink and jumps.
+
 ### Regional editing
 
 Selection and native-vector erasing use a worker-owned bounds tree per

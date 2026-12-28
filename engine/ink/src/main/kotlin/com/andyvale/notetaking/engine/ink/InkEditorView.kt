@@ -344,6 +344,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
     internal val eraserPendingForTesting: Boolean get() = eraserGesture != null || awaitingEraserPage != null
     internal var onEraserPreviewDrawnForTesting: (() -> Unit)? = null
+    internal val chunkRecordingsForTesting get() = committedView.recordings
     internal val committedChunkCountForTesting: Int get() = committedView.chunkCount
     private fun scheduleEraserFrame() {
         if (!eraserFrameScheduled) { eraserFrameScheduled = true; postOnAnimation(eraserFrame) }
@@ -1894,6 +1895,10 @@ private class CommittedInkView(context: Context) : View(context) {
     var editingTextId:String?=null
     var editingGraphicId:String?=null
     val chunkCount: Int get() = chunks.size
+    var recordings=0
+        private set
+    private val transformValues=FloatArray(9)
+    private var pageScale=1f
     val selectionStrokes: List<SelectionStroke> get() = selectionSnapshot
     private var selectionSnapshot: List<SelectionStroke> = emptyList()
     private var selectionIds: Set<String> = emptySet()
@@ -2156,7 +2161,10 @@ private class CommittedInkView(context: Context) : View(context) {
     }
 
     fun setTransform(page: NotePage, transform: Matrix) {
-        if (documentToView != transform) chunks.forEach { it.dirty = true }
+        // Stack and single-page transforms are uniform scale plus translation.
+        // Compare with each recording, since retained pages can return at another zoom.
+        transform.getValues(transformValues)
+        pageScale=transformValues[Matrix.MSCALE_X]
         documentToView.set(transform)
         val corners = floatArrayOf(0f, 0f, page.widthPoints, page.heightPoints)
         documentToView.mapPoints(corners)
@@ -2216,6 +2224,7 @@ private class CommittedInkView(context: Context) : View(context) {
                 if (isHardwareAccelerated) {
                     // Small tight layers reduce GPU/Vulkan work for unchanged ink. Bound their
                     // combined area to two viewports; widely scattered chunks stay display-list only.
+                    val viewportBounds = RectF(0f,0f,width.toFloat(),height.toFloat())
                     val viewportArea = width.toLong()*height
                     var remainingLayerPixels = viewportArea*2
                     orderedItems.forEach { item ->
@@ -2232,7 +2241,10 @@ private class CommittedInkView(context: Context) : View(context) {
                         }
                         documentToView.mapRect(bounds)
                         bounds.inset(-1f,-1f)
-                        if (!bounds.intersect(0f,0f,width.toFloat(),height.toFloat())) {
+                        // Keep small groups whole across the viewport edge. Huge groups must
+                        // remain clipped so a zoomed page cannot create page-sized layers.
+                        val complete = bounds.width() <= width && bounds.height() <= height
+                        if (!RectF.intersects(bounds,viewportBounds)) {
                             if (chunk.layer) {
                                 chunk.node.setUseCompositingLayer(false,null)
                                 chunk.layer = false
@@ -2241,6 +2253,7 @@ private class CommittedInkView(context: Context) : View(context) {
                             chunk.dirty = true
                             return@forEach
                         }
+                        if (!complete) bounds.intersect(viewportBounds)
                         val left = kotlin.math.floor(bounds.left).toInt()
                         val top = kotlin.math.floor(bounds.top).toInt()
                         val right = kotlin.math.ceil(bounds.right).toInt()
@@ -2252,8 +2265,21 @@ private class CommittedInkView(context: Context) : View(context) {
                             chunk.node.setUseCompositingLayer(cacheLayer,null)
                             chunk.layer = cacheLayer
                         }
-                        if (chunk.dirty || !chunk.node.hasDisplayList() || chunk.node.left != left || chunk.node.top != top ||
+                        val translateOnly = complete && chunk.complete && chunk.scale == pageScale
+                        if (translateOnly && !chunk.dirty && chunk.node.hasDisplayList()) {
+                            chunk.node.translationX=pageRect.left-chunk.originX
+                            chunk.node.translationY=pageRect.top-chunk.originY
+                        } else if (chunk.dirty || !chunk.node.hasDisplayList() || chunk.scale != pageScale ||
+                            chunk.originX != pageRect.left || chunk.originY != pageRect.top ||
+                            chunk.complete != complete || chunk.node.left != left || chunk.node.top != top ||
                             chunk.node.right != right || chunk.node.bottom != bottom) {
+                            chunk.node.translationX=0f
+                            chunk.node.translationY=0f
+                            chunk.originX=pageRect.left
+                            chunk.originY=pageRect.top
+                            chunk.complete=complete
+                            chunk.scale=pageScale
+                            recordings++
                             chunk.node.setPosition(left,top,right,bottom)
                             val recording = chunk.node.beginRecording(right-left,bottom-top)
                             try {
@@ -2297,6 +2323,7 @@ private class CommittedInkView(context: Context) : View(context) {
                     if (rendered.domain.id in selectionIds) {
                         drawCanvas.withSave { concat(selectionMatrix); scope.drawStroke(selectionMeshes[rendered.domain.id] ?: rendered.sdk) }
                     } else if (pieces == null) {
+                        if (rendered.bounds?.let { drawCanvas.quickReject(it) } == true) return@forEach
                         val outline=rendered.outline
                         if(outline!=null) {
                             outlinePaint.color=rendered.domain.brush.colorArgb.toInt()
@@ -2323,7 +2350,9 @@ private class CommittedInkView(context: Context) : View(context) {
             concat(documentToView)
             if(item.geometry.source.id in selectionIds)concat(selectionMatrix)
             val pieces=partialNative[item.geometry.source.id]
-            if(pieces==null)item.geometry.draw(this) else pieces.forEach { it.draw(this) }
+            if(pieces==null) {
+                if(!quickReject(item.geometry.bounds))item.geometry.draw(this)
+            } else pieces.forEach { if(!quickReject(it.bounds))it.draw(this) }
         }
     }
     private fun drawGraphic(canvas:Canvas,item:CachedGraphic) {
@@ -2337,17 +2366,21 @@ private class CommittedInkView(context: Context) : View(context) {
     private class RenderChunk(val strokes: List<CachedStroke>):RenderItem {
         val node = android.graphics.RenderNode("ink-chunk")
         var dirty = true
+        var complete = false
+        var scale = 0f
+        var originX = 0f
+        var originY = 0f
         var layer = false
         val documentBounds = RectF().apply {
             var initialized = false
             strokes.forEach { stroke ->
                 // The prepared mesh already owns exact pressure-aware bounds. Do not
                 // walk mapped samples and allocate point objects on the publication thread.
-                stroke.sdk.shape.computeBoundingBox()?.let { bounds ->
+                stroke.bounds?.let { bounds ->
                     if (!initialized) {
-                        set(bounds.xMin,bounds.yMin,bounds.xMax,bounds.yMax)
+                        set(bounds)
                         initialized = true
-                    } else union(bounds.xMin,bounds.yMin,bounds.xMax,bounds.yMax)
+                    } else union(bounds)
                 }
             }
         }
@@ -2358,7 +2391,9 @@ private class CommittedInkView(context: Context) : View(context) {
         val group: Int,
         val outline: android.graphics.Path? = null,
         val estimatedBytes:Long,
-    )
+    ) {
+        val bounds=sdk.shape.computeBoundingBox()?.let { RectF(it.xMin,it.yMin,it.xMax,it.yMax) }
+    }
     override fun onDetachedFromWindow() {
         chunks.forEach { it.node.discardDisplayList(); it.dirty = true }
         pendingSelectionEdit=null
