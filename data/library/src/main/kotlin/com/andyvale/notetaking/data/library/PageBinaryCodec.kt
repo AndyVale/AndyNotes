@@ -9,15 +9,30 @@ import java.security.MessageDigest
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal data class PageBlob(val sha256:String,val bytes:Long)
+internal data class PageBlob(
+    val sha256: String,
+    val bytes: Long,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val images: Set<String> = emptySet(),
+)
 
 /** Versioned application-owned page records; sample fields retain their original bits. */
 internal object PageBinaryCodec {
     private const val MAGIC=0x4E544950 // NTIP
     private const val VERSION=11
+    private const val IMAGE_VERSION=12
     const val MAX_PAGE_BYTES=256L*1024*1024
 
-    fun write(file:File,layers:List<NoteLayer>):PageBlob {
+    fun write(file: File, layers: List<NoteLayer>, linkImages: Boolean = false): PageBlob {
+        val images = linkedSetOf<String>()
+        if (linkImages) {
+            for (layer in layers) for (element in layer.elements) {
+                if (element is DocumentElement.NativeGraphic && element.kind == NativeGraphicKind.PNG_IMAGE) {
+                    images += element.asset.sha256
+                }
+            }
+        }
         val digest=MessageDigest.getInstance("SHA-256")
         FileOutputStream(file).use { raw ->
             val bounded=object:FilterOutputStream(raw) {
@@ -26,7 +41,9 @@ internal object PageBinaryCodec {
                 override fun write(b:ByteArray,off:Int,len:Int) { written+=len;if(written>MAX_PAGE_BYTES)throw StorageLimitException("A single page exceeds the supported 256 MiB size. Use Undo or remove ink to reduce it.");out.write(b,off,len) }
             }
             val output=DataOutputStream(BufferedOutputStream(java.security.DigestOutputStream(bounded,digest)))
-            output.writeInt(MAGIC);output.writeInt(VERSION);output.writeInt(layers.size)
+            output.writeInt(MAGIC)
+            output.writeInt(if (images.isEmpty()) VERSION else IMAGE_VERSION)
+            output.writeInt(layers.size)
             layers.forEach { layer ->
                 output.writeUTF(layer.id);output.writeBoolean(layer.name!=null);layer.name?.let(output::writeUTF);output.writeInt(layer.elements.size)
                 layer.elements.forEach { element -> when(element) {
@@ -36,7 +53,15 @@ internal object PageBinaryCodec {
                         output.writeFloat(element.xPoints);output.writeFloat(element.yPoints)
                         output.writeFloat(element.widthPoints);output.writeFloat(element.heightPoints)
                         output.writeInt(element.kind.ordinal)
-                        val asset=(element.rectangle?.let { kotlinx.serialization.json.Json.encodeToString(it) } ?: element.asset.base64()).encodeToByteArray();output.writeInt(asset.size);output.write(asset)
+                        if (linkImages && element.kind == NativeGraphicKind.PNG_IMAGE) {
+                            output.writeUTF(element.asset.sha256)
+                        } else {
+                            val asset = element.rectangle?.let { kotlinx.serialization.json.Json.encodeToString(it) }
+                                ?: element.asset.base64()
+                            val bytes = asset.encodeToByteArray()
+                            output.writeInt(bytes.size)
+                            output.write(bytes)
+                        }
                         output.writeBoolean(element.source!=null)
                         element.source?.let { val text=it.encodeToByteArray();output.writeInt(text.size);output.write(text) }
                     }
@@ -74,7 +99,7 @@ internal object PageBinaryCodec {
             }
             output.flush();raw.fd.sync()
         }
-        return PageBlob(digest.digest().hex(),file.length())
+        return PageBlob(digest.digest().hex(), file.length(), images)
     }
 
     private fun DataOutputStream.capture(ink:DocumentElement.InkStroke) {
@@ -190,20 +215,18 @@ internal object PageBinaryCodec {
     fun verify(file:File,blob:PageBlob) {
         require(blob.sha256.matches(Regex("[a-f0-9]{64}")))
         check(blob.bytes in 12..MAX_PAGE_BYTES && file.length()==blob.bytes) { "Saved page size is invalid." }
-        val digest=MessageDigest.getInstance("SHA-256")
-        file.inputStream().buffered().use { stream ->
-            val buffer=ByteArray(65536)
-            while(true) { val count=stream.read(buffer);if(count<0)break;digest.update(buffer,0,count) }
-        }
-        check(digest.digest().hex()==blob.sha256) { "Saved page checksum is invalid." }
+        verifyRecord(file, blob.bytes, blob.sha256)
     }
 
-    fun read(file:File,blob:PageBlob):List<NoteLayer> {
+    fun read(file: File, blob: PageBlob, imageFiles: NoteImageFiles? = null): List<NoteLayer> {
         verify(file,blob)
         val buffer=FileInputStream(file).use { it.channel.map(FileChannel.MapMode.READ_ONLY,0,blob.bytes).order(ByteOrder.BIG_ENDIAN) }
         check(buffer.int==MAGIC) { "Invalid saved page record." }
         val version=buffer.int
-        if(version != VERSION)throw UnsupportedStorageVersionException("Unsupported saved page record.")
+        if (version != VERSION && version != IMAGE_VERSION)
+            throw UnsupportedStorageVersionException("Unsupported saved page record.")
+        check((version == IMAGE_VERSION) == blob.images.isNotEmpty())
+        val usedImages = mutableSetOf<String>()
         fun text():String {
             val length=buffer.short.toInt() and 65535
             check(length<=buffer.remaining())
@@ -220,17 +243,26 @@ internal object PageBinaryCodec {
                 val strokeId=text(); val tag=buffer.int
                 if(tag==3) {
                     val x=buffer.float;val y=buffer.float;val width=buffer.float;val height=buffer.float
-                    val kind=buffer.int;check(kind in NativeGraphicKind.entries.indices)
+                    val kind = NativeGraphicKind.entries[buffer.int]
+                    if (kind == NativeGraphicKind.PNG_IMAGE && version == IMAGE_VERSION) {
+                        val digest = text()
+                        check(digest in blob.images)
+                        usedImages += digest
+                        val asset = checkNotNull(imageFiles).read(digest)
+                        check(buffer.get().toInt() == 0)
+                        strokes += DocumentElement.NativeGraphic(strokeId, x, y, width, height, kind, asset).requireValid()
+                        return@repeat
+                    }
                     fun field(max:Int):String {
                         val length=buffer.int;check(length in 0..max && length<=buffer.remaining())
                         val bytes=ByteArray(length);buffer.get(bytes);return bytes.decodeToString(throwOnInvalidSequence=true)
                     }
                     val asset=field(16*1024*1024)
                     val source=if(buffer.get().toInt()!=0)field(65536*4) else null
-                    val rectangle=if(NativeGraphicKind.entries[kind]==NativeGraphicKind.FILLED_RECTANGLE) {
+                    val rectangle=if(kind==NativeGraphicKind.FILLED_RECTANGLE) {
                         kotlinx.serialization.json.Json.decodeFromString<NativeRectangleStyle>(asset)
                     } else null
-                    strokes+=DocumentElement.NativeGraphic(strokeId,x,y,width,height,NativeGraphicKind.entries[kind],if(rectangle==null)asset else "",source,rectangle).requireValid()
+                    strokes+=DocumentElement.NativeGraphic(strokeId,x,y,width,height,kind,if(rectangle==null)asset else "",source,rectangle).requireValid()
                     return@repeat
                 }
                 if(tag==2) {
@@ -266,10 +298,25 @@ internal object PageBinaryCodec {
             }
             layers+=NoteLayer(id,strokes,name)
         }
-        check(!buffer.hasRemaining())
+        check(!buffer.hasRemaining() && usedImages == blob.images)
         return layers
     }
-    private fun ByteArray.hex()=joinToString("") { "%02x".format(it) }
+}
+
+private fun ByteArray.hex() = joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+
+internal fun verifyRecord(file: File, bytes: Long, expected: String) {
+    check(bytes > 0 && file.length() == bytes)
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { stream ->
+        val buffer = ByteArray(minOf(bytes, 65536).toInt())
+        while (true) {
+            val count = stream.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+    }
+    check(digest.digest().hex() == expected) { "Saved record checksum is invalid." }
 }
 
 internal class StorageLimitException(message:String):java.io.IOException(message)

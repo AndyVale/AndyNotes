@@ -2,6 +2,8 @@ package com.andyvale.notetaking.data.library
 
 import android.system.Os
 import android.system.OsConstants
+import com.andyvale.notetaking.core.document.DocumentElement
+import com.andyvale.notetaking.core.document.NativeGraphicKind
 import com.andyvale.notetaking.core.document.NoteDocument
 import com.andyvale.notetaking.core.document.NotePage
 import com.andyvale.notetaking.core.document.NoteLayer
@@ -66,6 +68,7 @@ internal class FileDocumentStore(
     // displace a dense document. One maximum-size document fits in the budget.
     private val pageCache = LinkedHashMap<String, Map<String, CachedPage>>(8, 0.75f, true)
     private var cachedPages = 0
+    private val verifiedImages = VerifiedImageFiles()
 
     private fun rememberPages(id: String, records: Map<String, CachedPage>) = synchronized(pageCache) {
         cachedPages -= pageCache.put(id, records)?.size ?: 0
@@ -82,10 +85,27 @@ internal class FileDocumentStore(
         val metadata=metadata(document).requireValid()
         check(document.pages.size<=MAX_PAGES) { "The note exceeds the supported page count." }
         val elementIds=HashSet<String>()
-        document.pages.forEach { p -> p.layers.forEach { l -> l.elements.forEach { check(elementIds.add(it.id)) { "Duplicate stroke identity." } } } }
-        val directory=revisionsDirectory(document.id).apply { check(mkdirs() || isDirectory) }
-        val blobs=File(directory.parentFile,"pages").apply { check(mkdirs() || isDirectory) }
-        val previous=synchronized(pageCache) { pageCache[document.id] }.orEmpty()
+        val directory = revisionsDirectory(document.id).apply { check(mkdirs() || isDirectory) }
+        val note = checkNotNull(directory.parentFile)
+        val previous = synchronized(pageCache) { pageCache[document.id] }.orEmpty()
+        // New imports and fresh conversion copies use references. Never migrate a live
+        // inline PNG note as a side effect of editing it before the verified cutover.
+        // A recovered note may have a damaged newest manifest. Use its verified pages
+        // to restore a missing source directory without reading that manifest again.
+        val images by lazy(LazyThreadSafetyMode.NONE) {
+            val linked = File(note, "images").isDirectory || previous.values.any { !it.blob?.images.isNullOrEmpty() }
+            if (linked || revisionFiles(directory).isEmpty()) NoteImageFiles(note, verifiedImages) else null
+        }
+        var sources: NoteImageFiles? = null
+        for (page in document.pages) for (layer in page.layers) for (element in layer.elements) {
+            check(elementIds.add(element.id)) { "Duplicate stroke identity." }
+            if (element is DocumentElement.NativeGraphic && element.kind == NativeGraphicKind.PNG_IMAGE) {
+                sources = images
+                sources?.store(element.requireValid().asset)
+            }
+        }
+        sources?.sync(directorySync)
+        val blobs=File(note,"pages").apply { check(mkdirs() || isDirectory) }
         val references=linkedMapOf<String,PageBlob?>()
         document.pages.forEach { page ->
             val cached=previous[page.id]
@@ -96,7 +116,7 @@ internal class FileDocumentStore(
                 else -> {
                     val pending=File(blobs,".${UUID.randomUUID()}.tmp")
                     try {
-                        val blob=PageBinaryCodec.write(pending,page.layers)
+                        val blob=PageBinaryCodec.write(pending, page.layers, linkImages = sources != null)
                         val target=File(blobs,blob.sha256+".page")
                         if(target.exists())PageBinaryCodec.verify(target,blob)
                         else { check(pending.renameTo(target));PageBinaryCodec.verify(target,blob) }
@@ -108,7 +128,11 @@ internal class FileDocumentStore(
         directorySync(blobs)
         directorySync(checkNotNull(directory.parentFile))
         directorySync(rootDirectory)
-        val envelope=StoredDocumentEnvelope(document=metadata,pageBlobs=references)
+        val envelope = StoredDocumentEnvelope(
+            schemaVersion = if (sources == null) CURRENT_SCHEMA_VERSION else IMAGE_SCHEMA_VERSION,
+            document = metadata,
+            pageBlobs = references,
+        )
         val encoded=json.encodeToString(StoredDocumentEnvelope.serializer(),envelope).encodeToByteArray()
         check(encoded.size<=MAX_MANIFEST_BYTES) { "The note metadata exceeds the supported size." }
         val target=File(directory,revisionFileName(document.revision))
@@ -217,7 +241,7 @@ internal class FileDocumentStore(
         files.forEach { file ->
             try {
                 val version=storageVersion(file)
-                if(version != CURRENT_SCHEMA_VERSION)throw UnsupportedStorageVersionException("Unsupported note storage format.")
+                if(version != CURRENT_SCHEMA_VERSION && version != IMAGE_SCHEMA_VERSION)throw UnsupportedStorageVersionException("Unsupported note storage format.")
                 check(file.length() in 1..MAX_MANIFEST_BYTES)
                 val summary=file.inputStream().buffered().use { json.decodeFromStream(SummaryEnvelope.serializer(),it) }.document
                 check(summary.id==documentId && summary.revision>=0 && summary.title.isNotBlank())
@@ -232,9 +256,10 @@ internal class FileDocumentStore(
         if(file.length() !in 1..MAX_MANIFEST_BYTES)throw StorageCorruptionException("Saved note size is invalid.")
         try {
             val version=storageVersion(file)
-            if(version != CURRENT_SCHEMA_VERSION)throw UnsupportedStorageVersionException("This note was written by an unsupported storage version.")
+            if(version != CURRENT_SCHEMA_VERSION && version != IMAGE_SCHEMA_VERSION)throw UnsupportedStorageVersionException("This note was written by an unsupported storage version.")
             return json.decodeFromString(StoredDocumentEnvelope.serializer(),file.readText()).also {
-                if (it.schemaVersion != CURRENT_SCHEMA_VERSION) throw UnsupportedStorageVersionException("Unsupported note storage format.")
+                check(it.schemaVersion == version)
+                check((version == IMAGE_SCHEMA_VERSION) == it.pageBlobs.values.any { blob -> !blob?.images.isNullOrEmpty() })
             }
         } catch(e:UnsupportedStorageVersionException) { throw e }
         catch(e:StorageCorruptionException) { throw e }
@@ -247,14 +272,19 @@ internal class FileDocumentStore(
             val document=envelope.document
             document.requireValid()
             check(envelope.pageBlobs.keys==document.pages.map { it.id }.toSet())
-            val directory=File(checkNotNull(checkNotNull(file.parentFile).parentFile),"pages")
+            val note = checkNotNull(checkNotNull(file.parentFile).parentFile)
+            check(document.id == note.name)
+            val directory = File(note, "pages")
+            val images = NoteImageFiles(note, verifiedImages)
+            val checkedImages = HashSet<String>()
             envelope.pageBlobs.values.filterNotNull().forEach { blob ->
+                blob.images.forEach { if (checkedImages.add(it)) images.checkPresent(it) }
                 check(blob.sha256.matches(Regex("[a-f0-9]{64}")) && blob.bytes in 12..PageBinaryCodec.MAX_PAGE_BYTES)
                 check(File(directory,blob.sha256+".page").let { it.isFile && it.length()==blob.bytes })
             }
             fun verified(page:NotePage):NotePage {
                 val blob=envelope.pageBlobs[page.id] ?: return page
-                val layers=PageBinaryCodec.read(File(directory,blob.sha256+".page"),blob)
+                val layers=PageBinaryCodec.read(File(directory,blob.sha256+".page"), blob, images)
                 check(layers.map { it.id }==page.layers.map { it.id })
                 return page.copy(layers=layers).also { it.markVerifiedRecord(blob.sha256) }
             }
@@ -287,10 +317,16 @@ internal class FileDocumentStore(
 
     private fun prunePageBlobs(directory:File) {
         val retained=HashSet<String>()
+        val retainedImages = HashSet<String>()
         // Preserve dependencies of all retained valid revisions; uncertainty forbids reclamation.
         try { revisionFiles(directory).forEach { file ->
-            readEnvelope(file).pageBlobs.values.filterNotNull().forEach { retained+=it.sha256+".page" }
+            readEnvelope(file).pageBlobs.values.filterNotNull().forEach {
+                retained += it.sha256 + ".page"
+                retainedImages += it.images
+            }
         } } catch(_:Exception) { return }
+        val note = checkNotNull(directory.parentFile)
+        if (File(note, "images").isDirectory) NoteImageFiles(note, verifiedImages).prune(retainedImages)
         File(directory.parentFile,"pages").listFiles().orEmpty().filter { it.name.endsWith(".page") && it.name !in retained }
             .forEach { check(it.delete()) { "Unable to prune unused page recovery data." } }
     }
@@ -353,6 +389,7 @@ internal class FileDocumentStore(
     private companion object {
         const val MAX_PAGES = 10_000
         const val CURRENT_SCHEMA_VERSION = 15
+        const val IMAGE_SCHEMA_VERSION = 16
         const val MAX_MANIFEST_BYTES = 16 * 1024 * 1024
         const val RETAINED_REVISIONS = 3
         const val RETAINED_CORRUPT_REVISIONS = 1
