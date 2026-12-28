@@ -36,7 +36,7 @@ class PreparedInkPage internal constructor(
 }
 
 // Two CPU lanes shared by all surfaces, also bounding future multi-page preparation.
-private val pagePreparationDispatcher=Dispatchers.Default.limitedParallelism(2)
+internal val pagePreparationDispatcher=Dispatchers.Default.limitedParallelism(2)
 
 suspend fun prepareInkPage(page:NotePage,reuse:PreparedInkPage?=null,speculative:Boolean=false,textTypesetter:com.andyvale.notetaking.engine.text.TextTypesetter?=null,nativeGraphics:NativeGraphicRenderer?=null):PreparedInkPage = coroutineScope {
     val nativeStarted=android.os.SystemClock.elapsedRealtime()

@@ -1903,6 +1903,7 @@ private class CommittedInkView(context: Context) : View(context) {
     private var selectionSnapshot: List<SelectionStroke> = emptyList()
     private var selectionIds: Set<String> = emptySet()
     private var selectionTransform = com.andyvale.notetaking.core.document.StrokeTransform()
+    private var selectionTranslation=true
     private var selectionMatrix = Matrix()
     private var selectionMeshes: Map<String,Stroke> = emptyMap()
     val selectionPreviewMeshes get()=selectionMeshes
@@ -1931,13 +1932,30 @@ private class CommittedInkView(context: Context) : View(context) {
     }
     fun setSelectionPreview(ids: Set<String>, value: com.andyvale.notetaking.core.document.StrokeTransform) {
         if(selectionIds == ids && selectionTransform == value && selectionMeshes.isEmpty()) return
-        val affected = (selectionIds + ids).mapNotNullTo(HashSet()) { cache[it]?.group }
-        selectionIds = ids; selectionTransform = value; selectionMatrix = value.toMatrix(); selectionMeshes=emptyMap()
-        chunks.forEach { if(it.strokes.first().group in affected) it.dirty = true }
+        val matrix=value.toMatrix()
+        val next=if(matrix.isIdentity) emptySet() else ids
+        // A whole group translating together keeps the same display list. A mixed
+        // group or a shape-changing edit still needs individual stroke transforms.
+        val nextTranslation=value.a==1f && value.b==0f && value.c==0f && value.d==1f
+        for(chunk in chunks) {
+            fun needsRecording(selected:Set<String>, translation:Boolean):Boolean {
+                if(selected.isEmpty())return false
+                val count=chunk.strokes.count { it.domain.id in selected }
+                return count>0 && (!translation || count!=chunk.strokes.size)
+            }
+            if(needsRecording(selectionIds,selectionTranslation) || needsRecording(next,nextTranslation))
+                chunk.dirty=true
+        }
+        selectionTranslation=nextTranslation
+        selectionIds=next
+        selectionTransform=value
+        selectionMatrix=matrix
+        selectionMeshes=emptyMap()
         invalidate()
     }
     fun setSelectionMeshPreview(meshes:Map<String,Stroke>) {
         val affected=(selectionIds+meshes.keys).mapNotNullTo(HashSet()) { cache[it]?.group }
+        selectionTranslation=false
         selectionMeshes=meshes;selectionIds=meshes.keys;selectionMatrix.reset()
         selectionTransform=com.andyvale.notetaking.core.document.StrokeTransform()
         chunks.forEach { if(it.strokes.first().group in affected) it.dirty=true }
@@ -2233,7 +2251,12 @@ private class CommittedInkView(context: Context) : View(context) {
                         if(item is CachedText) { drawText(this,item);return@forEach }
                         val chunk=item as RenderChunk
                         val bounds = RectF(chunk.documentBounds)
-                        if(chunk.strokes.any { it.domain.id in selectionIds }) {
+                        val moving=selectionTranslation && selectionIds.isNotEmpty() &&
+                            chunk.strokes.all { it.domain.id in selectionIds }
+                        val originX=pageRect.left + if(moving) selectionTransform.tx*pageScale else 0f
+                        val originY=pageRect.top + if(moving) selectionTransform.ty*pageScale else 0f
+                        if(moving) selectionMatrix.mapRect(bounds)
+                        else if(chunk.strokes.any { it.domain.id in selectionIds }) {
                             bounds.union(RectF(chunk.documentBounds).apply { selectionMatrix.mapRect(this) })
                             chunk.strokes.forEach { entry -> selectionMeshes[entry.domain.id]?.shape?.computeBoundingBox()?.let {
                                 bounds.union(it.xMin,it.yMin,it.xMax,it.yMax)
@@ -2267,16 +2290,16 @@ private class CommittedInkView(context: Context) : View(context) {
                         }
                         val translateOnly = complete && chunk.complete && chunk.scale == pageScale
                         if (translateOnly && !chunk.dirty && chunk.node.hasDisplayList()) {
-                            chunk.node.translationX=pageRect.left-chunk.originX
-                            chunk.node.translationY=pageRect.top-chunk.originY
+                            chunk.node.translationX=originX-chunk.originX
+                            chunk.node.translationY=originY-chunk.originY
                         } else if (chunk.dirty || !chunk.node.hasDisplayList() || chunk.scale != pageScale ||
-                            chunk.originX != pageRect.left || chunk.originY != pageRect.top ||
+                            chunk.originX != originX || chunk.originY != originY ||
                             chunk.complete != complete || chunk.node.left != left || chunk.node.top != top ||
                             chunk.node.right != right || chunk.node.bottom != bottom) {
                             chunk.node.translationX=0f
                             chunk.node.translationY=0f
-                            chunk.originX=pageRect.left
-                            chunk.originY=pageRect.top
+                            chunk.originX=originX
+                            chunk.originY=originY
                             chunk.complete=complete
                             chunk.scale=pageScale
                             recordings++
@@ -2299,7 +2322,18 @@ private class CommittedInkView(context: Context) : View(context) {
         } finally { android.os.Trace.endSection() }
         if(extendSelectionPreview && selectionIds.isNotEmpty())canvas.withSave {
             clipOutRect(pageRect)
-            drawStrokes(this,renderedStrokes.filter { it.domain.id in selectionIds })
+            val current=page ?: return@withSave
+            val outside=renderedStrokes.filter { stroke ->
+                if(stroke.domain.id !in selectionIds) false
+                else if(!selectionTranslation || stroke.bounds==null) true
+                else {
+                    val b=stroke.bounds
+                    val dx=selectionTransform.tx
+                    val dy=selectionTransform.ty
+                    b.left+dx<0 || b.top+dy<0 || b.right+dx>current.widthPoints || b.bottom+dy>current.heightPoints
+                }
+            }
+            if(outside.isNotEmpty())drawStrokes(this,outside)
             orderedItems.filterIsInstance<CachedText>().filter { it.source.id in selectionIds }.forEach { drawText(this,it) }
             orderedItems.filterIsInstance<CachedNative>().filter { it.geometry.source.id in selectionIds }.forEach { drawNative(this,it) }
             orderedItems.filterIsInstance<CachedGraphic>().filter { it.prepared.source.id in selectionIds }.forEach { drawGraphic(this,it) }

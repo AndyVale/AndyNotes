@@ -190,9 +190,11 @@ internal class LassoController(
         val start=LassoPoint(event.getX(i),event.getY(i))
         val frame=RectF(overlay.handleFrame).apply { inverse.mapRect(this) }
         val resize=if(action.isResize) AnchoredResize(frame,SelectionAction.valueOf(action.name),documentPoint(start.x,start.y)) else null
+        val sources=selected()
+        val sourceBounds=selectedBounds(sources)
         gesture=Gesture(pen,event.deviceId,event.getPointerId(i),action,start,
-            arrayListOf(documentPoint(start.x,start.y)), strokes().filter { it.source.id in ids },settings,
-            pivot=selectedBounds(selected())?.let { LassoPoint(it.centerX(),it.centerY()) } ?: LassoPoint(0f,0f),
+            arrayListOf(documentPoint(start.x,start.y)), sources,settings,sourceBounds,
+            pivot=sourceBounds?.let { LassoPoint(it.centerX(),it.centerY()) } ?: LassoPoint(0f,0f),
             interactionCenter=LassoPoint(overlay.dockBounds.centerX(),overlay.dockBounds.centerY()),resize=resize,editOnTap=editOnTap)
         overlay.press(action.name)
         if(action==Action.LASSO) overlay.region=emptyList()
@@ -449,7 +451,13 @@ internal class LassoController(
         val previewMatrix=editTransform.toMatrix()
         val box=RectF()
         var initialized=false
-        selected.forEach { entry -> entry.bounds()?.let { bounds ->
+        val drag=gesture?.takeIf { it.action==Action.DRAG }?.sourceBounds
+        if(drag!=null) {
+            box.set(drag)
+            previewMatrix.mapRect(box)
+            transform.mapRect(box)
+            initialized=true
+        } else selected.forEach { entry -> entry.bounds()?.let { bounds ->
             val r=RectF(bounds)
             previewMatrix.mapRect(r); transform.mapRect(r)
             if(!initialized) { box.set(r); initialized=true } else box.union(r)
@@ -468,7 +476,7 @@ internal class LassoController(
         val isTransform get()=this==DRAG || this==ROTATE || isResize
     }
     private data class Gesture(val pen:Boolean,val device:Int,val pointer:Int,val action:Action,val start:LassoPoint,
-        val points:ArrayList<LassoPoint>,val sources:List<SelectionStroke>,val settings:LassoSettings,
+        val points:ArrayList<LassoPoint>,val sources:List<SelectionStroke>,val settings:LassoSettings,val sourceBounds:RectF?,
         val pivot:LassoPoint,val interactionCenter:LassoPoint,val resize:AnchoredResize?,var moved:Boolean=false,val editOnTap:Boolean=false) {
         var rotation=0f
         private var lastAngle=atan2(start.y-interactionCenter.y,start.x-interactionCenter.x)

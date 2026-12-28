@@ -14,11 +14,14 @@ import org.junit.Test
 
 /** The eraser's 128-sample crowded fixture, with a fixed document-space selection region. */
 class LassoPerformanceTest {
-    @Test fun crowdedPageSelectionAndMovement() {
+    @Test fun crowdedPageSelectionAndMovement() = benchmark(false)
+    @Test fun thousandStrokeGroup() = benchmark(true)
+
+    private fun benchmark(large:Boolean) {
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
             instrumentation.waitForIdleSync()
-            for(count in listOf(1000,5000,1)) {
+            for(count in if(large) listOf(1000) else listOf(1000,5000,1)) {
                 var page=DocumentFactory.blankA4("perf","page-$count","layer",0).pages.single()
                 val strokes=List(count) { i ->
                     val x=20f+(i%40)*14f; val y=20f+(i/40)*6f
@@ -39,7 +42,7 @@ class LassoPerformanceTest {
                 instrumentation.waitForIdleSync()
                 val selection=ArrayList<Double>(); val dispatch=ArrayList<Double>(); val movement=ArrayList<Double>(); val preview=ArrayList<Double>()
                 var selectedCount=0
-                repeat(12) {
+                repeat(if(large) 5 else 12) {
                     val frame=CountDownLatch(1)
                     var began=0L
                     scenario.onActivity { activity ->
@@ -56,15 +59,15 @@ class LassoPerformanceTest {
                         fun sy(y:Float)=(y-p0.second)*scale
                         val start=SystemClock.uptimeMillis()
                         send(v,MotionEvent.ACTION_DOWN,sx(15f),sy(15f),start)
-                        send(v,MotionEvent.ACTION_MOVE,sx(85f),sy(45f),start)
+                        send(v,MotionEvent.ACTION_MOVE,sx(if(large)580f else 85f),sy(if(large)180f else 45f),start)
                         began=System.nanoTime()
                         val input=System.nanoTime()
-                        send(v,MotionEvent.ACTION_UP,sx(85f),sy(45f),start)
+                        send(v,MotionEvent.ACTION_UP,sx(if(large)580f else 85f),sy(if(large)180f else 45f),start)
                         dispatch+=(System.nanoTime()-input)/1e6
                     }
                     assertTrue("No selection frame",frame.await(30,TimeUnit.SECONDS))
                 }
-                repeat(12) { iteration ->
+                repeat(if(large) 5 else 12) { iteration ->
                     val frame=CountDownLatch(1)
                     val previewFrame=CountDownLatch(1)
                     var began=0L
@@ -96,6 +99,7 @@ class LassoPerformanceTest {
                     }
                     assertTrue("Move was not published",frame.await(30,TimeUnit.SECONDS))
                 }
+                if(large)assertEquals(count,selectedCount)
                 val message="LASSO count=$count selected=$selectedCount firstSelectionMs=${selection.first()} warmSelectionP95Ms=${p95(selection.drop(1))} movePreviewP95Ms=${p95(preview)} moveCommitP95Ms=${p95(movement)} dispatchP95Ms=${p95(dispatch)} dispatchMaxMs=${dispatch.max()}"
                 instrumentation.sendStatus(0,Bundle().apply { putString("stream",message+"\n") })
             }

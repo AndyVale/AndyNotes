@@ -1,6 +1,8 @@
 package com.andyvale.notetaking.engine.ink
 
 import android.content.Context
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import android.graphics.RectF
 import com.andyvale.notetaking.engine.text.PreparedText
 import com.andyvale.notetaking.engine.text.TextTypesetter
@@ -72,6 +74,13 @@ internal class LassoWorker(context: Context,
             val ordered = if (topmostOnly) candidates.asReversed() else candidates
             for (stroke in ordered) {
                 checkActive()
+                // Strict containment with no possible edge crossing works for concave
+                // lassos too. Boundary contacts still use the exact inclusion rules.
+                if (stroke.source is DocumentElement.InkStroke && stroke.bounds()?.let { region.encloses(it) } == true) {
+                    selected += stroke.source.id
+                    if (topmostOnly) break
+                    continue
+                }
                 val geometry = cache.getOrPut(stroke.source.id) { geometry(stroke) }
                 if(stroke.source is DocumentElement.NativeStroke) {
                     val polygon=android.graphics.Path().apply {
@@ -210,7 +219,32 @@ internal class LassoWorker(context: Context,
         return Geometry(entry, outline, box)
     }
 
-    private fun meshes(elements: Collection<DocumentElement>) = elements.filterIsInstance<DocumentElement.InkStroke>().associate { checkActive();it.id to it.toSdkStroke() }
+    private fun LassoRegion.encloses(box: RectF): Boolean =
+        !box.isEmpty && edges.none { (a,b) ->
+            maxOf(a.x,b.x) >= box.left && minOf(a.x,b.x) <= box.right &&
+                maxOf(a.y,b.y) >= box.top && minOf(a.y,b.y) <= box.bottom
+        } && position(LassoPoint(box.left,box.top)) > 0
+
+    private fun meshes(elements: Collection<DocumentElement>): Map<String,Stroke> {
+        val ink=elements.filterIsInstance<DocumentElement.InkStroke>()
+        fun build(part:List<DocumentElement.InkStroke>):Map<String,Stroke> {
+            val brushes=HashMap<InkBrush,androidx.ink.brush.Brush>()
+            return part.associate {
+                checkActive()
+                it.id to it.toSdkStroke(brushes.getOrPut(it.brush) { it.brush.toSdkBrush() })
+            }
+        }
+        if(ink.size<64)return build(ink)
+        // The serialized selection worker owns publication and cancellation. Share the
+        // existing two mesh lanes with page loading, retaining document order.
+        return runBlocking {
+            val middle=ink.size/2
+            val first=async(pagePreparationDispatcher) { build(ink.subList(0,middle)) }
+            val second=async(pagePreparationDispatcher) { build(ink.subList(middle,ink.size)) }
+            first.await()+second.await()
+        }
+    }
+
     private fun nativeStrokes(elements:Collection<DocumentElement>,recolorSources:List<SelectionStroke> = emptyList()):Map<String,NativeStrokeGeometry> {
         val available=recolorSources.associateBy { it.source.id }
         return elements.filterIsInstance<DocumentElement.NativeStroke>().associate { source ->

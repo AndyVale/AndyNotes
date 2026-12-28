@@ -48,6 +48,28 @@ fixtures before moving to the next.
    for visual preservation before retirement. PDF cannot preserve full
    editability or pen history.
 
+### Large lasso groups
+
+The original crowded-page benchmark selected only 25 strokes.
+`LassoPerformanceTest.thousandStrokeGroup` selects all 1,000 pressure
+strokes (128 samples each), then alternates five horizontal moves. On the
+TCL tablet the first selection took 214 ms before and 63 ms after the
+change. The benchmark's upper sample (fourth of five) for the first drag
+frame fell from 80 to 20 ms, and release to the committed frame from
+680 to 449 ms. These are short release test runs, excluding storage.
+
+A pressure mesh entirely inside the lasso with no possible edge contact
+can skip outline extraction. A whole display group can translate in place.
+Partial groups and shape changes still redraw. Release uses the two page
+preparation lanes for large selections and still rebuilds moved meshes
+before publication. This remains a noticeable delay. No persisted
+coordinates, undo rules or interchange formats changed.
+
+For physical review, select several lines on Field notes - dense page,
+drag back and forth, release and immediately start another move. Repeat
+with a partial line and a freehand lasso. Check the boundary, cancel a
+move and verify undo and redo.
+
 ### Regional drawing
 
 At constant zoom the renderer translates unchanged complete display

@@ -12,6 +12,65 @@ import org.junit.Test
 
 /** Real native Ink meshes and the same shared pointer filter used by the editor. Disposable pages. */
 class LassoDeviceTest {
+    @Test fun wholeGroupDragReusesRecordingsAndCancelRestoresInk() = fixture { scenario ->
+        var x=0f
+        var y=0f
+        fun frame(action:(InkEditorView)->Unit):Int {
+            val drawn=java.util.concurrent.CountDownLatch(1)
+            scenario.onActivity {
+                val v=it.inkView
+                action(v)
+                v.viewTreeObserver.registerFrameCommitCallback { drawn.countDown() }
+                v.invalidate()
+            }
+            assertTrue(drawn.await(5,java.util.concurrent.TimeUnit.SECONDS))
+            var count=0
+            scenario.onActivity { count=it.inkView.chunkRecordingsForTesting }
+            return count
+        }
+        fun checkInk(dx:Int) {
+            val image=android.graphics.Bitmap.createBitmap(12,12,android.graphics.Bitmap.Config.ARGB_8888)
+            val copied=java.util.concurrent.CountDownLatch(1)
+            var status=-1
+            scenario.onActivity {
+                val loc=IntArray(2)
+                it.inkView.getLocationInWindow(loc)
+                val cx=loc[0]+x.toInt()+dx
+                val cy=loc[1]+y.toInt()
+                android.view.PixelCopy.request(it.window,android.graphics.Rect(cx-6,cy-6,cx+6,cy+6),image,{
+                    status=it;copied.countDown()
+                },it.inkView.handler)
+            }
+            assertTrue(copied.await(5,java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(android.view.PixelCopy.SUCCESS,status)
+            val pixels=IntArray(144)
+            image.getPixels(pixels,0,12,0,0,12,12)
+            image.recycle()
+            assertTrue(pixels.any { android.graphics.Color.blue(it)>android.graphics.Color.red(it)+60 })
+        }
+        val count=frame { v ->
+            x=v.width/2f;y=v.height/2f
+            val center=v.documentPointForTesting(x,y)
+            val group=List(64) { n ->
+                val row=center.second+n-32
+                DocumentElement.InkStroke("s$n",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff193c90,2f,.1f),
+                    listOf(StrokeSample(center.first-24,row,0,.8f),StrokeSample(center.first+24,row,20,.8f)),n.toLong())
+            }
+            v.setPage(blank().copy(layers=listOf(NoteLayer("layer",group))))
+            v.tool=InkTool.LASSO
+            v.setSelectedStrokeIds(group.mapTo(hashSetOf()) { it.id })
+        }
+        checkInk(0)
+        val start=SystemClock.uptimeMillis()
+        assertEquals(count,frame { v ->
+            send(v,MotionEvent.ACTION_DOWN,start,listOf(Contact(1,x,y)))
+            send(v,MotionEvent.ACTION_MOVE,start,listOf(Contact(1,x+160,y)))
+        })
+        checkInk(160)
+        frame { send(it,MotionEvent.ACTION_CANCEL,start,listOf(Contact(1,x+160,y))) }
+        checkInk(0)
+    }
+
     @Test fun largeMoveUsesStagedMeshesWithoutHidingThePage() = fixture { scenario ->
         var rebuild:Boolean?=null
         scenario.onActivity { activity ->
