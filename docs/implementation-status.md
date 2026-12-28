@@ -9,6 +9,7 @@ the build they evaluated. A passing test does not grant product approval.
 | Pages | Single page by default or Scroll pages in Settings, two-finger pan and zoom, cross-page lasso moves and page-local text drafts | The continuous-page device suite checks page identity, cancellation, draft safety, mixed PDF pages and bounded preparation. Physical Scroll pages and palm checks passed in the proof app. The user confirmed the [cross-page flicker fix](imported-lasso-loading.md#cross-page-moves-in-scroll-pages). |
 | Ink | [Fixed width, pressure and highlighting](writing-tools.md), [patterns](pen-line-styles.md) and [Magic pen](magic-pen.md) with retained source samples | Device tests cover pending geometry, stale recognition results and freehand fallback. Magic pen recognizes shapes. Handwriting search is a separate future feature. |
 | Text | The Text tool selects PDF text and creates rectangular Plain or Markdown fields. Markdown includes offline LaTeX. | [Text fixtures](../testing/text/README.md) and [math checks](../testing/math/README.md) document rendering limits. General rich-text editing remains deferred. |
+| Images | New Xournal++ imports share one private PNG per distinct source in a note. | [Image storage](image-storage.md) covers recovery, visual comparison and the temporary format transition. The Image tool and library conversion are pending. |
 | PDF | Managed import and [single-note export](pdf-backend.md) in two modes | Provider reads are cancellable. A failed export may leave a partial destination under user control. Bulk PDF export remains planned. |
 | Xournal++ 1.3.8 | [Subset import](xopp-import.md) and [single-note editable export](xopp-export.md) with dependencies and optional companion restoration | The user successfully exported and reimported their example. The [desktop evidence](../testing/xopp/export-evidence/README.md) covers a defined subset. ZIP import, multi-note and whole-library project transfer remain open. |
 
@@ -41,8 +42,8 @@ fixtures before moving to the next.
 10. **Persistence.** Measure incremental saves and inactive session memory.
    Preserve undo across note switches while the process lives. Keep undo
    in memory and make each durable save independent of shutdown callbacks.
-11. **Release storage verification.** The app uses one manifest, binary
-   page and draft format. Check every retained revision, editable content,
+11. **Release storage verification.** This review covered the storage format
+   before image references. Check every retained revision, editable content,
    page geometry, library placements and managed assets before publication.
 
 ### Incremental saves and inactive sessions
@@ -529,7 +530,9 @@ dots on a small selection. Lasso already picked the nearest corner.
 
 ## Release storage
 
-The [storage contract](storage-and-formats.md) specifies one format.
+This audit of the [storage contract](storage-and-formats.md) predates
+[per-note PNG storage](image-storage.md). Repeat the audit on converted
+copies before replacing any existing library.
 The TCL audit verified 27 notes, 81 revisions, 705 page instances and
 three referenced assets. Two independent recovery snapshots passed the
 same checks. The 31 available handwriting previews matched pixel for pixel.
