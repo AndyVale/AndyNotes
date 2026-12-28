@@ -38,6 +38,7 @@ include(
     ":data:library",
     ":data:transfer",
     ":format:xopp",
+    ":engine:image",
     ":engine:ink",
     ":engine:recognition",
     ":engine:pdf",

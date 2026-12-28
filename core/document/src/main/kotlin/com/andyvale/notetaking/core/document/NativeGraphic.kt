@@ -2,7 +2,16 @@ package com.andyvale.notetaking.core.document
 
 import kotlinx.serialization.Serializable
 
-@Serializable enum class NativeGraphicKind { PNG_IMAGE, PDF_FORMULA, FILLED_RECTANGLE }
+@Serializable enum class NativeGraphicKind { PNG_IMAGE, PDF_FORMULA, FILLED_RECTANGLE, STILL_IMAGE;
+
+    /** Imported PNGs retain their original explicit bounds. Device images fit inside a frame. */
+    val isImage get() = this == PNG_IMAGE || this == STILL_IMAGE
+}
+
+val NoteDocument.containsDeviceImages: Boolean
+    get() = pages.any { page -> page.layers.any { layer ->
+        layer.elements.any { it is DocumentElement.NativeGraphic && it.kind == NativeGraphicKind.STILL_IMAGE }
+    } }
 
 /** Encoded bytes are source data. Decoding/validation/rendering belongs to background adapters. */
 fun DocumentElement.NativeGraphic.requireValid(): DocumentElement.NativeGraphic = apply {

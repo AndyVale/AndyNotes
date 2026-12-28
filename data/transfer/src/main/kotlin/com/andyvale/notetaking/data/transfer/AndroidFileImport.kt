@@ -212,6 +212,7 @@ class AndroidFileImport @Inject constructor(
                                         is DocumentElement.NativeStroke->{ samples+=value.points.size+(value.sourceInk?.samples?.size ?: 0)+(value.recognition?.original?.samples?.size ?: 0);restoredPreparation+=2048L+value.points.size*512L }
                                         is DocumentElement.TextElement->{restoredPreparation+=2048L+value.text.length*80L;typesetter.prepare(value)}
                                         is DocumentElement.NativeGraphic-> {
+                                            requireInput(value.kind != NativeGraphicKind.STILL_IMAGE, ImportProblem.INVALID)
                                             restoredPreparation+=if(value.kind==NativeGraphicKind.PNG_IMAGE) {
                                                 val bitmap=NativeGraphicRenderer.decodePng(value.asset.copyBytes())
                                                 try { bitmap.allocationByteCount.toLong()+2048 } finally { bitmap.recycle() }

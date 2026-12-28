@@ -83,6 +83,23 @@ internal class GrantedInputIo(context:Context) {
         }
         GrantedInput(uri,name,prefix)
     }
+    suspend fun readImage(token: String, limit: Int): ByteArray = run { cancellation, active, track ->
+        val uri = Uri.parse(token)
+        requireInput(uri.scheme == "content" && !uri.authority.isNullOrBlank(), ImportProblem.PICKER)
+        readAsset(uri, cancellation, track) { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                active()
+                val count = input.read(buffer)
+                if (count < 0) break
+                requireInput(count <= limit - output.size(), ImportProblem.INPUT_SIZE)
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
+        }
+    }
+
     suspend fun copy(input:GrantedInput,destination:File):String = run { cancellation,active,track ->
         val digest=MessageDigest.getInstance("SHA-256")
         readAsset(input.uri, cancellation, track) { source ->

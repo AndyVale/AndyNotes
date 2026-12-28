@@ -28,6 +28,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":engine:image"))
     api(project(":core:document"))
     implementation(project(":engine:text"))
     implementation(project(":engine:pdf"))

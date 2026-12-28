@@ -1,6 +1,7 @@
 package com.andyvale.notetaking.engine.ink
 
 import android.content.Context
+import com.andyvale.notetaking.engine.image.StillImage
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -24,6 +25,8 @@ import kotlinx.coroutines.withContext
 /** Derived appearance; only its owning editor's preload budget retains this handle. */
 class PreparedNativeGraphic internal constructor(internal val source:DocumentElement.NativeGraphic, private val bitmap:Bitmap?,internal val previewPixels:Int=2048) {
     private val bounds=RectF(source.xPoints,source.yPoints,source.xPoints+source.widthPoints,source.yPoints+source.heightPoints)
+    private val picture = if (source.kind == NativeGraphicKind.STILL_IMAGE && bitmap != null)
+        StillImage.fit(bounds, bitmap.width, bitmap.height) else bounds
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     val estimatedBytes:Long get()=(bitmap?.allocationByteCount?.toLong() ?: 0L)+256L
     internal fun withSource(value:DocumentElement.NativeGraphic)=PreparedNativeGraphic(value,bitmap,previewPixels)
@@ -33,7 +36,7 @@ class PreparedNativeGraphic internal constructor(internal val source:DocumentEle
             if(rectangle.strokeWidthPoints>0) { paint.style=Paint.Style.STROKE;paint.color=rectangle.colorArgb.toInt();paint.strokeWidth=rectangle.strokeWidthPoints;canvas.drawRect(bounds,paint) }
             return
         }
-        canvas.drawBitmap(requireNotNull(bitmap),null,bounds,paint)
+        canvas.drawBitmap(requireNotNull(bitmap),null,picture,paint)
     }
 }
 
@@ -53,6 +56,7 @@ class NativeGraphicRenderer(context:Context) {
             check(bytes.size in 1..12*1024*1024) { "The imported image exceeds the supported size." }
             val bitmap=when(source.kind) {
                 NativeGraphicKind.PNG_IMAGE -> decodePng(bytes)
+                NativeGraphicKind.STILL_IMAGE -> StillImage.decode(bytes, resolution)
                 NativeGraphicKind.PDF_FORMULA -> renderPdf(bytes,resolution)
                 NativeGraphicKind.FILLED_RECTANGLE -> error("Rectangle has no image bytes")
             }

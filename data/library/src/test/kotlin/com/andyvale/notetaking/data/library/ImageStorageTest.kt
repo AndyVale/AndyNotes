@@ -140,6 +140,21 @@ class ImageStorageTest {
         assertEquals(1, root.resolve("doc/revisions").listFiles()!!.size)
     }
 
+    @Test fun addingADeviceImageToAnExistingNoteSharesOriginalAndKeepsRecovery(): Unit = runBlocking {
+        val store = store()
+        store.write(blank)
+        val image = photo.copy(kind = NativeGraphicKind.STILL_IMAGE)
+        val inserted = note(image, 1)
+        store.write(inserted)
+        assertEquals(inserted, store().load("doc"))
+        assertEquals(1, source().parentFile.listFiles()!!.size)
+        val moved = note(image.copy(xPoints = 60f), 2)
+        store.write(moved)
+        assertEquals(moved, store().load("doc"))
+        assertTrue(source().delete())
+        assertEquals(blank, store().load("doc"))
+    }
+
     @Test fun invalidAssetPathsCannotBeResolved() {
         val images = NoteImageFiles(root)
         for (digest in listOf("../other", "/tmp/file", "a".repeat(65), "g".repeat(64))) {

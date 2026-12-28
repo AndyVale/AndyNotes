@@ -28,7 +28,7 @@ internal object PageBinaryCodec {
         val images = linkedSetOf<String>()
         if (linkImages) {
             for (layer in layers) for (element in layer.elements) {
-                if (element is DocumentElement.NativeGraphic && element.kind == NativeGraphicKind.PNG_IMAGE) {
+                if (element is DocumentElement.NativeGraphic && element.kind.isImage) {
                     images += element.asset.sha256
                 }
             }
@@ -53,7 +53,7 @@ internal object PageBinaryCodec {
                         output.writeFloat(element.xPoints);output.writeFloat(element.yPoints)
                         output.writeFloat(element.widthPoints);output.writeFloat(element.heightPoints)
                         output.writeInt(element.kind.ordinal)
-                        if (linkImages && element.kind == NativeGraphicKind.PNG_IMAGE) {
+                        if (linkImages && element.kind.isImage) {
                             output.writeUTF(element.asset.sha256)
                         } else {
                             val asset = element.rectangle?.let { kotlinx.serialization.json.Json.encodeToString(it) }
@@ -244,7 +244,7 @@ internal object PageBinaryCodec {
                 if(tag==3) {
                     val x=buffer.float;val y=buffer.float;val width=buffer.float;val height=buffer.float
                     val kind = NativeGraphicKind.entries[buffer.int]
-                    if (kind == NativeGraphicKind.PNG_IMAGE && version == IMAGE_VERSION) {
+                    if (kind.isImage && version == IMAGE_VERSION) {
                         val digest = text()
                         check(digest in blob.images)
                         usedImages += digest

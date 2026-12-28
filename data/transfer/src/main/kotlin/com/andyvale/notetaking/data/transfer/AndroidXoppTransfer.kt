@@ -22,6 +22,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToStream
 
+internal const val DEVICE_IMAGE_EXPORT_NOTICE = "Export is unavailable for notes with device images until private image data can be removed safely."
+
 @Module @InstallIn(SingletonComponent::class)
 abstract class XoppTransferModule { @Binds abstract fun xopp(implementation:AndroidXoppTransfer):XoppTransfer }
 
@@ -43,6 +45,7 @@ class AndroidXoppTransfer @Inject constructor(@ApplicationContext private val co
                     val job=currentCoroutineContext();val started=System.nanoTime()
                     fun active() { job.ensureActive();require(System.nanoTime()-started<120_000_000_000L) { "XOPP preparation exceeded its time limit." } }
                     val document=snapshot.document
+                    check(!document.containsDeviceImages) { DEVICE_IMAGE_EXPORT_NOTICE }
                     val stem=document.title.replace(Regex("[^\\p{L}\\p{N} _.-]"),"_").trim().take(80).trim('.',' ').ifEmpty { "Note" }
                     // Native attachment reference stays ASCII; the sidecar follows the main XOPP basename.
                     val main=File(work,"$stem.xopp");val background=File(work,"$stem.xopp.bg.pdf")

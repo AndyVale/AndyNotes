@@ -56,6 +56,7 @@ internal class XoppProjection(context:Context,private val active:()->Unit) {
             is DocumentElement.NativeGraphic -> {
                 val b=XoppBounds(value.xPoints,value.yPoints,value.xPoints+value.widthPoints,value.yPoints+value.heightPoints)
                 listOf(when(value.kind) {
+                    NativeGraphicKind.STILL_IMAGE -> error(DEVICE_IMAGE_EXPORT_NOTICE)
                     NativeGraphicKind.PNG_IMAGE->XoppElement.Image(b,value.asset.copyBytes())
                     NativeGraphicKind.PDF_FORMULA->XoppElement.Formula(requireNotNull(value.source),b,value.asset.copyBytes())
                     NativeGraphicKind.FILLED_RECTANGLE->requireNotNull(value.rectangle).let { XoppElement.Rectangle(b,rgba(it.colorArgb),it.fillOpacity,it.strokeWidthPoints) }

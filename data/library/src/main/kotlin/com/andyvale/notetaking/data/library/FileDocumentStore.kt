@@ -88,23 +88,25 @@ internal class FileDocumentStore(
         val directory = revisionsDirectory(document.id).apply { check(mkdirs() || isDirectory) }
         val note = checkNotNull(directory.parentFile)
         val previous = synchronized(pageCache) { pageCache[document.id] }.orEmpty()
-        // New imports and fresh conversion copies use references. Never migrate a live
-        // inline PNG note as a side effect of editing it before the verified cutover.
-        // A recovered note may have a damaged newest manifest. Use its verified pages
-        // to restore a missing source directory without reading that manifest again.
-        val images by lazy(LazyThreadSafetyMode.NONE) {
-            val linked = File(note, "images").isDirectory || previous.values.any { !it.blob?.images.isNullOrEmpty() }
-            if (linked || revisionFiles(directory).isEmpty()) NoteImageFiles(note, verifiedImages) else null
-        }
-        var sources: NoteImageFiles? = null
+        val assets = linkedMapOf<String, com.andyvale.notetaking.core.document.GraphicAsset>()
+        var deviceImages = false
         for (page in document.pages) for (layer in page.layers) for (element in layer.elements) {
             check(elementIds.add(element.id)) { "Duplicate stroke identity." }
-            if (element is DocumentElement.NativeGraphic && element.kind == NativeGraphicKind.PNG_IMAGE) {
-                sources = images
-                sources?.store(element.requireValid().asset)
+            if (element is DocumentElement.NativeGraphic && element.kind.isImage) {
+                val asset = element.requireValid().asset
+                assets[asset.sha256] = asset
+                if (element.kind == NativeGraphicKind.STILL_IMAGE) deviceImages = true
             }
         }
-        sources?.sync(directorySync)
+        // Keep inline notes unchanged until the writer explicitly inserts a device image.
+        // Leave the original revisions and unchanged page blobs intact.
+        val linked = assets.isNotEmpty() && (deviceImages || File(note, "images").isDirectory ||
+            previous.values.any { !it.blob?.images.isNullOrEmpty() } || revisionFiles(directory).isEmpty())
+        if (linked) {
+            val sources = NoteImageFiles(note, verifiedImages)
+            assets.values.forEach(sources::store)
+            sources.sync(directorySync)
+        }
         val blobs=File(note,"pages").apply { check(mkdirs() || isDirectory) }
         val references=linkedMapOf<String,PageBlob?>()
         document.pages.forEach { page ->
@@ -116,7 +118,7 @@ internal class FileDocumentStore(
                 else -> {
                     val pending=File(blobs,".${UUID.randomUUID()}.tmp")
                     try {
-                        val blob=PageBinaryCodec.write(pending, page.layers, linkImages = sources != null)
+                        val blob=PageBinaryCodec.write(pending, page.layers, linkImages = linked)
                         val target=File(blobs,blob.sha256+".page")
                         if(target.exists())PageBinaryCodec.verify(target,blob)
                         else { check(pending.renameTo(target));PageBinaryCodec.verify(target,blob) }
@@ -129,7 +131,11 @@ internal class FileDocumentStore(
         directorySync(checkNotNull(directory.parentFile))
         directorySync(rootDirectory)
         val envelope = StoredDocumentEnvelope(
-            schemaVersion = if (sources == null) CURRENT_SCHEMA_VERSION else IMAGE_SCHEMA_VERSION,
+            schemaVersion = when {
+                deviceImages -> DEVICE_IMAGE_SCHEMA_VERSION
+                references.values.any { !it?.images.isNullOrEmpty() } -> IMAGE_SCHEMA_VERSION
+                else -> CURRENT_SCHEMA_VERSION
+            },
             document = metadata,
             pageBlobs = references,
         )
@@ -241,7 +247,7 @@ internal class FileDocumentStore(
         files.forEach { file ->
             try {
                 val version=storageVersion(file)
-                if(version != CURRENT_SCHEMA_VERSION && version != IMAGE_SCHEMA_VERSION)throw UnsupportedStorageVersionException("Unsupported note storage format.")
+                if(version !in CURRENT_SCHEMA_VERSION..DEVICE_IMAGE_SCHEMA_VERSION)throw UnsupportedStorageVersionException("Unsupported note storage format.")
                 check(file.length() in 1..MAX_MANIFEST_BYTES)
                 val summary=file.inputStream().buffered().use { json.decodeFromStream(SummaryEnvelope.serializer(),it) }.document
                 check(summary.id==documentId && summary.revision>=0 && summary.title.isNotBlank())
@@ -256,10 +262,10 @@ internal class FileDocumentStore(
         if(file.length() !in 1..MAX_MANIFEST_BYTES)throw StorageCorruptionException("Saved note size is invalid.")
         try {
             val version=storageVersion(file)
-            if(version != CURRENT_SCHEMA_VERSION && version != IMAGE_SCHEMA_VERSION)throw UnsupportedStorageVersionException("This note was written by an unsupported storage version.")
+            if(version !in CURRENT_SCHEMA_VERSION..DEVICE_IMAGE_SCHEMA_VERSION)throw UnsupportedStorageVersionException("This note was written by an unsupported storage version.")
             return json.decodeFromString(StoredDocumentEnvelope.serializer(),file.readText()).also {
                 check(it.schemaVersion == version)
-                check((version == IMAGE_SCHEMA_VERSION) == it.pageBlobs.values.any { blob -> !blob?.images.isNullOrEmpty() })
+                check((version >= IMAGE_SCHEMA_VERSION) == it.pageBlobs.values.any { blob -> !blob?.images.isNullOrEmpty() })
             }
         } catch(e:UnsupportedStorageVersionException) { throw e }
         catch(e:StorageCorruptionException) { throw e }
@@ -390,6 +396,7 @@ internal class FileDocumentStore(
         const val MAX_PAGES = 10_000
         const val CURRENT_SCHEMA_VERSION = 15
         const val IMAGE_SCHEMA_VERSION = 16
+        const val DEVICE_IMAGE_SCHEMA_VERSION = 17
         const val MAX_MANIFEST_BYTES = 16 * 1024 * 1024
         const val RETAINED_REVISIONS = 3
         const val RETAINED_CORRUPT_REVISIONS = 1

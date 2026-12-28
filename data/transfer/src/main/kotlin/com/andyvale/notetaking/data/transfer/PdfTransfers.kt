@@ -116,6 +116,7 @@ class AndroidPdfTransfer @Inject constructor(
                 progress(PdfProgress("Waiting for the note to finish saving…"))
                 captured=checkNotNull(repository.pdfExportSnapshot(documentId)) { "The note is unavailable." }
                 val document=checkNotNull(captured).document
+                if (document.containsDeviceImages) return@withContext PdfExportOutcome.Failed(DEVICE_IMAGE_EXPORT_NOTICE)
                 val references=document.pages.mapNotNull { (it.background as? PageBackground.Pdf)?.asset }.distinct()
                 check(references.size<=1) { "Multiple PDF sources are not supported yet." }
                 // A descriptor lease remains valid if the note is deleted during export.
