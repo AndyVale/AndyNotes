@@ -82,6 +82,13 @@ class SessionPersistenceDeviceTest {
             assertTrue(returned.undo() is CommandSubmission.Accepted)
             val durable = checkNotNull(repo.durableSnapshot("note-0"))
             assertEquals(502, durable.pages.first().layers.single().elements.size)
+            // Collection timing belongs to ART. Exercise the reload path when it ran.
+            val reclaimed = readers.indexOfFirst { it.get() == null }
+            if (reclaimed >= 0) {
+                val restored = open(reclaimed + 1).state.value
+                assertFalse(restored.canUndo)
+                assertEquals(note(reclaimed + 1), restored.document)
+            }
             job.cancelAndJoin()
             val reopened = checkNotNull(FileDocumentStore(root, Dispatchers.IO).load("note-0"))
             assertEquals(durable, reopened)

@@ -45,6 +45,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -65,7 +66,9 @@ internal class DefaultDocumentRepository @Inject constructor(
     private val textDrafts: com.andyvale.notetaking.core.contracts.TextDraftRepository? = null,
 ) : DocumentRepository {
     private val repositoryMutex = Mutex()
-    private val sessions = mutableMapOf<String, DefaultDocumentSession>()
+    // Readers own their session. The application scope owns verification until it
+    // finishes and the save loop from the first edit until deletion or process exit.
+    private val sessions = mutableMapOf<String, WeakReference<DefaultDocumentSession>>()
     private val summaries = mutableMapOf<String, DocumentSummary>()
     private var index = LibraryIndex()
     private var recoveredAssets=false
@@ -430,7 +433,7 @@ internal class DefaultDocumentRepository @Inject constructor(
         } catch (_: Exception) {
             return@withLock DeleteLibraryItemsOutcome.Failed("Nothing was deleted because the library change could not be saved.")
         }
-        documentIds.mapNotNull { sessions.remove(it) }.forEach { it.closeForDeletion() }
+        documentIds.mapNotNull { sessions.remove(it)?.get() }.forEach { it.closeForDeletion() }
         documentIds.forEach(summaries::remove)
         publishLibrary()
         val failedCleanup = mutableSetOf<String>()
@@ -472,7 +475,7 @@ internal class DefaultDocumentRepository @Inject constructor(
             )
         }
 
-        sessions.remove(documentId)?.closeForDeletion()
+        sessions.remove(documentId)?.get()?.closeForDeletion()
         summaries.remove(documentId)
         publishLibrary()
 
@@ -536,7 +539,7 @@ internal class DefaultDocumentRepository @Inject constructor(
             )
         }
 
-        documentIds.mapNotNull { sessions.remove(it) }.forEach { session ->
+        documentIds.mapNotNull { sessions.remove(it)?.get() }.forEach { session ->
             session.closeForDeletion()
         }
         documentIds.forEach(summaries::remove)
@@ -579,7 +582,7 @@ internal class DefaultDocumentRepository @Inject constructor(
         if (documentId in index.deletedDocumentIds || documentId !in summaries) {
             return OpenDocumentOutcome.Failed("The note no longer exists.")
         }
-        sessions[documentId]?.let { return OpenDocumentOutcome.Opened(it) }
+        sessions[documentId]?.get()?.let { return OpenDocumentOutcome.Opened(it) }
         val opening = try {
             store.open(documentId)
         } catch (cancellation: CancellationException) {
@@ -609,7 +612,7 @@ internal class DefaultDocumentRepository @Inject constructor(
                 }
             },
         )
-        sessions[documentId] = session
+        sessions[documentId] = WeakReference(session)
         return OpenDocumentOutcome.Opened(session)
     }
 
@@ -684,7 +687,7 @@ private class DefaultDocumentSession(
     opening: Opening,
     private val edits:DocumentEditIndex,
     private val store: DocumentStore,
-    applicationScope: CoroutineScope,
+    private val applicationScope: CoroutineScope,
     private val currentTime: CurrentTime,
     private val onDurable: (NoteDocument) -> Unit,
 ) : DocumentSession {
@@ -716,10 +719,8 @@ private class DefaultDocumentSession(
         ),
     )
     override val state: StateFlow<DocumentSessionState> = mutableState.asStateFlow()
-    private val saveJob: Job = applicationScope.launch {
-        if(verifying) verifyOpening(opening)
-        for (snapshot in saves) persist(snapshot)
-    }
+    private var saveJob: Job? = null
+    private val verificationJob = if (verifying) applicationScope.launch { verifyOpening(opening) } else null
 
     private suspend fun verifyOpening(opening:Opening) {
         while(true) {
@@ -776,7 +777,7 @@ private class DefaultDocumentSession(
                     durableDocument=complete
                     verifying=false
                     mutableState.value=current.copy(verificationPending=false)
-                    if(document.revision!=complete.revision)check(saves.trySend(document).isSuccess)
+                    if(document.revision!=complete.revision)check(queue(document))
                     return
                 }
             }
@@ -784,7 +785,16 @@ private class DefaultDocumentSession(
         }
     }
 
-    private fun queue(snapshot:NoteDocument)=verifying || saves.trySend(snapshot).isSuccess
+    /** Called under lock. During verification finishOpening queues the latest complete revision. */
+    private fun queue(snapshot: NoteDocument): Boolean {
+        if (verifying) return true
+        if (saveJob == null) {
+            saveJob = applicationScope.launch {
+                for (revision in saves) persist(revision)
+            }
+        }
+        return saves.trySend(snapshot).isSuccess
+    }
 
 
     suspend fun durableSnapshot(): NoteDocument {
@@ -898,7 +908,8 @@ private class DefaultDocumentSession(
             deleted = true
             mutableState.value=mutableState.value.copy(saveStatus=SaveStatus.FAILED)
         }
-        saveJob.cancelAndJoin()
+        verificationJob?.cancelAndJoin()
+        saveJob?.cancelAndJoin()
     }
 
     private suspend fun persist(snapshot: NoteDocument) {

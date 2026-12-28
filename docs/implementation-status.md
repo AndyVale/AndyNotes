@@ -14,7 +14,7 @@ the build they evaluated. A passing test does not grant product approval.
 
 ## Storage and rendering performance roadmap
 
-Milestones 1–8 are approved and milestone 9 is in review. Review each against the same tablet
+Milestones 1–9 are approved and milestone 10 is in review. Review each against the same tablet
 fixtures before moving to the next.
 
 1. **Binary stroke storage.** Replace embedded stroke and recognition JSON,
@@ -47,6 +47,35 @@ fixtures before moving to the next.
    verification. If conversion proves infeasible, offer explicit PDF export
    for visual preservation before retirement. PDF cannot preserve full
    editability or pen history.
+
+### Incremental saves and inactive sessions
+
+The store now budgets weak page-record references by page count (10,000
+across documents) instead of evicting an entire note after eight others.
+An unchanged layer list can reuse its existing blob. A changed page still
+writes a complete binary record. The manifest, verification, sync and
+recovery rules are unchanged.
+
+A verified, unedited session can be collected once readers let go.
+Verification runs in application scope. A first edit starts the long-lived
+save worker once verification permits writing. This keeps edits and undo
+available across note switches while the process lives. Reopening a
+reclaimed note reads it from disk. Memory can still grow with the number
+of edited documents. Durability requires a successful save, independent
+of closing the editor.
+
+`SessionPersistenceDeviceTest` uses ten synthetic notes with eight pages
+each, 500 strokes per page and 67 samples per stroke. On the TCL release
+test, a single stroke on returning to the first note took 168 ms from
+submission to durability before the changes and 50 and 28 ms in two final
+runs. After requesting garbage collection, process PSS fell from 107 MiB
+to about 33 MiB. Eight of nine read-only sessions were reclaimed in both
+runs. Collection timing and memory readings vary. These are storage tests,
+excluding editor and rendering caches.
+
+For review, edit a dense note, visit other notes, return and undo. After
+the saved indicator appears, restart the app and check the last saved
+content. Undo history is process-local.
 
 ### Adaptive scheduling
 
