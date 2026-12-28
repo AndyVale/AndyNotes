@@ -31,11 +31,40 @@ data class StrokeTransform(
     val tx: Float get() = centerX+dx-a*centerX-b*centerY
     val ty: Float get() = centerY+dy-c*centerX-d*centerY
 
+    val isTranslation: Boolean get() = scale == 1f && radians == 0f && !mirrorX && !mirrorY &&
+        stretchX == 1f && stretchY == 1f
+
     fun apply(stroke: DocumentElement.InkStroke): DocumentElement.InkStroke {
         val a=this.a;val b=this.b;val c=this.c;val d=this.d;val tx=this.tx;val ty=this.ty
+        if (isTranslation && tx.isFinite() && ty.isFinite()) {
+            val previous = stroke.samples as? TranslatedSamples
+            val x = (previous?.dx ?: 0f) + tx
+            val y = (previous?.dy ?: 0f) + ty
+            // Below half the spacing at Float.MAX_VALUE, adding a displacement
+            // cannot overflow any finite input. Extreme transforms use full validation.
+            val limit = Math.ulp(Float.MAX_VALUE) / 2f
+            if (kotlin.math.abs(x) < limit && kotlin.math.abs(y) < limit) {
+                val source = previous?.source ?: stroke.samples
+                return stroke.copy(samples = TranslatedSamples(source, x, y)).also {
+                    it.samplesValidated = stroke.samplesValidated
+                }
+            }
+        }
         return stroke.copy(
             brush=stroke.brush.copy(sizePoints=stroke.brush.sizePoints*scale,epsilonPoints=stroke.brush.epsilonPoints*scale),
             samples=stroke.samples.map { it.copy(xPoints=a*it.xPoints+b*it.yPoints+tx,yPoints=c*it.xPoints+d*it.yPoints+ty) },
         )
+    }
+}
+
+/** One immutable offset per moved stroke. Readers including the binary writer see final coordinates. */
+private class TranslatedSamples(
+    val source: List<StrokeSample>,
+    val dx: Float,
+    val dy: Float,
+) : AbstractList<StrokeSample>(), RandomAccess {
+    override val size get() = source.size
+    override fun get(index: Int): StrokeSample = source[index].let {
+        it.copy(xPoints = it.xPoints + dx, yPoints = it.yPoints + dy)
     }
 }

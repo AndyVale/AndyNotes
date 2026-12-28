@@ -12,6 +12,7 @@ import com.andyvale.notetaking.core.document.NotePage
 import com.andyvale.notetaking.core.document.PageBackground
 import com.andyvale.notetaking.core.document.PaperSettings
 import com.andyvale.notetaking.core.document.StrokeSample
+import com.andyvale.notetaking.core.document.StrokeTransform
 import com.andyvale.notetaking.core.document.applyCommand
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -30,6 +31,21 @@ import org.robolectric.annotation.Config
 class FileDocumentStoreTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
+    @Test fun repeatedMovesFromPackedSamplesPersistFinalCoordinates() = runTest {
+        val store = FileDocumentStore(temporaryFolder.newFolder(), StandardTestDispatcher(testScheduler), {})
+        val first = addStroke(blankDocument(), "ink", 0)
+        store.write(first)
+        val reopened = checkNotNull(store.load(first.id))
+        fun NoteDocument.ink() = pages.single().layers.single().elements.single() as DocumentElement.InkStroke
+        val original = reopened.ink()
+        val moved = StrokeTransform(dx = 8f, dy = -3f).apply(StrokeTransform(dx = -1f, dy = 4f).apply(original))
+        val command = DocumentCommand.EditStrokes("move", "page", mapOf("ink" to original), mapOf("ink" to moved))
+        val result = reopened.applyCommand(command, updatedAtEpochMillis = 3) as CommandResult.Applied
+        store.write(result.document)
+        assertEquals(StrokeSample(17f, 11f, 0, pressure = 0.5f), checkNotNull(store.load(first.id)).ink().samples.single())
+        assertEquals(10f, original.samples.single().xPoints)
+    }
+
     @Test fun previewIdentityFollowsVerifiedBytesAndDropsOnEdit()=runTest {
         val store=FileDocumentStore(temporaryFolder.newFolder(),StandardTestDispatcher(testScheduler),{})
         val first=addStroke(blankDocument(),"first",0)
