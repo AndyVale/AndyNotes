@@ -45,7 +45,7 @@ class TextElementsTest {
         assertTrue(runCatching { text.copy(text="\uDC00").requireValid() }.isFailure)
         assertEquals("Supplementary 𝛼",text.copy(text="Supplementary 𝛼").requireValid().text)
     }
-    @Test fun textFieldFontControlsAndLegacyNoOpAreIndependentOfViewport() {
+    @Test fun textFieldFontControlsAndUnwrappedNoOpAreIndependentOfViewport() {
         val style=TextStyle(sizePoints=18.5f)
         assertEquals(19.43f,style.stepFont(true,true).sizePoints,.001f)
         assertEquals(17.58f,style.stepFont(true,false).sizePoints,.001f)

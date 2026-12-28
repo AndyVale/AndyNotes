@@ -2,7 +2,7 @@ package com.andyvale.notetaking.engine.ink
 
 import kotlin.math.PI
 
-/** Ink requires [0, 2π). Wrapping at the adapter also keeps legacy saved raw angles renderable. */
+/** Ink requires [0, 2π). Wrapping at the adapter also keeps signed raw angles renderable. */
 internal fun normalizedInkOrientation(value:Float):Float {
     val turn=(2*PI).toFloat()
     val wrapped=((value.toDouble()%turn+turn)%turn).toFloat()

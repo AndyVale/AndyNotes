@@ -28,7 +28,7 @@ class PageLoadPerformanceTest {
             ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
                 instrumentation.waitForIdleSync()
                 scenario.onActivity { activity ->
-                    Trace.beginSection(if(prepared) "Ink.loadPreparedMain" else "Ink.loadLegacyMain")
+                    Trace.beginSection(if(prepared) "Ink.loadPreparedMain" else "Ink.loadSynchronousMain")
                     val before=System.nanoTime()
                     if(meshes==null)activity.inkView.setPage(page) else activity.inkView.publishPreparedPage(page,meshes,emptySet())
                     mainMillis=(System.nanoTime()-before)/1000000.0

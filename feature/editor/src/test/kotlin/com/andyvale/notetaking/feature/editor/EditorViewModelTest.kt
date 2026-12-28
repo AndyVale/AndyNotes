@@ -584,8 +584,8 @@ class EditorViewModelTest {
         assertEquals(0,session.state.value.document.revision)
         vm.cancelTextDraft();assertEquals(1,leave)
     }
-    @Test fun automaticLeaveRetainsLegacyNoOpAndDeletingTextIsOneUndoableEdit()=runTest(dispatcher.scheduler) {
-        val old=DocumentElement.TextElement("old","Legacy",com.andyvale.notetaking.core.document.TextStyle(),1f,2f,60f,15f)
+    @Test fun automaticLeaveRetainsUnwrappedNoOpAndDeletingTextIsOneUndoableEdit()=runTest(dispatcher.scheduler) {
+        val old=DocumentElement.TextElement("old","Unwrapped",com.andyvale.notetaking.core.document.TextStyle(),1f,2f,60f,15f)
         val document=blankDocument().let { it.copy(pages=listOf(it.pages.single().copy(layers=listOf(com.andyvale.notetaking.core.document.NoteLayer("layer",listOf(old)))))) }
         val session=FakeDocumentSession(document);val prefs=FakeColorPreferences()
         val vm=EditorViewModel("document",FakeRepository(session),SequenceIds(),prefs,
@@ -715,7 +715,7 @@ class EditorViewModelTest {
     }
 
     @Test fun emptyAndUnchangedVisitsDoNotWaitForAnUnrelatedPendingSave()=runTest(dispatcher.scheduler) {
-        val old=DocumentElement.TextElement("old","Legacy",com.andyvale.notetaking.core.document.TextStyle(),1f,2f,60f,15f)
+        val old=DocumentElement.TextElement("old","Unwrapped",com.andyvale.notetaking.core.document.TextStyle(),1f,2f,60f,15f)
         val document=blankDocument().let { it.copy(revision=1,pages=listOf(it.pages.single().copy(layers=listOf(com.andyvale.notetaking.core.document.NoteLayer("layer",listOf(old)))))) }
         val session=FakeDocumentSession(document,autoSave=false)
         session.state.value=session.state.value.copy(durableRevision=0,saveStatus=SaveStatus.SAVING)

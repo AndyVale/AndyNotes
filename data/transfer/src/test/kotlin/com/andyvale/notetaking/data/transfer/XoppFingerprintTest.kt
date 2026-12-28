@@ -21,8 +21,8 @@ class XoppFingerprintTest {
         assertEquals(original,projectionFingerprint(page.copy(layers=listOf(XoppLayer("Layer",listOf(first.copy(rgba="#123456FF"),second)))),null))
     }
     @Test fun companionRetainsClosedHeadsAndReadsUnversionedRecordsAsVersionOne() {
-        val legacy=Json.decodeFromString<XoppCompanion>("""{"revision":7,"pages":[]}""")
-        assertEquals(1,legacy.version)
+        val untaggedCompanion=Json.decodeFromString<XoppCompanion>("""{"revision":7,"pages":[]}""")
+        assertEquals(1,untaggedCompanion.version)
         val source=DocumentElement.InkStroke("pen",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff123456,1f,.01f),
             listOf(StrokeSample(0f,20f,0,.2f),StrokeSample(100f,20f,100,.8f)),1)
         val geometry=ShapeGeometry(ShapeKind.ARROW,listOf(NativePoint(0f,20f),NativePoint(100f,20f),

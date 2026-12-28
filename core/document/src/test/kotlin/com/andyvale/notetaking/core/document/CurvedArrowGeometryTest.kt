@@ -34,9 +34,9 @@ class CurvedArrowGeometryTest {
             assertEquals(original.visibleMarks(),original.vectorPaths().flatMap { it.visibleMarks() })
         }
     }
-    @Test fun legacyArrowJsonDefaultsToItsExactOriginalProjection() {
-        val legacy="""{"kind":"ARROW","anchors":[{"x":0,"y":50},{"x":140,"y":50},{"x":100,"y":20},{"x":110,"y":90}]}"""
-        val shape=Json.decodeFromString<ShapeGeometry>(legacy)
+    @Test fun anchorOnlyArrowJsonDefaultsToItsExactOriginalProjection() {
+        val anchorsOnly="""{"kind":"ARROW","anchors":[{"x":0,"y":50},{"x":140,"y":50},{"x":100,"y":20},{"x":110,"y":90}]}"""
+        val shape=Json.decodeFromString<ShapeGeometry>(anchorsOnly)
         assertTrue(shape.arrowShaft.isEmpty())
         assertEquals(listOf(shape.anchors[0],shape.anchors[1],shape.anchors[2],shape.anchors[1],shape.anchors[3]),shape.outline())
         assertEquals(listOf(3),shape.pathBreaks())

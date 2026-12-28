@@ -135,14 +135,14 @@ class MagicPenUiTest {
             resolver.openOutputStream(uri)!!.use { assertTrue(screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)) }
         } finally { screenshot.recycle() }
     }
-    @Test fun legacySignedOrientationInkOpensAndReopensWithoutRewritingSamples():Unit=runBlocking {
-        val title="Synthetic legacy orientation regression ${System.nanoTime()}"
+    @Test fun signedOrientationInkOpensAndReopensWithoutRewritingSamples():Unit=runBlocking {
+        val title="Synthetic signed orientation regression ${System.nanoTime()}"
         val id=(repository.createBlankDocument(title) as CreateDocumentOutcome.Created).documentId
         val session=(repository.openDocument(id) as OpenDocumentOutcome.Opened).session
         val page=session.state.value.document.pages.single()
         val original=DocumentElement.InkStroke("signed-angle",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff000000,1f,.01f),
             List(30) { i -> StrokeSample(100f+i*4,150f+i%2,i*10L,.6f,.3f,-(PI/2).toFloat()) },0)
-        assertTrue(session.submit(DocumentCommand.AddStroke("legacy-negative",page.id,page.layers.single().id,original)) is CommandSubmission.Accepted)
+        assertTrue(session.submit(DocumentCommand.AddStroke("signed-negative",page.id,page.layers.single().id,original)) is CommandSubmission.Accepted)
         assertEquals(original,repository.durableSnapshot(id)!!.pages.single().layers.single().elements.single())
         repeat(2) { visit ->
             compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Open note $title").fetchSemanticsNodes().isNotEmpty() }

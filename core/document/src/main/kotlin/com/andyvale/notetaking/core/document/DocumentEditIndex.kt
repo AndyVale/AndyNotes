@@ -4,7 +4,7 @@ package com.andyvale.notetaking.core.document
 class DocumentEditIndex(initial:NoteDocument) {
     private val ids=HashSet<String>()
     private val last=HashMap<String,Long>()
-    // EditStrokes uses only pressure ink for its legacy ordering rule.
+    // EditStrokes uses only pressure ink for its capture ordering rule.
     private val lastInk=HashMap<String,Long>()
     private val pages=HashMap<String,NotePage>()
     private var current=initial

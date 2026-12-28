@@ -17,7 +17,7 @@ data class TextDraft(
     val selectionEnd: Int = selectionStart,
     val composingStart: Int = -1,
     val composingEnd: Int = -1,
-    /** Null geometry is accepted only for recovery of legacy unwrapped drafts. */
+    /** Null geometry is accepted only for unwrapped drafts. */
     val widthPoints: Float? = null,
     val minimumHeightPoints: Float? = null,
     val heightPoints: Float? = null,

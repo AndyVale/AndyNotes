@@ -6,13 +6,13 @@ import org.junit.Test
 import kotlin.math.PI
 
 class InkSensorDeviceTest {
-    @Test fun legacyNegativeOrientationAndRawSensorRangesRenderWithoutChangingSource() {
+    @Test fun negativeOrientationAndRawSensorRangesRenderWithoutChangingSource() {
         val original=listOf(
             StrokeSample(10f,20f,0,1.2f,2f,-(PI/2).toFloat()),
             StrokeSample(30f,25f,20,.5f,-.1f,-1f),
             StrokeSample(50f,30f,40,.5f,.1f,(2*PI).toFloat()),
         )
-        val source=DocumentElement.InkStroke("legacy",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff000000,1f,.01f),original,0)
+        val source=DocumentElement.InkStroke("signed",InkBrush(InkBrushFamily.PRESSURE_PEN,0xff000000,1f,.01f),original,0)
         val rendered=source.toSdkStroke()
         assertEquals(original,source.samples)
         assertEquals(1f,rendered.inputs[0].pressure,0f)

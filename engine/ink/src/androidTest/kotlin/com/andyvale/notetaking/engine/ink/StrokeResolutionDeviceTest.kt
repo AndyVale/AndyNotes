@@ -58,7 +58,7 @@ class StrokeResolutionDeviceTest {
         }
     }
 
-    @Test fun finerGeometryReducesCurveErrorAndKeepsLegacyAndExportTolerances() {
+    @Test fun finerGeometryReducesCurveErrorAndKeepsStoredAndExportTolerances() {
         val samples=List(161) { i ->
             val angle=i*2*PI/160
             StrokeSample((5+3*cos(angle)).toFloat(),(5+3*sin(angle)).toFloat(),i*5L,.7f)
