@@ -31,6 +31,46 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private var scrollMode=false
     private var visibleIds=emptyList<String>()
     private var visibleLoading:Job?=null
+    private var visibleTarget: String? = null
+    private var inputActive = false
+    private var fastScroll = false
+    private var lastTop: Double? = null
+    private var lastMotion = 0L
+    private var movingFrame = false
+    private val restoreDetail = Runnable {
+        resetMotion()
+        loadVisible()
+    }
+
+    private fun resetMotion() {
+        removeCallbacks(restoreDetail)
+        movingFrame = false
+        lastTop = ink.stackTopPixels
+        if (!fastScroll) return
+        fastScroll = false
+        cache.setBusy(inputActive)
+    }
+
+    // Sample actual stack movement, including scrollbar drags. A short quiet
+    // interval restores detail even if the user keeps holding the thumb.
+    private fun observeScroll() {
+        val top = ink.stackTopPixels ?: return
+        val now = SystemClock.uptimeMillis()
+        val previous = lastTop
+        val elapsed = (now - lastMotion).coerceIn(16L, 100L)
+        lastMotion = now
+        lastTop = top
+        if (previous == null || height == 0) return
+        val screensPerSecond = kotlin.math.abs(top - previous) * 1000 / height / elapsed
+        if (screensPerSecond < 2.0) return
+        if (!fastScroll) {
+            fastScroll = true
+            cache.setBusy(true)
+        }
+        removeCallbacks(restoreDetail)
+        postDelayed(restoreDetail, 120L)
+    }
+
     private var previewWorker:Job?=null
     private var previewDemand=emptyList<NotePage>()
     private val visibleFailures=hashSetOf<String>()
@@ -75,18 +115,25 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     var feedback: (String) -> Unit = {}
     var onDisplayedPagesChanged: (Set<String>) -> Unit = {}
     internal val preloadSnapshot get() = cache.snapshot
-    internal fun setInputActiveForTesting(value:Boolean)=cache.setBusy(value)
+    private fun setInputActive(value: Boolean) {
+        inputActive = value
+        cache.setBusy(value || fastScroll)
+    }
+    internal fun setInputActiveForTesting(value:Boolean)=setInputActive(value)
     internal fun applyResourceStateForTesting(value:PreloadResources) { resourceOverride=value;cache.setResources(value) }
     init {
         clipChildren = true
         addView(ink, LayoutParams(-1, -1)); addView(status, LayoutParams(-1, -1)); status.visibility = GONE
         ink.onStackMotion = { ids ->
+            movingFrame = scrollMode
             if (scrollMode && ids != boundViewport && pendingPageSwap.isEmpty()) {
                 bindVisibleEntries(ids)
             }
         }
         ink.onViewportChanged={ ids,selected ->
             if(scrollMode) {
+                if (movingFrame) observeScroll() else lastTop = ink.stackTopPixels
+                movingFrame = false
                 val bounds = selected?.let(ink::pageViewportBounds)
                 val fits = bounds != null && bounds.left >= -0.5f && bounds.right <= ink.width + 0.5f
                 onScrollPosition(if (fits) ink.scrollFraction else null)
@@ -112,7 +159,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             }
         }
         ink.onEditingPageChanged={ id -> onEditingPageChanged(id) }
-        ink.onInputActivityChanged = { cache.setBusy(it);onInputActivityChanged(it) }
+        ink.onInputActivityChanged = { setInputActive(it);onInputActivityChanged(it) }
         ink.onRenderMemoryChanged = { cache.setViewportBytes(it) }
     }
     private fun createCache():EditorPagePreloader = EditorPagePreloader(scope,
@@ -251,6 +298,9 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
                 cache.preview(page)?.let(::showPreview)
                 if (stored == null) scope.launch { files.store(page,image) }
             }
+            // A failed or evicted preview must fall back even during sustained motion.
+            if (fastScroll && wanted.any { cache.ready(it) == null && cache.preview(it) == null })
+                post { if (previewDemand === wanted) loadVisible() }
         }
     }
 
@@ -334,6 +384,7 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             else -> emptySet()
         }
         if (scrollMode != scroll) {
+            resetMotion()
             clearActivePreview()
             stopVisiblePreviews()
             visibleLoading?.cancel()
@@ -419,7 +470,13 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
     private fun loadVisible() {
         if(!scrollMode || !isAttachedToWindow || windowVisibility!=VISIBLE)return
         if (pendingPageSwap.isEmpty() && !holdingFrame) requestVisiblePreviews() else stopVisiblePreviews()
-        if (visibleLoading?.isActive==true)return
+        // This worker owns passive pages only. Never cancel the editor's active
+        // load or split an atomic two-page handoff to chase a new viewport.
+        if (visibleLoading?.isActive == true) {
+            if (holdingFrame || pendingPageSwap.isNotEmpty() || visibleTarget in visibleIds) return
+            visibleLoading?.cancel()
+            visibleLoading = null
+        }
         visibleLoading=scope.launch {
             try {
                 while(scrollMode) {
@@ -427,7 +484,14 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
                     val next = (sequenceOf(focus).filterNotNull() + visibleIds.asSequence().filterNot { it == focus })
                         .filterNot { it in visibleFailures || it == loadingSource?.id }
                         .mapNotNull(::pageById)
-                        .firstOrNull { !it.pendingContent && cache.ready(it) == null } ?: break
+                        .filterNot { it.pendingContent || cache.ready(it) != null }
+                        .firstOrNull { page ->
+                            !fastScroll || holdingFrame || pendingPageSwap.isNotEmpty() ||
+                                !page.canPreviewIndependently() || !cache.canPreview(page) ||
+                                (cache.preview(page) == null && (previewWorker?.isActive != true ||
+                                    previewDemand.none { compatible(it, page) }))
+                        } ?: break
+                    visibleTarget = next.id
                     try {
                         val entry = if (next.canPreviewIndependently() && pendingPageSwap.isEmpty() && !holdingFrame) {
                             cache.awaitInFlight(next) ?: prepare(next,cache.reusable(next),false,independentPreview=true)
@@ -442,7 +506,12 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
                     catch(_:Exception) { if(documentPages.any { compatible(it,next) })visibleFailures+=next.id }
                     refreshVisible()
                 }
-            } finally { if (visibleLoading === coroutineContext[Job]) visibleLoading=null }
+            } finally {
+                if (visibleLoading === coroutineContext[Job]) {
+                    visibleLoading = null
+                    visibleTarget = null
+                }
+            }
         }
     }
     private fun reportPages(ids:Set<String>) {
@@ -648,9 +717,10 @@ internal class PdfEditorSurface(context: Context, private val provider: PdfPageP
             if (holdingFrame || ink.visibility != VISIBLE) latestPage?.let { showPage(it,latestSelection,documentPages) }
             else reportDisplayedPage(displayed?.source?.id)
             if(scrollMode) { refreshVisible();loadVisible() }
-        } else { stopVisiblePreviews();warmPreview?.cancel();clearActivePreview(); provider?.releaseReader(); ink.releaseVisibleResources();reportPages(emptySet());loading?.cancel();textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null }
+        } else { resetMotion();stopVisiblePreviews();warmPreview?.cancel();clearActivePreview(); provider?.releaseReader(); ink.releaseVisibleResources();reportPages(emptySet());loading?.cancel();textLoading?.cancel();visibleLoading?.cancel();visibleLoading=null }
     }
     override fun onDetachedFromWindow() {
+        resetMotion()
         clearActivePreview()
         pendingPageSwap=emptySet()
         holdingFrame=false

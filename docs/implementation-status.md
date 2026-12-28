@@ -14,7 +14,7 @@ the build they evaluated. A passing test does not grant product approval.
 
 ## Storage and rendering performance roadmap
 
-Milestones 1–7 are approved and milestone 8 is in review. Review each against the same tablet
+Milestones 1–8 are approved and milestone 9 is in review. Review each against the same tablet
 fixtures before moving to the next.
 
 1. **Binary stroke storage.** Replace embedded stroke and recognition JSON,
@@ -47,6 +47,31 @@ fixtures before moving to the next.
    verification. If conversion proves infeasible, offer explicit PDF export
    for visual preservation before retirement. PDF cannot preserve full
    editability or pen history.
+
+### Adaptive scheduling
+
+Scroll pages measures vertical travel in viewport heights per second.
+At two heights per second or faster, the editor pauses speculative work
+and prioritizes visible previews. Cached full pages stay available. After
+120 ms without another fast frame, full detail resumes even with the
+scrollbar held. These thresholds are tuning defaults.
+
+The passive loader cancels an unfinished page that has left the viewport.
+Active editing, undo handoffs and atomic cross-page publication keep their
+own priority. Pages without a safe independent preview, including annotated
+PDFs, still need full preparation. A failed preview falls back to full
+rendering. Unverified content stays blocked.
+
+The release test `fastScrollDefersDetailAndCancelsObsoleteVisibleWork`
+uses a synthetic 100-page PDF provider on the TCL tablet. It blocks a
+middle render, jumps to the last page and checks cancellation, preview
+publication and full rendering without a second gesture. It tests scheduling
+independently of PDF decoding speed.
+
+For physical review, scroll rapidly through the Field notes stack and a
+large PDF, reverse direction, then slow down or hold the scrollbar still.
+Check that detail returns without lifting, cached pages remain visible,
+and writing and undo still work on the destination.
 
 ### Large lasso groups
 

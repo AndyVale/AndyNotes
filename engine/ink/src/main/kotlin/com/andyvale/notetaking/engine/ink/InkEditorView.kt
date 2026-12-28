@@ -130,6 +130,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     val editingPageId: String? get() = page?.id
     val visibleStackPages: List<String> get() = continuous?.visible().orEmpty()
     val continuousMode: Boolean get() = continuous != null
+    /** Screen pixels, independent of document length and page size. */
+    val stackTopPixels: Double? get() = continuous?.top
     val scrollFraction: Float? get() = continuous?.scrollFraction
     fun previewPageIndex(fraction: Float): Int = continuous?.previewIndex(fraction) ?: 0
 

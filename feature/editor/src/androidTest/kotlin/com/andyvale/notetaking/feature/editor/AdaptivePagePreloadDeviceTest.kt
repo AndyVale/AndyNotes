@@ -18,6 +18,10 @@ import org.junit.Test
 
 /** Only synthetic pages in a separate test APK; no production repository or assets. */
 class AdaptivePagePreloadDeviceTest {
+    // Each fake renderer produces different pixels. Keep persisted previews
+    // from another test or run from bypassing the provider under test.
+    private fun freshPdfAsset() = PdfAssetReference("fixture", java.util.UUID.randomUUID().toString(), "0".repeat(64))
+
     @Test fun pendingPageShowsAnIndigoRingAndExposesLoadingState() {
         PreloadTestActivity.provider=null
         val first=page(0).copy(heightPoints=120f)
@@ -407,11 +411,64 @@ class AdaptivePagePreloadDeviceTest {
         }
     }
 
+    @Test fun fastScrollDefersDetailAndCancelsObsoleteVisibleWork() {
+        val box = PdfBox(0.0, 0.0, 595.0, 842.0)
+        val geometry = PdfPageGeometry(box, box, 0, 1.0, 595.0, 842.0,
+            PdfTransform(1.0, 0.0, 0.0, -1.0, 0.0, 842.0))
+        val asset = freshPdfAsset()
+        val pages = List(100) { page(it).copy(background = PageBackground.Pdf(asset, it, geometry)) }
+        val blocked = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var middleStarted = false
+        var middleCancelled = false
+        var displayed = emptySet<String>()
+        val events = mutableListOf<String>()
+        PreloadTestActivity.provider = object : PdfPageProvider {
+            override suspend fun preview(background: PageBackground.Pdf): Bitmap {
+                if (background.pageIndex == pages.lastIndex) events += "preview"
+                return Bitmap.createBitmap(362, 512, Bitmap.Config.ARGB_8888)
+            }
+            override suspend fun render(background: PageBackground.Pdf): Bitmap {
+                if (background.pageIndex in 45..55) {
+                    middleStarted = true
+                    try { blocked.await() } finally { middleCancelled = !blocked.isCompleted }
+                }
+                if (background.pageIndex == pages.lastIndex) events += "full"
+                return Bitmap.createBitmap(724, 1024, Bitmap.Config.ARGB_8888)
+            }
+            override suspend fun text(background: PageBackground.Pdf) = PdfTextPage(emptyList())
+        }
+        try {
+            ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
+                scenario.onActivity {
+                    val surface = it.surface
+                    surface.applyResourceStateForTesting(PreloadResources(64L * 1024 * 1024))
+                    surface.setInputActiveForTesting(true)
+                    surface.onDisplayedPagesChanged = { ids -> displayed = ids }
+                    surface.showDocument(pages.first(), emptySet(), pages, true, pages.first().id, 0)
+                }
+                await(scenario) { pages.first().id in displayed }
+                scenario.onActivity { it.surface.ink.scrollToFraction(.5f) }
+                await(scenario) { middleStarted }
+                scenario.onActivity { it.surface.ink.scrollToFraction(1f) }
+                await(scenario) { pages.last().id in it.previewIds }
+                scenario.onActivity {
+                    assertTrue(middleCancelled)
+                    assertEquals(listOf("preview"), events)
+                }
+                await(scenario) { pages.last().id in displayed }
+                scenario.onActivity { assertEquals(listOf("preview", "full"), events) }
+            }
+        } finally {
+            blocked.complete(Unit)
+            PreloadTestActivity.provider = null
+        }
+    }
+
     @Test fun nearbyPreviewIsReadyBeforeNavigationAndPreviewFailureFallsBack() {
         val box = PdfBox(0.0, 0.0, 595.0, 842.0)
         val geometry = PdfPageGeometry(box, box, 0, 1.0, 595.0, 842.0,
             PdfTransform(1.0, 0.0, 0.0, -1.0, 0.0, 842.0))
-        val asset = PdfAssetReference("fixture", "asset", "0".repeat(64))
+        val asset = freshPdfAsset()
         val pages = List(12) { page(it).copy(background = PageBackground.Pdf(asset, it, geometry)) }
         val warmed = mutableListOf<Int>()
         var displayed = emptySet<String>()
@@ -455,7 +512,7 @@ class AdaptivePagePreloadDeviceTest {
         val box = PdfBox(0.0, 0.0, 595.0, 842.0)
         val geometry = PdfPageGeometry(box, box, 0, 1.0, 595.0, 842.0,
             PdfTransform(1.0, 0.0, 0.0, -1.0, 0.0, 842.0))
-        val asset = PdfAssetReference("fixture", "asset", "0".repeat(64))
+        val asset = freshPdfAsset()
         val target = page(0).copy(background = PageBackground.Pdf(asset, 0, geometry))
         for (scroll in listOf(false, true)) {
             val allowFull = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -509,7 +566,7 @@ class AdaptivePagePreloadDeviceTest {
         val box = PdfBox(0.0, 0.0, 595.0, 842.0)
         val geometry = PdfPageGeometry(box, box, 0, 1.0, 595.0, 842.0,
             PdfTransform(1.0, 0.0, 0.0, -1.0, 0.0, 842.0))
-        val asset = PdfAssetReference("fixture", "asset", "0".repeat(64))
+        val asset = freshPdfAsset()
         val pages = List(100) { page(it).copy(background = PageBackground.Pdf(asset, it, geometry)) }
         for (scroll in listOf(false, true)) {
             val provider = FakePdf(1448, 2048)
@@ -548,7 +605,7 @@ class AdaptivePagePreloadDeviceTest {
     @Test fun mixedPdfAndPaperReuseOneVisualAndTextCache() {
         val provider=FakePdf();PreloadTestActivity.provider=provider
         val geometry=PdfPageGeometry(PdfBox(0.0,0.0,595.0,842.0),PdfBox(0.0,0.0,595.0,842.0),0,1.0,595.0,842.0,PdfTransform(1.0,0.0,0.0,-1.0,0.0,842.0))
-        val asset=PdfAssetReference("fixture","asset","0".repeat(64))
+        val asset=freshPdfAsset()
         val pages=List(6) { i -> page(i).let { if(i%2==1)it.copy(background=PageBackground.Pdf(asset,i,geometry)) else it } }
         try {
             ActivityScenario.launch(PreloadTestActivity::class.java).use { scenario ->
