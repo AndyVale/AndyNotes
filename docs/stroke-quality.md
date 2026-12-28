@@ -48,7 +48,7 @@ actual outline vertex counts in the shared cache budget. This check is not a
 device heap, frame-rate or latency benchmark.
 
 `StrokeResolutionDeviceTest` verifies new capture tolerance, batched pressure
-samples, chronological timestamps, retained legacy tolerance, unchanged source
+samples, chronological timestamps, retained brush tolerance, unchanged source
 samples, export outlines and reduced geometric error. The separate engine test
 package never opens the private library or imported notes.
 

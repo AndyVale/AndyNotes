@@ -394,7 +394,7 @@ QPDF 12.4.2 owns exact metadata/UserUnit, static-input policy, page copying and
 structural combination. PDFium owns rendering, glyph text/geometry and vector
 creation. Their responsibilities remain separate; no hosted service is involved.
 
-Schema 4 retains readers for 1–3 and immutable managed original-byte references.
+PDF pages retain immutable managed asset references.
 A staged note is verified before library publication. Export captures one durable
 revision and pins original assets with open descriptors, then validates private
 output before writing the selected destination. PDF backgrounds are fixed;
@@ -430,7 +430,7 @@ QPDF owns the vector flattening; PDFium can generate missing supported appearanc
 streams during a discarded 1×1 render. The bitmap never becomes export content.
 Unsupported missing appearances cause a clear failure. Original page content,
 boxes, rotation and UserUnit stay under QPDF ownership. The existing isolated
-export worker and durable snapshot boundary remain; schema 4 is unchanged.
+export worker and durable snapshot boundary remain unchanged.
 
 The library Import file control now uses an original vector tray/arrow icon,
 followed by New Folder and New Note, with the same compact action geometry. Its
@@ -438,8 +438,8 @@ label is generic for future formats, while the current picker accepts PDF only.
 
 ## Large-note storage milestone — 25 October 2026
 
-[Schema 5 and measured opening behavior](large-note-storage.md) supersedes the
-earlier whole-note JSON limit and failed-save editing policy. Page records preserve
+[Page storage and opening](large-note-storage.md) describes the size limits and
+failed-save editing policy. Page records preserve
 source samples and ordered layers; Xournal++ exchange followed in separate milestones.
 
 ### Faster handwriting page display — 25 October 2026
@@ -526,12 +526,8 @@ Swatches now follow the active drawing tool. Pen is the fallback outside
 drawing and text editing. The strip has independent scrolling and
 48 dp targets; it adds no tool framework or experimental layout dependency.
 
-Preference record version 2 is the one-time initialization marker. Missing or
-legacy-empty pins receive black/blue/red/green; existing nonempty choices retain
-order. Version-2 unpin-all remains empty on restart. Recents exclude seeded pins;
-selected color is preserved. The normal atomic preference writer handles the
-upgrade; corrupt profiles retain existing failure/retry behavior. This completes
-the final milestone of the agreed continuity/history/favorite-color plan.
+Seed black, blue, red and green for a new palette. Retain the selected color
+and pin order, including an intentionally empty list. Surface failed writes for retry.
 
 ## Configurable pen buttons — 25 October 2026
 

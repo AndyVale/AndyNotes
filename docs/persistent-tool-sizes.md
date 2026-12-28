@@ -65,10 +65,7 @@ library; existing notes were not opened or edited during deployment.
 See [corrected commands and evidence](../testing/evidence/2026-11-06-per-note-tool-sizes.json).
 There was no emulator run or new instrumented suite; human physical-pen behavior
 and the existing phone landscape-canvas limitation were not evaluated here.
-Snapshot/page/draft formats remain 9/5/4, and the global color record stays at
-version 2. A new `editor-tool-sizes-v1/` directory contains version-1 per-note
-records. Older builds ignore these preferences; documents and colors remain
-compatible. Tool sizes are local editor preferences, outside note import/export.
+The private `editor-tool-sizes-v1/` directory stores per-note tool sizes independently of document import and export.
 
 The implementation overlaps existing unstaged editor/text/import changes and
 remains unstaged to avoid incorporating those changes. Intended implementation

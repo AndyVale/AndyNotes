@@ -38,7 +38,7 @@ python3 testing/magic-pen/verify_evidence.py
 ```
 
 Additional focused tests cover source/geometry consistency, transforms, copying,
-page transfer, styled fragments, original pressure/history, record migration,
+page transfer, styled fragments, original pressure/history, record validation,
 recovery, preference independence, bounded worker queues, busy-input publication,
 source edits/deletion, Undo/Redo races and session closure. Device checks use the
 TCL tablet; no emulator acceptance is substituted. Results and review limitations

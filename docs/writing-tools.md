@@ -31,8 +31,7 @@ declare a color target in `InkTool` and map it to their own selected color in
 
 The pen and both eraser sizes are [per note](persistent-tool-sizes.md).
 Width behavior and highlighter settings are global, like pen mode and line
-style. Editor preferences write version 6 and read versions 1–6. Older
-preferences default to pressure. No note migration is needed.
+style. Pressure is the default for new preferences.
 
 ## Geometry and review
 

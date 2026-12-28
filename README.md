@@ -8,8 +8,8 @@ annotation, Markdown and LaTeX, and a tested subset of Xournal++ 1.3.8.
 See [implementation status and review gates](docs/implementation-status.md)
 for current capabilities, verification limits and remaining work.
 
-See [large-note storage and opening](docs/large-note-storage.md) for the removal of
-the whole-note ink limit, migration behavior, page rendering,
+See [large-note storage and opening](docs/large-note-storage.md) for
+record limits, recovery, page rendering,
 and measured device results. See [adaptive page preloading](docs/page-preloading.md)
 for the resource-sized window and prepared-navigation measurements.
 
@@ -165,9 +165,8 @@ The current save format is private, not an export format. Completed edits publis
 small revision manifests that reuse unchanged immutable page records. Source ink
 samples remain editable; vendor rendering meshes are derived data. Append logs
 and broader process-kill/failure-injection coverage remain later reliability work.
-New writes use snapshot **15**, page record **11** and draft record **8**.
-See [migration and downgrade limits](docs/xopp-export.md#storage-and-downgrade-behavior)
-before opening existing data with an older build.
+See [private storage and recovery](docs/storage-and-formats.md) for the single
+release format, validation rules and asset ownership.
 
 ## What the app is for
 

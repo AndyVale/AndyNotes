@@ -95,8 +95,7 @@ storage calls or coordinate logging are added to the input path.
 It retains stable device descriptors, channel identities and mappings, with
 bounded reads and retryable write failures. Missing files remain unconfigured;
 corrupt files report failure and are not overwritten by opening Settings. Held
-states and toggle latches are never stored there. Note schema 5, color preference
-version 2, managed assets, PDF output and future Xournal++ exchange are unchanged.
+states and toggle latches are never stored there. These settings are independent of documents and exports.
 No dependency versions, new permissions, Bluetooth pairing, cloud service,
 accessibility service or system key settings are required or changed.
 

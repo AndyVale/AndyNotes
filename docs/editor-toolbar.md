@@ -42,10 +42,7 @@ moves it to the front of the four-color queue. Up to 12 favorites can be pinned;
 at the limit, unpinning is still available and adding a new favorite is disabled.
 Pinning appends a favorite without moving other favorites; favorites never get
 replaced by recent choices. Unpinning returns that color to the recent queue.
-Favorites wrap and the popup scrolls rather than removing pinned colors. Older
-eight-recent profiles load the first four entries. Existing pinned colors are
-preserved, even if a legacy profile exceeds the new cap; no new pins can be added
-until it is below 12.
+Favorites wrap and the popup scrolls rather than removing pinned colors. The limit is 12 pins.
 
 Selected color, favorites, and recents are app-wide preferences, separate from
 documents. Without an active selection, changes affect future strokes and hover previews;
@@ -300,13 +297,8 @@ unchanged. The swatch ring follows the selection's single color; mixed selection
 has no selected swatch. Accessible names distinguish pin selection from recoloring.
 A swipe does not select a color; initial preference loading disables the swatches.
 
-A one-time color-preference version 2 upgrade seeds black (#000000), blue
-(#1565C0), red (#C62828) and green (#2E7D32) only for missing preferences or a
-legacy empty favorite list. Existing nonempty favorites and their order stay
-unchanged. Seeding removes pinned duplicates from recents, preserving the other
-recent choices and selected color. The upgrade is persisted even without a click,
-so deliberately unpinning every color remains empty after reopening. Corrupt
-records still report failure and are not automatically overwritten.
+New palettes seed black, blue, red and green once. Unpinning all colors
+leaves the list empty after reopening. Corrupt records still report failure and are not automatically overwritten.
 
 ## Pen-button overrides — 25 October 2026
 

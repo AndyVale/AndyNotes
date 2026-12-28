@@ -112,19 +112,11 @@ Failures/cancellation remove staging and unpublished assets; existing notes and
 drafts are unaffected. No external private paths or network resources are opened.
 Provider close/write failures cannot produce a successful import result.
 
-## Storage and migration
+## Storage and asset ownership
 
-Verified pre-change versions were snapshot **8**, page record **4**, draft **3**.
-New writes use **9 / 5 / 4**. Readers retain the older supported versions and
-reuse unchanged page records. New data includes native strokes, graphics,
-layer names, native text-layout flags, original-import identity/checksum and
-formula-conversion draft references. Application storage remains canonical;
-editing never rewrites XOPP. Previous verified revisions remain retained.
-
-Migration tests use synthetic copies, including an actual schema-8/page-4 record,
-unchanged-record reuse, legacy recovery copy, original assets and failed sync.
-Older application builds cannot read newly written versions. Reverting code is
-not a data downgrade: restore a verified pre-update private backup instead.
+The private format stores native strokes, graphics, layer names, text layout,
+original import checksums and draft references. Editing reuses unchanged
+records and leaves the original XOPP bytes untouched. See [storage](storage-and-formats.md).
 
 ## Verification and review limits
 

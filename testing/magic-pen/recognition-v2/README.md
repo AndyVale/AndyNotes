@@ -21,9 +21,7 @@ head evidence stays freehand. Separate contacts are never joined.
 Explicit cubic shafts share the existing vector projection for rendering, styles,
 selection, erasing, PDF and editable native XOPP marks. Old arrows retain their
 exact geometry. Original samples, source identity, history and stale-source checks
-remain separate from the fit. New records are document 12/page 8/draft 6; old
-readers remain, with verified migration/recovery copies. Older builds cannot read
-new records, and reverting code does not downgrade notes.
+remain separate from the fit. The storage checks cover verified recovery copies.
 
 ## Executed checks — 9 November 2026
 
@@ -37,7 +35,7 @@ new records, and reverting code does not downgrade notes.
   replay, stale result invalidation and the signed-orientation regression.
 - Android Studio 2026.2.1 Gradle sync passed in the actual IDE. The corrected proof
   app cold-launched on the TCL tablet. No toolchain/dependency upgrade was made.
-- Synthetic schema-11/page-7 arrows migrate without regenerating heads or losing
+- Saved arrows reopen without regenerating heads or losing
   phase/source history. Curved shapes, transformed geometry and fragments survive
   save/reopen; corrupt-current-revision recovery retains the previous valid note.
 - The official Xournal++ **1.3.8 / 938bdb8d** independently parsed and rendered

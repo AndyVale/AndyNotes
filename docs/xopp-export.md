@@ -96,17 +96,11 @@ registering or deleting that parent. Document providers cannot promise filesyste
 remote-server durability. Interrupted private staging is reclaimed on the next
 export; live prepared exports remain pinned until closed.
 
-## Storage and downgrade behavior
+## Storage and asset ownership
 
-The export milestone introduced snapshot schema **13**, page record **9**, and
-text-draft record **7**. [Arrowhead support](magic-pen.md#persistence-and-exchange)
-introduced versions 14, 10 and 8. Binary captures use 15, 11 and 8. Rectangle records
-carry physical bounds, opaque outline color, fill opacity and outline width;
-companion references and import notices belong to the document manifest.
-Migration preserves previous valid revisions and `.legacy.json` records. Version
-12 manifests with version 8 pages are covered by a focused migration test.
-An older application cannot safely read the new records. Reverting Git is not a
-storage downgrade; use a verified backup or explicit XOPP interchange copy.
+Rectangle records carry physical bounds, outline color, fill opacity and
+outline width. Companion references and import notices belong to the
+document manifest. See [private storage](storage-and-formats.md).
 
 ## Validation and remaining limits
 

@@ -142,9 +142,7 @@ production grouping/canonicalization is Milestone 3 work, not a frozen wire sche
 
 ## Necessary model, rendering and storage extensions
 
-Code inspection confirms snapshot schema **8**, page record **4**, draft record
-**3**. The current model has only pressure-pen ink and application text. No format
-number changes occur in this milestone.
+See [private storage](storage-and-formats.md) for the canonical representation.
 
 | Boundary | Required extension before supporting import |
 | --- | --- |
@@ -158,14 +156,7 @@ number changes occur in this milestone.
 | Assets/import | Keep original import and companion; own every resolved dependency before publishing. Resolve only granted inputs, never arbitrary filesystem/network paths. |
 | Rendering/PDF | Shared preload budget and on-demand visible preparation for each type; extend both existing PDF viewing and editable-stamp outputs, including their versioned overlay representation. No full-document bitmap cache. |
 
-Proposed migration allocation for Milestone 2: snapshot **9**, page record **5**,
-with readers for 1–8 and 1–4 respectively. Add draft **4** only if native-text
-layout/provenance is added to recoverable drafts; preserve readers 1–3 and cursor,
-selection and composition state. Final allocation follows implementation review,
-not automatic acceptance of this document. Preserve unchanged-record reuse, test
-migration on copies, retain the last verified revision and reject unsupported
-versions on downgrade. A Git revert does not downgrade stored notes. App-created
-text fields and Markdown keep their current semantic representation.
+Preserve unchanged page data and reject unsupported records. Keep text and Markdown editable.
 
 ## Proposed Milestone 2 scope and rejection policy
 
@@ -206,7 +197,7 @@ Milestone 2 acceptance must include:
   continuous-page and both PDF export integrations for every admitted element.
 * Hostile XML, decompression/image bombs, non-finite values, malformed widths,
   unsupported attributes, ambiguous companion groups, unsafe/missing references,
-  cancellation, failed writes and interrupted migration on copies.
+  cancellation, failed writes and interrupted saves on copies.
 * Independent Android-vs-desktop appearance review and structural comparisons;
   synthetic TCL/emulator checks; physical-pen limits reported. No production
   tablet update without an approved fresh verified private backup.

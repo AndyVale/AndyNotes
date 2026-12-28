@@ -14,7 +14,7 @@ the build they evaluated. A passing test does not grant product approval.
 
 ## Storage and rendering performance roadmap
 
-Milestones 1–9 are approved and milestone 10 is in review. Review each against the same tablet
+Milestones 1–10 are approved and milestone 11 is in review. Review each against the same tablet
 fixtures before moving to the next.
 
 1. **Binary stroke storage.** Replace embedded stroke and recognition JSON,
@@ -41,12 +41,9 @@ fixtures before moving to the next.
 10. **Persistence.** Measure incremental saves and inactive session memory.
    Preserve undo across note switches while the process lives. Keep undo
    in memory and make each durable save independent of shutdown callbacks.
-11. **Legacy conversion and retirement.** After validating the new format,
-   convert copies of old notes and verify appearance, editability and assets
-   before removing legacy readers from the app. Preserve originals until
-   verification. If conversion proves infeasible, offer explicit PDF export
-   for visual preservation before retirement. PDF cannot preserve full
-   editability or pen history.
+11. **Release storage verification.** The app uses one manifest, binary
+   page and draft format. Check every retained revision, editable content,
+   page geometry, library placements and managed assets before publication.
 
 ### Incremental saves and inactive sessions
 
@@ -377,7 +374,7 @@ Opening a page-backed note checks the manifest, file sizes and first page.
 Other populated pages start as metadata only. The session verifies their
 checksums, records and element identities in the background. Selecting a
 pending page moves it ahead of the remaining queue after the current read.
-Blank pages have no records to verify. Legacy inline notes still open eagerly.
+Blank pages have no records to verify.
 
 Verified pages accept edits while verification runs. Changes stay **unsaved**
 in memory until the whole document passes and the writer commits the latest
@@ -402,7 +399,7 @@ An identical recognition original refers to the same capture. A transformed
 source can differ and then both records are retained. The writer omits
 vector positions only for exact capture or shape projections. Keep the
 page 11 projection algorithm stable when introducing new shape versions.
-Existing blobs may retain older versions until rewritten.
+Every stored page must match the supported binary header.
 
 Build the isolated test package with
 `./gradlew -PlibraryTestBuildType=release :data:library:installReleaseAndroidTest`.
@@ -530,12 +527,14 @@ and passed afterward. A short field also keeps its top edge fixed during a
 width-only resize. `SelectionOverlayTest` checks the four visible lasso corner
 dots on a small selection. Lasso already picked the nearest corner.
 
-## Storage and rollback
+## Release storage
 
-Current writes use snapshot 15, page 11 and draft 8. The store retains older
-readers and recovery records. A code rollback cannot convert newer private
-data. Test an older build only on compatible copies. See the [migration
-record](xopp-export.md#storage-and-downgrade-behavior).
+The [storage contract](storage-and-formats.md) specifies one format.
+The TCL audit verified 27 notes, 81 revisions, 705 page instances and
+three referenced assets. Two independent recovery snapshots passed the
+same checks. The 31 available handwriting previews matched pixel for pixel.
+Other pages were checked by model equality and asset integrity. The
+release reader reopened every revision. No private fixtures ship with the app.
 
 ## Verification and next review
 

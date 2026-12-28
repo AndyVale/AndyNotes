@@ -138,18 +138,9 @@ Fixed width uses the nominal pen diameter, regardless of observed pressure.
 
 ## Persistence and exchange
 
-New writes use snapshot **15**, page **11** and text draft **8**. An absent
-head flag means open, preserving the previous projection and path breaks.
-Earlier records remain readable. An older app cannot read new saves. Reverting
-code alone does not downgrade data. [XOPP companion version 2](xopp-export.md)
-retains the head style along with source samples.
-
-The original recognition milestone used document schema **12**, page record **8**, draft record **6** and
-editor preferences **4**. Existing document schemas 1–11, page records 1–7,
-drafts 1–5 and preference records 1–3 remain readable. Old elements have no
-recognition metadata and mode defaults to Regular. Migration/recovery keeps the
-previous verified revision. Previous builds cannot read these new document or
-draft records; reverting code does not downgrade saved data.
+The [private record](storage-and-formats.md) preserves the arrowhead style,
+wing anchors and cubic shaft segments. The [XOPP companion](xopp-export.md)
+retains the head style and source samples.
 
 Both PDF modes use the same prepared vector geometry, with no raster replacement.
 The XOPP exporter projects shapes to editable Xournal++ 1.3.8 strokes.
@@ -195,7 +186,7 @@ throw a native validation exception. Earlier synthetic events used zero orientat
 and did not exercise this failure.
 
 New custom captures now use the same Android-to-Ink direction conversion as the
-pinned Ink 1.0 input adapter. Rebuilding saved strokes wraps legacy signed angles
+pinned Ink 1.0 input adapter. Rebuilding saved strokes wraps signed angles
 at the renderer boundary and bounds rendering pressure/tilt to the SDK ranges.
 Recorded samples remain unchanged; no note rewrite or storage migration is needed.
 The existing round pressure tip does not depend on orientation. Missing sensor
@@ -203,7 +194,7 @@ fields retain the SDK's absent-value representation.
 
 Regressions deliver a negative angle through the real Pen UI, open/reopen a saved
 signed-angle source, and invoke the native renderer with signed/boundary angles and
-raw sensor limits. The legacy reopen regression reproduces the original exception
+raw sensor limits. The signed-angle reopen regression reproduces the original exception
 against the pre-fix adapter. The proof application's existing private data is backed
 up outside Git before device test runs and restored for the corrected-build trial.
 

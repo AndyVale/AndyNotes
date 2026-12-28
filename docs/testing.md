@@ -143,8 +143,7 @@ emulator layout were checked visually. Original tablet rotation lock was restore
 All installs used `adb install -r` and direct instrumentation, preserving notes.
 Large text has local layout coverage; manual physical-pen feel, dark-theme visual
 review, and repeated Android Studio sync remain unverified for this milestone.
-The color-preference file does not change the note snapshot schema. The later
-paper-settings revision below introduces snapshot schema 3.
+Color preferences remain separate from document snapshots.
 
 ## Paper settings, tool icons, and palette limits — review revision
 
@@ -158,10 +157,7 @@ Paper tests cover A5 landscape selection, custom millimeter dimensions and
 invalid input, each of This page / Future pages / All pages, atomic undo, retained
 ink when shrinking, and warning cancellation. The app-window test applies each
 target, undoes an all-pages change, reopens the note, and verifies that a newly
-added page still uses its saved preset. Storage tests verify schema-3 preset
-round trips and schema-2 documents without a preset. Older builds that only
-support schema 2 cannot reopen notes saved by this revision; see
-[storage compatibility](storage-and-formats.md).
+added page still uses its saved preset. Storage tests verify [paper preset round trips](storage-and-formats.md).
 
 Tool tests verify stable toolbar positions when switching eraser mode and
 independent eraser sizes. Palette tests cover four recent colors, twelve pinned
@@ -371,9 +367,7 @@ Required assertions include:
 - Save backlog remains bounded; failure feedback is actionable, and continued
   writing cannot silently accumulate unlimited unsafe edits.
 - Rotation and navigation do not cancel the owner of a required save operation.
-- Migration verifies a copy before replacement. Test old-format fixtures,
-  interrupted migration, unsupported newer versions, and documented downgrade
-  behavior without overwriting unreadable data.
+- Reject unsupported records without falling back or overwriting unreadable data.
 
 Activity recreation is not process death. Include actual process termination and
 restart tests at selected save stages, plus controlled storage-failure tests.
@@ -589,7 +583,7 @@ one durable undo entry restores both and the edit can be reapplied; app-window
 tests verify preview, undo, reopening, and the format of the page actually added.
 That earlier revision had no Redo API/control; the 25 October visible-history
 milestone below supersedes this limitation.
-Schema 3 and the existing snapshot compatibility policy remain unchanged.
+The snapshot format remains unchanged.
 
 The canvas regression injects repeated pinch zoom, confirms visible enlargement,
 pans in all four directions, and compares toolbar pixels exactly against the
@@ -1005,7 +999,7 @@ fixtures and private on-device workers. See [feature behavior, evidence and
 limits](pdf-backend.md) and [reproducible fixtures/verifiers](../testing/pdf/README.md).
 
 Local regressions cover fixed PDF backgrounds, bulk paper settings/future preset,
-exact geometry in schema 4, schema 3 reads alongside existing 1/2 cases, unpublished
+exact geometry, unpublished
 staging/recovery, PDF word/range Copy, cancellation restoration, tool changes,
 textless feedback and highlight transforms with native graphics. The existing
 model/editor/library/Ink suite remains part of the review.
@@ -1068,8 +1062,8 @@ Future schema/import/export checks must preserve that folder too.
 
 ## Large-note storage milestone — 25 October 2026
 
-[Schema 5 and measured opening behavior](large-note-storage.md) supersedes the
-earlier whole-note JSON limit and failed-save editing policy. Page records preserve
+[Page storage and opening](large-note-storage.md) describes the size limits and
+failed-save editing policy. Page records preserve
 source samples and ordered layers; Xournal++ exchange followed in separate milestones.
 
 ### Faster handwriting page display — 25 October 2026
@@ -1118,7 +1112,7 @@ translucent fallback. It failed before the fix with 1,303 absent interior pixels
 real-window hardware comparison, avoiding the previous weak four-segment fixture.
 
 `InkIntersectionStorageDeviceTest` is a test-only data-library → Ink integration
-in the isolated library test package. It exercises the real schema-5 writer and
+in the isolated library test package. It exercises the production writer and
 fresh reader, asserts full document equality and packed sample loading, and draws
 SDK versus reopened prepared geometry. It never opens the production library.
 `PdfBackendDeviceTest.exportedInkKeepsSelfIntersectionsFilledInBothModes` compares
@@ -1243,10 +1237,8 @@ and isolated synthetic fixtures, not the original Study notes.
 ## Toolbar pinned colors — 25 October 2026
 
 `test testDebugUnitTest`, `lintDebug` and `:app:assembleDebug` passed. Preference
-regressions cover fresh/legacy initialization, preserving selected color and
-existing pins/order, immediate version-2 persistence, unpin-all/reopen, legacy
-recent trimming, corrupt files and failed-write retry. The upgrade uses existing
-JUnit/Robolectric/coroutine infrastructure; no new dependencies were added.
+regressions cover palette initialization, selected colors, pin order,
+unpin-all across restarts, corrupt files and failed-write retry.
 
 Compose behavior checks cover the strip between Pen/Eraser, three- and four-slot
 widths, scrolling to the twelfth pin, swipe without accidental selection, disabled
@@ -1262,8 +1254,7 @@ Physical pen/finger comfort and new-tool color semantics remain future acceptanc
 no device instrumentation or new performance measurements are claimed for this
 small toolbar/preference change. The real tablet window is checked after an
 in-place update with the approved local backup, without recoloring original Study
-handwriting. The document snapshot schema remains 5; the color preference record
-upgrades to 2 independently.
+handwriting. Palette settings are stored independently.
 
 The installed tablet app displayed its three existing pins between Pen and Eraser
 and Tokenizer at Saved revision 2041. Before/after local archive comparison found
@@ -1334,7 +1325,7 @@ Executed with the existing pinned toolchain:
 
 - Local JUnit results: 243 tests, no failures/errors; lint and debug builds pass.
   New coverage includes atomic mixed edits, incompatible transforms, stroke-only
-  erasing, Unicode beyond the old UTF limit, explicit schema-5 compact manifests,
+  erasing, Unicode beyond the old UTF limit, compact manifests,
   draft conflation/retry/corruption/deletion, recovery conflicts and one Undo per Done.
 - TCL API 36: the complete isolated Ink suite passes 64 tests. Five focused typed
   checks were rerun after composing-range support: layout-only tap, native IME
@@ -1390,6 +1381,6 @@ edit invalidating metadata and a relocated project with merged PDF dependencies.
 Do not clear an existing library to rerun the fresh-library assertion.
 
 Focused JVM tests cover writer/reader semantics, filled-rectangle persistence,
-version-12/version-8 migration with recovery retention and normalized projection
+recovery retention and normalized projection
 fingerprints. Independent native rendering/edit/save/reopen and both app PDFs
 complement self-import; see [evidence and limits](xopp-export.md#validation-and-remaining-limits).

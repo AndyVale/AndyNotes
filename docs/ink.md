@@ -469,8 +469,8 @@ not invoke OCR. Physical palm/handle comfort still needs user validation.
 
 ## Large-note storage milestone — 25 October 2026
 
-[Schema 5 and measured opening behavior](large-note-storage.md) supersedes the
-earlier whole-note JSON limit and failed-save editing policy. Page records preserve
+[Page storage and opening](large-note-storage.md) describes the size limits and
+failed-save editing policy. Page records preserve
 source samples and ordered layers; Xournal++ exchange followed in separate milestones.
 
 ### Faster handwriting page display — 25 October 2026
@@ -522,7 +522,7 @@ figure-eight reproduced 1,303 missing interior pixels compared with the SDK at
 winding rule removes those gaps while retaining genuine enclosed letter counters.
 
 This is a derived rendering correction, not a source-data repair. The actual
-schema-5 save/reopen integration test preserves every brush/sample field and
+save/reopen integration test preserves every brush/sample field and
 renders its mapped samples without gaps. No document revision, migration, stored
 geometry rewrite, or dependency change is required. Process-local paths/display
 lists are rebuilt normally after app update; no persistent render cache exists.

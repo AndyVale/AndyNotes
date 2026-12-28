@@ -1,78 +1,32 @@
-# Large-note storage and opening — 25 October 2026
+# Large-note storage and opening
 
 ## Implemented behavior
 
-Schema 5 replaces whole-note ink JSON with a small revision manifest and immutable,
-content-addressed page records. Existing schemas 1–4 remain readable. A write or
-explicit checkpoint upgrades an old note; the original snapshot is copied and
-verified as a `.legacy.json` recovery revision before replacing its manifest.
-Older builds refuse schema 5. Reverting application code does not downgrade data.
+A document uses a small revision manifest and immutable, content-addressed
+page records. The manifest contains page dimensions, ordered layers, paper
+settings and managed asset references. Each populated page has a SHA-256
+verified record. The limits are 16 MiB per manifest, 256 MiB per page and
+10,000 pages per note. Memory and rendering costs depend on the content.
 
-The manifest retains page dimensions, backgrounds, ordered layers, and PDF asset
-references. Each populated page points to a SHA-256-verified `.page` file. Editing
-one page reuses unchanged page records. No note-wide 16 MiB ink limit remains:
-limits are 16 MiB for metadata, 256 MiB for one page record, and 10,000 pages.
-Legacy JSON reads allow 128 MiB. These are defensive bounds, not a claim that every
-maximum-sized document fits every device.
+Binary pages start with `NTIP` and a format identifier. Ordered elements
+preserve identities, brush settings, capture order, text and vector data.
+Fixed 32-byte samples preserve coordinates, elapsed time, optional pressure,
+tilt, orientation and interpolation flags. Null and zero remain distinct.
+A mapped sample list supports access without allocating all points at once.
 
-Page record version 1 uses magic `NTIP`, ordered layer/stroke headers, stable IDs,
-brush/color/size/epsilon/capture order, and fixed 32-byte samples. Samples retain
-Float coordinates, Long elapsed time, pressure, tilt, orientation and presence/
-interpolation flags. Null and zero remain distinct. Unknown record versions or
-brush tags are refused. No vendor meshes become document truth.
+The library reads summaries. Opening verifies the first page, then prioritizes
+requested pages during background verification. Edits can proceed on verified
+pages. Durable saves wait for verification and reuse unchanged blobs. The
+store retains three revisions and prunes unreferenced blobs only when the
+remaining manifests can be inspected safely. An unsupported format blocks
+fallback. See [storage and recovery](storage-and-formats.md).
 
-Records are streamed, synced and verified before publishing the manifest. The
-newest three revision files are retained; unreferenced blobs are reclaimed only
-after successful publication, conservatively retaining files when reference
-verification fails. Read-only mapped samples remain valid while an older open
-revision references their mapping. Page headers and checksums are still read on
-open; this is not fully lazy repository loading. Metadata memory scales with
-stroke count, while sample objects are created on access.
+## Verification
 
-Library listings read summaries without materializing strokes. Bulk page meshes
-are prepared on a shared bounded background dispatcher, with cancellation and
-stale-page checks before UI publication. Small incremental changes reuse existing
-geometry. The storage references and prepared data are per-page so later multi-page
-viewports need not change the persisted representation. Multi-page display itself
-is not implemented by this change.
-
-After a failed save or saturated save queue, additional content remains blocked,
-but strictly content-reducing edits and Undo can proceed and retry persistence.
-Retry also permits a same-revision format checkpoint. Saved still means verified
-durable publication; a failed write does not advance that indicator.
-
-## Verification on TCL, Android 16
-
-All timings below are individual measurements, not percentile guarantees.
-
-- A synthetic 300-page note contained **500 strokes × 67 samples per page**:
-  150,000 strokes and 10,050,000 samples. The 328,719,990-byte payload saved in
-  18.12 s, reopened in 8.57 s, and listed in 100 ms. All pages were populated.
-- A synthetic 1,500-stroke fixture used 3,282,413 bytes of page records versus
-  13,856,578 bytes of legacy JSON. Compact save/load took 235/89 ms; legacy
-  encoding/double decoding took 1,442/4,281 ms in the same run.
-- An explicitly supplied private recovery copy passed full semantic equality
-  before/after migration. Legacy loading took 2,674 ms, migration 435 ms, compact
-  loading 85 ms, summary listing 3 ms. Private contents and fixtures are not committed.
-- Two 1,500-stroke renderer comparisons reduced main-thread page publication
-  from 1,648/810 ms to 25/29 ms. Perfetto confirmed 3,000 new-path mesh builds on
-  background threads, instead of the baseline's main thread. First-frame wall
-  time, including Activity startup and geometry/render work, remained about
-  1.5–2.8 seconds across runs; GPU/display-list work is not eliminated.
-
-Local regression coverage includes packed-field preservation, notes above the
-old limit, 300 populated pages, unchanged-page reuse, summary listing, same-revision
-migration, corruption fallback, future-schema refusal, and reducing edits after
-failed saves. Isolated device storage tests passed three cases; renderer tracing
-passed its comparison case. Full local tests, lint and debug assembly passed.
-An explicit private-note checkpoint and a separate fresh reopen also passed full
-decoded document equality at the same revision on the installed updated app. A
-newer source revision found during verification was preserved rather than replaced
-with the earlier recovery copy; both recovery copies were retained privately.
-
-Physical long-session writing and future multi-page memory behavior require
-continued device review. This is not a claim of unlimited note size or instant
-opening of hundreds of densely written pages.
+[Device measurements](implementation-status.md) cover incremental writes,
+session lifetime and time to first preview. `LargeNoteStorageTest` exercises
+dense pages, unchanged-page reuse and unsupported headers. The isolated
+`LargeNoteStorageDeviceTest` checks mapped samples across 300 populated pages.
 
 ## Follow-up: page display and return visits
 

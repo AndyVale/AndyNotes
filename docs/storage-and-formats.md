@@ -1,15 +1,11 @@
 # Storage, recovery, and portable projects
 
 See [current implementation and review gates](implementation-status.md).
-Dated entries below describe their own milestones. Later implementations
-supersede their forecasts and stored record versions.
-
-The private store writes snapshot 15, page 11 and draft 8 with managed assets.
-These versions support closed Magic arrowheads. Older records default to open
-heads. Both use the same explicit wing anchors and optional cubic shaft.
-New saves require the updated reader, even for notes without arrows.
-The broader recovery, asset, migration, and portable-format rules below remain
-the implementation contract. Read the architecture in [AGENTS.md](../AGENTS.md).
+The release store uses a revision manifest (identifier 15), immutable binary
+pages (identifier 11), and recoverable text drafts (identifier 8). These are
+independent format identifiers. Each reader accepts exactly its assigned
+identifier. Unsupported records must never be treated as permission to
+overwrite data. See [architecture](../AGENTS.md).
 Use the local
 [permissions security](../.agents/skills/security/android-permissions-security/SKILL.md),
 [intent security](../.agents/skills/security/android-intent-security/SKILL.md), and
@@ -55,44 +51,14 @@ retain editable geometry, page/layer order, backgrounds, asset identity, support
 imported properties, and source input useful for later recognition. See
 [Ink](ink.md) and [recognition](recognition-and-search.md).
 
-The exact encoding is an implementation gate. It must support migration and
-bounded recovery; do not store raw Java object graphs, Android `Parcel` data, or
-only vendor rendering meshes. `.xopp` export is a separate codec boundary so that
-the app does not recompress a complete journal for every pen movement.
+A manifest contains page dimensions, backgrounds, layer metadata and
+references to verified page blobs. Each populated page has a content-addressed
+binary record. Empty pages need no blob. The store verifies visible content
+first and completes verification in the background. Saves reuse unchanged
+page records. A manifest is limited to 16 MiB, a page to 256 MiB and a
+document to 10,000 pages. See [page storage](large-note-storage.md).
 
-### Initial private snapshot format — 21 October 2026
-
-Historical behavior; superseded by [schema 5](large-note-storage.md).
-
-The first implementation stores version-1 JSON envelopes below
-`filesDir/note-library-v1/<document-id>/revisions/`. It validates safe generated
-identities, limits a snapshot to 16 MiB, writes and syncs a temporary file,
-publishes it with an atomic move where supported, syncs the directory, reads the
-published snapshot back, and retains the newest three valid revision files.
-Damaged newest snapshots can fall back to an older valid revision; a damaged file
-at the same revision is quarantined before replacement. A newer unsupported schema
-blocks loading instead of being treated as corruption and overwritten.
-
-This is a milestone format, not the final persistence-gate resolution. Each
-completed edit currently queues an immutable full-document snapshot through one
-conflated application-scope writer. New edits stop after a save failure or when
-the visible/durable revision gap reaches 32, and the UI only reports saved after
-the verified write returns. Append recovery records, asset transactions, true
-migration fixtures, process-kill stages, disk-full injection, and reference-device
-latency/backlog measurements are still required.
-
-### Partial erasing and snapshot compatibility — 23 October 2026
-
-Regular erasing stores retained stroke pieces as ordinary ink elements with new
-identities, in their original layer and stacking position. One gesture is one
-revision and one undo entry, using the existing durable snapshot writer. Cut
-boundary samples add the optional `isInterpolated` field (default false for older
-records). Version-1 readers configured to ignore unknown fields can still render
-the geometry, but older app versions can lose interpolation provenance if they
-rewrite it. Downgrading after partial erasing is therefore not a supported way to
-preserve source metadata. No destructive migration of existing snapshots occurs.
-
-### Initial library hierarchy metadata — 21 October 2026
+### Editor preferences
 
 Editor color choices live separately in the private `editor-colors-v1.json`
 record, not in hierarchy metadata or document snapshots. It stores opaque ARGB
@@ -102,21 +68,14 @@ navigation. Input size and record structure are validated when loading. Missing
 records use the common palette; corrupt/failed loads and failed writes surface
 a retryable preference error. No document schema change is made for palette
 preferences; each completed stroke already persists its actual brush color.
-The record accepts older eight-recent profiles and presents their first four.
 At most 12 new favorites can be pinned without displacing existing ones.
 
 ### Paper geometry and new-page presets — 23 October 2026
 
-Schema 4 introduced PDF backgrounds; current writes use schema 5 and retain
-readers for schemas 1–4. Older builds cannot read schema 5. The
-optional document `newPagePreset` stores physical width/height in points and the
-paper background. Its absence means inherit the current page when adding a page.
-Existing snapshots load without destructive migration and are rewritten only as
-normal new revisions. Current/all-page formatting and future presets are atomic
-commands with one undo entry; resizing retains every layer and ink sample.
-Readers supporting only schemas 1–2 refuse schema-3 snapshots, so downgrading is
-not supported for newly saved notes. The existing unsupported-version guard must
-prevent fallback/overwrite, and prior revision retention is not a downgrade path.
+The optional document `newPagePreset` stores physical dimensions and paper
+background. Without a preset, new pages inherit the current paper settings.
+Formatting and resizing preserve layers and ink. A completed change creates
+one undo entry.
 
 Folder identities, parent relationships, and note placements are stored separately
 from document snapshots under
@@ -289,8 +248,7 @@ Movement bakes translation into ordinary document-point sample coordinates.
 Brush dimensions, timing, pressure, tilt, orientation, interpolation flags, and
 capture order remain unchanged. Off-page coordinates are retained and reopen
 without clamping. Replacement meshes, selection boxes, IDs selected by the UI,
-and worker indexes are derived/session state and are not serialized. Existing
-schema 3 remains unchanged; no storage migration or new dependency is needed.
+and worker indexes are derived/session state and are not serialized.
 
 File-store tests reopen moved off-page strokes with input metadata intact;
 repository tests cover durable move/delete and separate Undo entries plus stale
@@ -311,8 +269,7 @@ Copies and recolored ink remain ordinary versioned stroke records. Relative
 ordering, timing, pressure, tilt, orientation, interpolation flags, brush size, and
 epsilon are retained; Paste/Duplicate bake only translation plus fresh identities
 and capture order. Recolor changes only brush color. Off-page samples remain
-stored. No schema migration, mesh serialization, dependency upgrade, or clipboard
-persistence was introduced. Clipboard contents last only for the current process
+stored. Clipboard contents last only for the current process
 and do not get restored by document Undo or reopening.
 
 ### Baked transformations — milestone 3
@@ -329,26 +286,22 @@ Reflection and rotation keep brush dimensions unchanged. All input timing, press
 orientation and interpolation flags are preserved, as are identities, capture
 order and existing layer/stack positions. Off-page coordinates remain valid.
 
-No matrix, selection frame, handle state or SDK mesh is persisted. Schema 3 and
-the pinned Ink dependency remain unchanged. File-store regression tests reopen
+No matrix, selection frame, handle state or SDK mesh is persisted. File-store regression tests reopen
 combined scaled/rotated/reflected records with their metadata and brush dimensions.
 One completed transformation creates one revision/Undo entry; cancellation and
 rejection leave the document unchanged. Undo restores original stored geometry.
 
 Resize frames, fixed anchors, pending preview meshes, and side-request queues are
 session/derived data. Even non-uniform side edits bake into ordinary sample
-coordinates; the user chose unchanged pen thickness for sides. Schema 3 remains
-unchanged. Tests reopen stretched/reflected paths with the original brush.
+coordinates; the user chose unchanged pen thickness for sides. Tests reopen stretched/reflected paths with the original brush.
 
 ## Managed PDF notes — 24 October 2026
 
-Schema 4 adds `PageBackground.Pdf`: immutable asset identity, SHA-256, original
+`PageBackground.Pdf` stores immutable asset identity, SHA-256, original
 page index, double-precision MediaBox/CropBox, rotation, UserUnit, exact physical
 size and PDF-to-document transform. Ink retains its existing physical Float
 coordinates; the original geometry/bytes remain exact for export. Asset records
-contain no source URI or external path. Readers for schemas 1–3 remain available;
-notes upgrade on their next successful write, with previous snapshots retained
-until verification. Older applications cannot read newly written schema 4.
+contain no source URI or external path.
 
 `AssetStore` owns private original-byte copies under `files/pdf-assets`; writes
 are bounded, hashed, synced, atomically renamed and verified. Import stages the
@@ -389,8 +342,8 @@ See [PDF evidence and bounded subset](pdf-backend.md). Editable `.xopp` import
 
 ## Large-note storage milestone — 25 October 2026
 
-[Schema 5 and measured opening behavior](large-note-storage.md) supersedes the
-earlier whole-note JSON limit and failed-save editing policy. Page records preserve
+[Page storage and opening](large-note-storage.md) describes the size limits and
+failed-save editing policy. Page records preserve
 source samples and ordered layers; Xournal++ exchange followed in separate milestones.
 
 ### Intersection-gap regression is derived rendering — 25 October 2026
@@ -398,8 +351,7 @@ source samples and ordered layers; Xournal++ exchange followed in separate miles
 The reported white gaps on reopened handwriting were reproduced without storage:
 an even-odd outline fill differed from SDK non-zero winding. The compact-record
 integration proof saves/reopens the fixture, checks complete source equality and
-mapped samples, and verifies filled intersections. The correction changes neither
-schema 5 nor source assets/records; existing notes need no destructive repair.
+mapped samples, and verifies filled intersections. The correction affects rendering only.
 See [rendering details](ink.md).
 
 ## Adaptive derived resources — 25 October 2026
@@ -408,8 +360,7 @@ See [rendering details](ink.md).
 Cached meshes/outlines, PDF bitmaps/text and display lists are never document
 truth. Eviction, pressure and cancellation do not remove pages, source samples,
 managed assets or durable revisions. Cache matches use immutable source identity
-and background/geometry; edits and Undo invalidate stale resources. There is no
-schema migration, dependency change or persistent render-cache format.
+and background/geometry; edits and Undo invalidate stale resources. Persistent previews are derived and tied to verified content.
 
 ## Undo/Redo durability — 25 October 2026
 
@@ -421,24 +372,14 @@ cursor. After a save failure or excessive pending revisions, only reductions in
 content are accepted, including for Redo; retry can make a blocked restore usable.
 
 New edits clear Redo. History scope/cursor tokens and UI confirmations are not
-stored in schema 5, exported, or restored after process termination. Session reuse
+stored in notes, exported, or restored after process termination. Session reuse
 while the process lives can retain history across note navigation. No migration,
 managed-asset cleanup or original-ink conversion is introduced.
 
-## Pinned-color preference upgrade — 25 October 2026
+## Pinned colors
 
-The private `editor-colors-v1.json` filename is retained, but its record version
-is now 2. Readers accept versions 1 and 2; new writes use 2. Missing/legacy empty
-pins seed the four initial favorites once. Nonempty legacy pins retain their
-order, including profiles above the current cap; pinning remains disabled at or
-above 12 while unpinning stays available. Version-2 empty lists are intentional
-and never reseeded. The existing AtomicFile writer persists upgrades and exposes
-write failures through preference retry feedback.
-
-This changes app preferences only, not note schema 5 or document revisions. Older
-builds that only accept preference version 1 cannot read the upgraded palette and
-will report a preference-load failure; reverting app code does not downgrade that
-record. Source ink, note dimensions, PDF assets and export formats are unchanged.
+The app seeds four pins on first use and saves the choice with AtomicFile.
+Removing every pin leaves an empty list after restart.
 
 ## Pen-button preferences — 25 October 2026
 
@@ -447,21 +388,24 @@ It stores Android device descriptors and user-confirmed channel mappings, action
 Hold/Toggle, Pen-only/All-tools and lasso settings. It reads bounded data and reports
 load/write failures with retry; opening a missing/corrupt record never assigns or
 overwrites buttons automatically. Runtime numeric IDs, pressed states, positions
-and editor-session toggle latches are not stored. Note schema 5, color record
-version 2, PDF assets and exchange formats are unchanged. See [pen buttons](pen-buttons.md).
+and editor-session toggle latches are not stored. See [pen buttons](pen-buttons.md).
 
-## Typed text: schema 6 and page record 2
+## Editable page elements
 
-Schema 6 adds uniform text elements with stable identity, UTF-8 body, font/style, physical bounds and layout version. Page-record 2 reads the existing ink tag and the new text tag; version-1 records remain readable. Schemas 1–5 remain supported, explicitly including schema-5 compact manifests. Previous verified revisions and unchanged page reuse remain. Older builds refuse schema 6. Recoverable text drafts use a separate private bounded AtomicFile record; they are not durable document edits. See [draft semantics and limits](typed-text.md) and [security](typed-text-security.md).
+Text stores its source, content type, frame, font ranges, layout policy,
+background and painted bounds. A draft also preserves selection and IME
+composition. See [text editing](typed-text.md).
 
-## Single-note XOPP export records — milestone 3 review
+Ink stores physical samples and available pressure, orientation and timing.
+Native vectors preserve explicit widths and path breaks. Recognized shapes
+store anchors and source input. Curved arrows retain cubic segments and
+open or closed heads. The reader reconstructs only exact projections.
+[Magic pen](magic-pen.md) and [line styles](pen-line-styles.md) describe
+editing and export semantics.
 
-[Editable XOPP export](xopp-export.md) adds snapshot schema 13, page record 9 and
-text-draft record 7, retaining earlier readers and recovery revisions. Native
-filled rectangles retain physical bounds, fill opacity and outline width. The
-manifest owns companion-source references and persistent import notices. A tested
-version-12 manifest/version-8 page migration retains the previous valid record.
-Older builds cannot read new records; code rollback is not a data downgrade.
+[Imported elements](xopp-import.md) retain native graphics, text policy,
+layer names, source references and import notices. Filled rectangles
+retain their bounds, opacity and outline. See [XOPP export](xopp-export.md).
 
 A complete directory contains native XOPP, required PDF bytes and a version-2
 companion with arrowhead style. Version-1 companions remain readable. Normalized exact page fingerprints guard restoration of original pen

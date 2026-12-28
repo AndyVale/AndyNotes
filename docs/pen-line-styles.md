@@ -15,8 +15,7 @@ Long-press the existing Pen button. Three selectable icons preview Continuous,
 Dashed and Dotted, with accessible names and 48 dp minimum targets. Color and
 size controls remain. Style is app-wide and defaults to Continuous; sizes retain
 the existing per-note behavior. [Writing tools](writing-tools.md) use global
-preference version 5, read versions 1–5 and default to Continuous, Regular
-and Pressure when older records lack those settings. Existing
+preferences with Continuous, Regular and Pressure defaults. Existing
 loading, failure and retry feedback applies to style writes as well as colors.
 Changing style affects future strokes, including when objects are selected.
 
@@ -54,11 +53,7 @@ cross-page transfer and session Undo/Redo retain the settings. Uniform scaling
 scales intervals and phase with the ink. Side stretching retains physical spacing.
 Imported vectors retain their existing narrower transform controls.
 
-Durable writes use **snapshot schema 10 / page record 6 / draft record 4**. Readers
-retain snapshot 1–9 and page-record 1–5 support. Older vectors default to Continuous
-without invented source samples. Unchanged page records remain reusable. Existing
-staged/verified writes and prior-revision retention remain in force. Older builds
-cannot read new snapshots; reverting Git does not downgrade stored notes.
+[Page records](storage-and-formats.md) retain line style, phase and capture provenance.
 
 ## Xournal++ compatibility and approved phase workaround
 

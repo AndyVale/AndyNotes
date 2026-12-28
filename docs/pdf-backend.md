@@ -85,9 +85,9 @@ provider and closes registered resources. Each copy checks the 64 MiB limit
 before writing, hashes the bytes and syncs the private staging file. A provider
 that ignores cancellation can still occupy a worker until its call returns.
 
-Schema **4** adds immutable asset identity/hash and original page index, exact
+The page background stores immutable asset identity/hash and original page index, exact
 boxes, rotation, UserUnit, physical dimensions and PDF-to-document transform.
-Readers for schemas 1–3 remain; older builds cannot read schema 4. Import copies,
+Import copies,
 hashes, syncs and verifies original bytes and a staged note before publication.
 Source access can then disappear. Missing assets produce an error rather than a
 blank page. Page deletion/Undo retains assets. Note deletion removes owned assets;
