@@ -1,4 +1,54 @@
-# Image storage · milestone 1
+# Images in notes
+
+## Insert and move still images · milestone 2
+
+1. Select **Image** beside **Text**. Draw a rectangle on paper with the pen.
+2. Tap the picture icon for Gallery or the folder for Files. The cross
+   dismisses the chooser. A canceled picker creates no edit.
+3. The full picture fits inside the rectangle with transparent padding.
+   Tap anywhere in the frame with Image active, including the padding,
+   or select it with the lasso. Drag with one finger or the pen, resize
+   from a corner, or duplicate. In Scroll pages, drag into another page.
+   Select Pen to write over the image.
+
+The frame belongs to its original page and layer. A temporary picker
+operation ID prevents a delayed result from filling a different frame.
+The app reads only the chosen item, verifies a bounded decode, then submits
+one insertion. The normal save worker syncs the private file before
+publishing any durable reference. A failed write leaves the edit available
+for retry and the previous revision intact.
+
+**Current limits.** The system decoder must support the file. The editor
+accepts JPEG, PNG, WebP, HEIC/HEIF, AVIF, BMP and GIF as still images.
+Originals are limited to 12 MiB, 64 megapixels and 32,768 pixels per side.
+The `engine:image` adapter uses oriented dimensions for placement and
+limits a preview's longest side to 2,048 pixels. Matching placements on a
+page can reuse decoded pixels. Xournal++ PNGs keep their imported bounds.
+
+**Sharing.** Notes with any device image are blocked before PDF or
+Xournal++ publication. This keeps private metadata out of shared files
+until milestone 3 can render safe copies. Xournal++ imports without
+device images can still use their existing export paths. Camera, SVG
+and animated playback remain later milestones.
+
+### Milestone 2 checks
+
+- On the TCL tablet and an Android 13 emulator, `StillImageTest` exercised
+  the raster formats above, including a HEVC-encoded HEIF sample. The
+  image case in `LassoDeviceTest` checked transparent padding, selection,
+  finger movement, corner scaling, duplication and ten shared placements.
+- `EditorViewModelTest` covers late, invalid and canceled results and a mixed
+  image and handwriting move with undo and redo. `ImageStorageTest` checks
+  recovery with a missing source and interrupted image saves.
+- The original app's opt-in `ImageInsertionUiTest` uses a synthetic stylus
+  and intercepts the Files result with a temporary MediaStore URI. It
+  checks cancel, insert, undo, redo, reopening after deleting the temporary
+  file and both export guards. It leaves **Image frames** in **Test**.
+  Run it with instrumentation argument `imageFrames=create` in a library
+  with a top-level Test folder and then `imageFrames=reopen` in a new
+  process. Try the system picker screens and physical pen separately.
+
+## Xournal++ storage · milestone 1
 
 New [Xournal++ imports](xopp-import.md) store each distinct PNG once per
 note. Ten placements can point at the same original. A second note owns
@@ -20,11 +70,14 @@ The existing archive of the imported Xournal++ file is separate.
   every retained manifest, it skips reclamation. Undo can restore a pruned
   file from its in-memory original.
 
-During the transition, manifests with linked images use schema 16 and
-pages with linked PNGs use NTIP 12. Other records retain schema 15 and
-NTIP 11. Existing inline notes stay inline when edited. Older builds cannot
-read linked revisions. Avoid downgrading. Image milestone 7 will verify
-converted library copies before any cutover.
+During the transition, manifests with device images use schema 17.
+Manifests linking only Xournal++ PNGs use schema 16. Linked pages use
+NTIP 12. Other records retain schema 15 and NTIP 11. An existing inline
+note keeps its layout until the writer explicitly inserts a device image.
+That save can link PNGs on rewritten pages. Retained revisions and
+unchanged page files keep their original contents. Avoid downgrading
+after writing a newer schema. Milestone 7 will verify converted library
+copies before any bulk cutover.
 
 ## Tablet comparison
 

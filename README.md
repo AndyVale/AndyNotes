@@ -15,8 +15,10 @@ Your notebooks stay on your device and work offline, without an account.
 2. **Write with a stylus.** Use two fingers to pan and zoom. Switch to **Magic**
    to turn hand-drawn lines, shapes and arrows into clean diagrams.
 3. **Rearrange a page.** Lasso handwriting to move or duplicate it. Add a text
-   box for Markdown notes or LaTeX equations.
+   box for Markdown notes or LaTeX equations. With [Image](docs/image-storage.md),
+   draw a frame and pick a picture from Gallery or Files.
 4. **Share your work.** Export a PDF for reading or an editable Xournal++ file.
+   Notes with device images cannot be exported yet.
    Check the [supported Xournal++ features](docs/xopp-compatibility.md) before exchanging notes.
 
 ## Run locally
