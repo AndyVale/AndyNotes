@@ -27,7 +27,11 @@ fun DocumentElement.NativeGraphic.requireValid(): DocumentElement.NativeGraphic 
 }
 
 fun StrokeTransform.apply(element: DocumentElement.NativeGraphic): DocumentElement.NativeGraphic {
-    require(radians == 0f && !mirrorX && !mirrorY && stretchX == 1f && stretchY == 1f)
+    require(radians == 0f && !mirrorX && !mirrorY)
+    val reframe = stretchX != 1f || stretchY != 1f
+    if (reframe) require(element.kind.isImage && stretchX > 0f && stretchY > 0f)
     return element.copy(xPoints = a*element.xPoints+tx, yPoints = d*element.yPoints+ty,
-        widthPoints = element.widthPoints*scale, heightPoints = element.heightPoints*scale,rectangle=element.rectangle?.let { it.copy(strokeWidthPoints=it.strokeWidthPoints*scale) }).requireValid()
+        kind = if (reframe) NativeGraphicKind.STILL_IMAGE else element.kind,
+        widthPoints = element.widthPoints * a, heightPoints = element.heightPoints * d,
+        rectangle = element.rectangle?.let { it.copy(strokeWidthPoints=it.strokeWidthPoints*scale) }).requireValid()
 }

@@ -14,6 +14,7 @@ internal enum class SelectionAction { EDIT, CONVERT_FORMULA, DUPLICATE, COPY, CU
 /** Screen-space controls remain reachable when selected ink is outside the physical page. */
 internal class SelectionOverlay(context: Context,onAction:(SelectionAction)->Unit):FrameLayout(context) {
     var compatibleOnly=false
+    var imageFrame=false
     var canEditText=false
     var canConvertFormula=false
     private val density=resources.displayMetrics.density
@@ -76,7 +77,7 @@ internal class SelectionOverlay(context: Context,onAction:(SelectionAction)->Uni
         } ?: hits.firstOrNull() ?: edgeAt(x,y)
     }
     private fun edgeAt(x:Float,y:Float):SelectionAction? {
-        if(compatibleOnly || handleFrame.isEmpty || grabBounds.contains(x,y)) return null
+        if((compatibleOnly && !imageFrame) || handleFrame.isEmpty || grabBounds.contains(x,y)) return null
         val f=handleFrame;val r=24*density
         val candidates=listOf(SelectionAction.RESIZE_L to kotlin.math.abs(x-f.left),SelectionAction.RESIZE_R to kotlin.math.abs(x-f.right),
             SelectionAction.RESIZE_T to kotlin.math.abs(y-f.top),SelectionAction.RESIZE_B to kotlin.math.abs(y-f.bottom))
@@ -90,7 +91,10 @@ internal class SelectionOverlay(context: Context,onAction:(SelectionAction)->Uni
     }
     private fun place(action:SelectionAction,rect:RectF?) {
         val button=buttons.getValue(action)
-        if(rect==null || (action==SelectionAction.EDIT && !canEditText) || (action==SelectionAction.CONVERT_FORMULA && !canConvertFormula) || (compatibleOnly && (action.name.startsWith("RESIZE_") || action in listOf(SelectionAction.ROTATE,SelectionAction.MIRROR_H,SelectionAction.MIRROR_V)))) { bounds.getValue(action).setEmpty();button.visibility=GONE;button.isPressed=false;return }
+        if(rect==null || (action==SelectionAction.EDIT && !canEditText) || (action==SelectionAction.CONVERT_FORMULA && !canConvertFormula) || (compatibleOnly && ((!imageFrame && action.name.startsWith("RESIZE_")) || action in listOf(SelectionAction.ROTATE,SelectionAction.MIRROR_H,SelectionAction.MIRROR_V)))) { bounds.getValue(action).setEmpty();button.visibility=GONE;button.isPressed=false;return }
+        if (action.name.startsWith("RESIZE_") && imageFrame != (button.drawable != null)) {
+            button.setImageResource(if (imageFrame) R.drawable.ic_selection_scale_dot else 0)
+        }
         bounds.getValue(action).set(rect);button.visibility=VISIBLE
         button.translationX=rect.left;button.translationY=rect.top
     }

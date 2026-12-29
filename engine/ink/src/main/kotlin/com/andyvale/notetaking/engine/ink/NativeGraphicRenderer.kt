@@ -47,6 +47,13 @@ class PreparedNativeGraphic internal constructor(
     }
 
     internal fun withSource(value:DocumentElement.NativeGraphic)=PreparedNativeGraphic(value, bitmap, previewPixels, originalWidth, originalHeight)
+    /** Refit the original pixels as an edge moves, without stretching the bitmap. */
+    internal fun drawResized(canvas: Canvas, transform: android.graphics.Matrix) {
+        val frame = RectF(bounds)
+        transform.mapRect(frame)
+        canvas.drawBitmap(requireNotNull(bitmap), null, StillImage.fit(frame, originalWidth, originalHeight), paint)
+    }
+
     fun draw(canvas:Canvas) {
         source.rectangle?.let { rectangle ->
             paint.style=Paint.Style.FILL;paint.color=((rectangle.colorArgb and 0xffffff) or (rectangle.fillOpacity.toLong() shl 24)).toInt();canvas.drawRect(bounds,paint)

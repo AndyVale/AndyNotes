@@ -468,6 +468,19 @@ class LassoDeviceTest {
             NativeGraphicKind.STILL_IMAGE, GraphicAsset.fromBytes(buffer.toByteArray()))
         var page = blank().copy(layers = listOf(NoteLayer("layer", listOf(image))))
         val ready = kotlinx.coroutines.runBlocking { prepareInkPage(page, nativeGraphics = NativeGraphicRenderer(context)) }
+        // A wide photo in a tall frame can shed vertical padding without losing its edges.
+        val wide = android.graphics.Bitmap.createBitmap(120, 60, android.graphics.Bitmap.Config.ARGB_8888)
+        wide.eraseColor(android.graphics.Color.RED)
+        val frame = image.copy(xPoints = 0f, yPoints = 0f, widthPoints = 200f, heightPoints = 400f)
+        val resized = StrokeTransform(stretchY = .25f).apply(frame)
+        val result = android.graphics.Bitmap.createBitmap(200, 400, android.graphics.Bitmap.Config.ARGB_8888)
+        PreparedNativeGraphic(resized, wide).draw(android.graphics.Canvas(result))
+        assertEquals(android.graphics.Color.RED, result.getPixel(199, 99))
+        assertEquals(android.graphics.Color.TRANSPARENT, result.getPixel(100, 100))
+        val preview = android.graphics.Bitmap.createBitmap(200, 400, android.graphics.Bitmap.Config.ARGB_8888)
+        PreparedNativeGraphic(frame, wide).drawResized(android.graphics.Canvas(preview),
+            android.graphics.Matrix().apply { setScale(1f, .25f) })
+        assertTrue(preview.sameAs(result))
         val copies = page.copy(layers = listOf(NoteLayer("layer", List(10) { image.copy(id = "copy-$it") })))
         val repeated = kotlinx.coroutines.runBlocking { prepareInkPage(copies, nativeGraphics = NativeGraphicRenderer(context)) }
         assertEquals(ready.estimatedBytes + 9 * 256, repeated.estimatedBytes)
@@ -521,6 +534,29 @@ class LassoDeviceTest {
             assertNotEquals(image.id, copy.id)
             assertEquals(setOf(copy.id), it.inkView.selectedStrokeIdsForTesting)
         }
+        fun copy() = page.layers.single().elements.last() as DocumentElement.NativeGraphic
+        val before = copy()
+        scenario.onActivity {
+            val v = it.inkView
+            val h = v.actionBoundsForTesting(SelectionAction.RESIZE_R)
+            assertFalse(h.isEmpty)
+            drag(v, h.centerX(), h.centerY(), h.centerX() - 90f, h.centerY())
+        }
+        await(scenario) { changes == 4 }
+        val narrower = copy()
+        assertTrue(narrower.widthPoints < before.widthPoints)
+        assertEquals(before.heightPoints, narrower.heightPoints, .001f)
+        assertEquals(before.xPoints, narrower.xPoints, .001f)
+        scenario.onActivity {
+            val v = it.inkView
+            val h = v.actionBoundsForTesting(SelectionAction.RESIZE_T)
+            drag(v, h.centerX(), h.centerY(), h.centerX(), h.centerY() + 70f)
+        }
+        await(scenario) { changes == 5 }
+        assertTrue(copy().heightPoints < narrower.heightPoints)
+        assertEquals(narrower.widthPoints, copy().widthPoints, .001f)
+        assertEquals(narrower.yPoints + narrower.heightPoints, copy().yPoints + copy().heightPoints, .001f)
+        assertSame(before.asset, copy().asset)
     }
 
     private fun fixture(test:(ActivityScenario<InkTestActivity>)->Unit) {

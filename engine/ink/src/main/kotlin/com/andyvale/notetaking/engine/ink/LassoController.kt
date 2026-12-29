@@ -189,9 +189,10 @@ internal class LassoController(
         val i=event.actionIndex
         val start=LassoPoint(event.getX(i),event.getY(i))
         val frame=RectF(overlay.handleFrame).apply { inverse.mapRect(this) }
-        val resize=if(action.isResize) AnchoredResize(frame,SelectionAction.valueOf(action.name),documentPoint(start.x,start.y)) else null
         val sources=selected()
         val sourceBounds=selectedBounds(sources)
+        if (overlay.imageFrame && sourceBounds != null) frame.set(sourceBounds)
+        val resize=if(action.isResize) AnchoredResize(frame,SelectionAction.valueOf(action.name),documentPoint(start.x,start.y)) else null
         gesture=Gesture(pen,event.deviceId,event.getPointerId(i),action,start,
             arrayListOf(documentPoint(start.x,start.y)), sources,settings,sourceBounds,
             pivot=sourceBounds?.let { LassoPoint(it.centerX(),it.centerY()) } ?: LassoPoint(0f,0f),
@@ -233,7 +234,7 @@ internal class LassoController(
                         editTransform=resize.at(documentPoint(x,y),allowFlip=current.sources.all { it.source.supportsInkTransforms }).let { constrainTextScale(it,current.sources) }
                         liveFrame=RectF(resize.frame).apply { editTransform.toMatrix().mapRect(this) }
                     }
-                    if(current.action.isSide) requestSidePreview(current) else preview(ids,editTransform)
+                    if(current.action.isSide && !overlay.imageFrame) requestSidePreview(current) else preview(ids,editTransform)
                     refresh()
                 }
                 else -> Unit
@@ -358,6 +359,7 @@ internal class LassoController(
                 val entries=selected();val bounds=selectedBounds(entries) ?: return
                 if(action.name.startsWith("SCALE_") || action.name.startsWith("RESIZE_")) {
                     val frame=RectF(overlay.handleFrame).apply { inverse.mapRect(this) }
+                    if (overlay.imageFrame) frame.set(bounds)
                     val resize=AnchoredResize(frame,action,LassoPoint(0f,0f))
                     val horizontal=action==SelectionAction.RESIZE_L || action==SelectionAction.RESIZE_R
                     val vertical=action==SelectionAction.RESIZE_T || action==SelectionAction.RESIZE_B
@@ -468,6 +470,7 @@ internal class LassoController(
         overlay.canConvertFormula=(selected.singleOrNull()?.source as? DocumentElement.NativeGraphic)?.kind==NativeGraphicKind.PDF_FORMULA
         val image = selected.singleOrNull()?.source as? DocumentElement.NativeGraphic
         val imageFrame = if (initialized && image?.kind?.isImage == true) box else null
+        overlay.imageFrame = imageFrame != null
         overlay.update(if(initialized) box else null, transform, imageFrame ?: frame)
     }
     fun detach() { cancel(); generation++; isCommitting=false; worker.close() }

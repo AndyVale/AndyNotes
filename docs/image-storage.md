@@ -8,7 +8,11 @@
 3. The full picture fits inside the rectangle with transparent padding.
    Tap anywhere in the frame with Image active, including the padding,
    or select it with the lasso. Drag with one finger or the pen, resize
-   from a corner, or duplicate. In Scroll pages, drag into another page.
+   proportionally from a corner, or duplicate. For one image, drag a side
+   dot to adjust just the width or height. The opposite edge stays fixed
+   and the whole picture stays centered. Resizing an imported PNG this
+   way turns it into a fitted frame with the same export limits as a
+   device image. In Scroll pages, drag into another page.
    Select Pen to write over the image.
 
 The frame belongs to its original page and layer. A temporary picker

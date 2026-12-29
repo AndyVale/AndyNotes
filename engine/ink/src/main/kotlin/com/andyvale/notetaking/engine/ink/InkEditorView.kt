@@ -2508,8 +2508,14 @@ private class CommittedInkView(context: Context) : View(context) {
         if(item.prepared.source.id==editingGraphicId)return
         canvas.withSave {
             concat(documentToView)
-            if(item.prepared.source.id in selectionIds)concat(selectionMatrix)
-            item.prepared.draw(this)
+            val selected = item.prepared.source.id in selectionIds
+            if (selected && item.prepared.source.kind.isImage &&
+                (selectionTransform.stretchX != 1f || selectionTransform.stretchY != 1f)) {
+                item.prepared.drawResized(this, selectionMatrix)
+            } else {
+                if (selected) concat(selectionMatrix)
+                item.prepared.draw(this)
+            }
         }
     }
     private class RenderChunk(strokes: List<CachedStroke>):RenderItem {

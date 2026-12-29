@@ -19,9 +19,10 @@ internal class AnchoredResize(val frame:RectF, val handle:SelectionAction, priva
     fun at(point:LassoPoint,allowFlip:Boolean=true):StrokeTransform {
         val vx=start.x-anchor.x;val vy=start.y-anchor.y
         val x=vx+point.x-down.x;val y=vy+point.y-down.y
+        fun side(value: Float) = if (allowFlip) safe(value) else value.coerceIn(.001f, 100f)
         return when {
-            horizontal -> StrokeTransform(anchor.x,anchor.y,stretchX=safe(x/vx))
-            vertical -> StrokeTransform(anchor.x,anchor.y,stretchY=safe(y/vy))
+            horizontal -> StrokeTransform(anchor.x,anchor.y,stretchX=side(x/vx))
+            vertical -> StrokeTransform(anchor.x,anchor.y,stretchY=side(y/vy))
             else -> {
                 // Project onto the original diagonal to retain aspect ratio. Crossing the
                 // fixed corner reverses both axes continuously instead of clamping there.
