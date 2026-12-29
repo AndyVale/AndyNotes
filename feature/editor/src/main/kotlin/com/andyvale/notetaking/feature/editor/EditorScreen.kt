@@ -2,6 +2,7 @@ package com.andyvale.notetaking.feature.editor
 
 import com.andyvale.notetaking.core.contracts.WritingOptions
 import com.andyvale.notetaking.core.document.overflows
+import com.andyvale.notetaking.core.document.containsDeviceImages
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.widthIn
@@ -72,6 +73,7 @@ fun EditorRoute(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         uri?.let { viewModel.exportPdf(it.toString(),exportMode) }
     }
+    val blockedExport = stringResource(R.string.editor_image_export)
     val launchExport:(PdfExportMode)->Unit={ mode ->
         exportMode=mode
         val suffix=if(mode==PdfExportMode.WITH_ANNOTATIONS) "-annotations.pdf" else ".pdf"
@@ -111,10 +113,14 @@ fun EditorRoute(
         onExportPdf={ mode ->
             // Read the accepted revision, not the composition captured before auto-apply.
             val document=viewModel.uiState.value.document
-            if(document?.pages?.any { p -> p.layers.any { l -> l.elements.filterIsInstance<DocumentElement.TextElement>().any { it.overflows(p) } } }==true)
+            if (document?.containsDeviceImages == true) viewModel.pdfFeedback(blockedExport)
+            else if(document?.pages?.any { p -> p.layers.any { l -> l.elements.filterIsInstance<DocumentElement.TextElement>().any { it.overflows(p) } } }==true)
                 exportOverflow=mode else launchExport(mode)
         },
         onExportXopp=viewModel::prepareXopp,
+        onBeginImage = viewModel::beginImageFrame,
+        onImagePicked = viewModel::imagePicked,
+        onDismissImage = viewModel::dismissImageFrame,
         onCancelPdf=viewModel::cancelPdf,
         onPdfFeedback=viewModel::pdfFeedback,
         onBack = onBack,
@@ -265,9 +271,14 @@ fun EditorScreen(
     onPageStrokePartsErased:((String,Map<String,List<DocumentElement.InkStroke>>)->Boolean)?=null,
     onElementsErased:(com.andyvale.notetaking.engine.ink.ElementErase)->Boolean={false},
     onConvertFormula:(DocumentElement.NativeGraphic)->Unit={},
+    onBeginImage: (String, Float, Float, Float, Float) -> Unit = { _, _, _, _, _ -> },
+    onImagePicked: (String, String?) -> Unit = { _, _ -> },
+    onDismissImage: () -> Unit = {},
     onBeginPageText:((String?,Float,Float,Float,Float)->Unit)?=null,
     onEditPageText:((String?,DocumentElement.TextElement)->Unit)?=null,
 ) {
+    val chooseImage = rememberImagePicker(onImagePicked, onPdfFeedback)
+    val projectedFrame = remember { mutableStateOf<android.graphics.RectF?>(null) }
     val inputOwner=remember { TextInputOwner() }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { inputOwner.view=null } }
     fun leaveText(action:()->Unit) {
@@ -287,7 +298,12 @@ fun EditorScreen(
         currentInfo = androidx.navigationevent.NavigationEventInfo.None)
     if (androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner.current != null) {
         androidx.navigationevent.compose.NavigationBackHandler(backState,
-            isBackEnabled = openTool != null || state.textDraft!=null, onBackCompleted = { if(openTool!=null)openTool=null else leaveText(onBack) })
+            isBackEnabled = openTool != null || state.textDraft!=null || state.imageFrame != null,
+            onBackCompleted = {
+                if (openTool != null) openTool = null
+                else if (state.imageFrame != null) onDismissImage()
+                else leaveText(onBack)
+            })
     }
     val document = state.document
     val currentPageIndex = document?.pages?.indexOfFirst { it.id == state.currentPageId }
@@ -321,7 +337,7 @@ fun EditorScreen(
                 onWritingAnchorPlaced={writingAnchor.coordinates=it}, pageIndex = currentPageIndex, openTool = openTool,
                 onCommitText=onCommitText,onCancelText=onCancelText,onRetryTextDraft=onRetryTextDraft,
                 onOpenTool = openToolSettings,
-                onBack = { openTool = null; leaveText(onBack) },
+                onBack = { openTool = null; if (state.imageFrame != null) onDismissImage() else leaveText(onBack) },
                 onRename = { openTool = null; leaveText { showRename = true } },
                 onLassoSettings = onLassoSettings,
                 onSelectTool = { tool -> if(tool==InkTool.WRITING && state.textDraft!=null)Unit else leaveText { onSelectTool(tool) } },
@@ -419,6 +435,9 @@ fun EditorScreen(
                         update = { surface ->
                             val view=surface.ink
                             inputOwner.view=view
+                            view.onImageRectangleRequested = onBeginImage
+                            view.onDismissImageFrame = onDismissImage
+                            view.onImageBounds = { projectedFrame.value = it }
                             view.onTextRectangleRequested={ x,y,w,h ->
                                 if(onBeginPageText!=null)onBeginPageText(view.editingPageId,x,y,w,h) else onBeginText(x,y,w,h)
                             }
@@ -482,6 +501,10 @@ fun EditorScreen(
                             val scroll=state.visualization.mode==com.andyvale.notetaking.core.contracts.PageVisualizationMode.SCROLL_PAGES
                             val editing=if(scroll)document.pages.firstOrNull { it.id==(state.textDraft?.pageId ?: state.editingPageId) } ?: page else page
                             surface.showDocument(editing,state.selectedStrokeIds,document.pages,scroll,page.id,state.pageNavigationToken)
+                            val frame = state.imageFrame
+                            view.setImageFrame(frame?.pageId, frame?.let {
+                                android.graphics.RectF(it.left, it.top, it.left + it.width, it.top + it.height)
+                            })
                             state.selectionColorRequest?.let { request ->
                                 if(view.recolorSelection(request.pageId,request.strokeIds,request.argb)) onSelectionColorHandled(request.id)
                             }
@@ -494,6 +517,7 @@ fun EditorScreen(
                             .background(Color.White),
                     )
                 }
+                state.imageFrame?.let { ImageChooser(it, projectedFrame, chooseImage, onDismissImage) }
                 if (document != null && document.pages.size > 1 &&
                     state.visualization.mode == com.andyvale.notetaking.core.contracts.PageVisualizationMode.SCROLL_PAGES
                 ) {

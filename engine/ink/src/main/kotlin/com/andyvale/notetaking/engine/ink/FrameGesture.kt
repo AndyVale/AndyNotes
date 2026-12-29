@@ -10,7 +10,7 @@ import android.view.ViewConfiguration
 import kotlin.math.hypot
 
 /** Preview-only rectangle capture; a canceled gesture never publishes geometry. */
-internal class TextRectangleGesture(context:Context,
+internal class FrameGesture(context:Context,
     private val allowed:(Float,Float)->Boolean,
     private val began:()->Unit,
     private val rectangle:(RectF)->Unit,

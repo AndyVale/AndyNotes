@@ -10,6 +10,7 @@ enum class InkTool(val colorTarget: DrawingColorTarget? = null) {
     LASSO,
     TEXT,
     WRITING,
+    IMAGE,
     STROKE_ERASER,
     REGULAR_ERASER;
 

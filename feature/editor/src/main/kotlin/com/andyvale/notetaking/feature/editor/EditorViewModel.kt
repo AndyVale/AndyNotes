@@ -1,5 +1,7 @@
 package com.andyvale.notetaking.feature.editor
 
+import com.andyvale.notetaking.core.contracts.ImageImport
+import com.andyvale.notetaking.core.contracts.ImageImportResult
 import com.andyvale.notetaking.core.contracts.DrawingColorTarget
 import com.andyvale.notetaking.core.document.StrokeTip
 import com.andyvale.notetaking.core.contracts.WritingOptions
@@ -60,7 +62,15 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** Temporary document-space placement. An activity result never chooses its own destination. */
+data class ImageFrame(
+    val operationId: String, val pageId: String, val layerId: String,
+    val left: Float, val top: Float, val width: Float, val height: Float,
+    val loading: Boolean = false, val failure: ImageImportResult.Failure? = null,
+)
+
 data class EditorUiState(
+    val imageFrame: ImageFrame? = null,
     val textDraft: com.andyvale.notetaking.core.document.TextDraft? = null,
     val recoverableTextDraft: com.andyvale.notetaking.core.document.TextDraft? = null,
     val textFormattingSelection:Pair<Int,Int>? = null,
@@ -136,6 +146,7 @@ class EditorViewModel @AssistedInject constructor(
     private val shapeRecognizer: com.andyvale.notetaking.core.contracts.ShapeRecognizer? = null,
     private val textMeasurer: com.andyvale.notetaking.core.contracts.TextMeasurer? = null,
     private val xoppTransfer:com.andyvale.notetaking.core.contracts.XoppTransfer? = null,
+    private val imageImport: ImageImport? = null,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = mutableUiState.asStateFlow()
@@ -240,6 +251,9 @@ class EditorViewModel @AssistedInject constructor(
                             current.copy(
                                 isLoading = false,
                                 document = state.document,
+                                imageFrame = current.imageFrame?.takeIf { frame ->
+                                    state.document.pages.any { it.id == frame.pageId }
+                                },
                                 importWarning=if(current.document==null)state.document.importWarnings.takeIf { it.isNotEmpty() }?.joinToString(" ") else current.importWarning,
                                 editingPageId=current.editingPageId?.takeIf { id -> state.document.pages.any { it.id==id } }
                                     ?: current.currentPageId?.takeIf { id -> state.document.pages.any { it.id==id } } ?: state.document.pages.first().id,
@@ -523,10 +537,64 @@ class EditorViewModel @AssistedInject constructor(
         submit(currentSession, DocumentCommand.RenameDocument(identityGenerator.nextIdentity(), title))
     }
 
+    private var readingImage: kotlinx.coroutines.Job? = null
+
+    fun beginImageFrame(pageId: String, x: Float, y: Float, width: Float, height: Float) {
+        val state = mutableUiState.value
+        if (state.selectedTool != InkTool.IMAGE || state.textDraft != null || state.editingPageId != pageId) return
+        val page = state.document?.pages?.firstOrNull { it.id == pageId && !it.pendingContent } ?: return
+        val layer = page.layers.lastOrNull() ?: return
+        if (!(x >= 0 && y >= 0 && width >= 1 && height >= 1 &&
+                x + width <= page.widthPoints + .01f && y + height <= page.heightPoints + .01f)) return
+        readingImage?.cancel()
+        val frame = ImageFrame(identityGenerator.nextIdentity(), page.id, layer.id, x, y, width, height)
+        mutableUiState.update { it.copy(imageFrame = frame, selectedStrokeIds = emptySet()) }
+    }
+
+    fun dismissImageFrame() {
+        readingImage?.cancel()
+        readingImage = null
+        mutableUiState.update { it.copy(imageFrame = null) }
+    }
+
+    fun imagePicked(operationId: String, token: String?) {
+        val frame = mutableUiState.value.imageFrame?.takeIf { it.operationId == operationId && !it.loading } ?: return
+        if (token == null) return dismissImageFrame()
+        val owner = session ?: return
+        val importer = imageImport ?: return
+        val pending = frame.copy(loading = true, failure = null)
+        mutableUiState.update { it.copy(imageFrame = pending) }
+        readingImage = viewModelScope.launch {
+            val result = importer.read(token)
+            val state = mutableUiState.value
+            if (state.imageFrame != pending) return@launch
+            val page = owner.state.value.document.pages.firstOrNull { it.id == frame.pageId }
+            if (state.selectedTool != InkTool.IMAGE || state.editingPageId != frame.pageId ||
+                state.textDraft != null || page == null || page.layers.none { it.id == frame.layerId } ||
+                frame.left + frame.width > page.widthPoints + .01f || frame.top + frame.height > page.heightPoints + .01f) {
+                mutableUiState.update { it.copy(imageFrame = null) }
+                return@launch
+            }
+            when (result) {
+                is ImageImportResult.Failure -> mutableUiState.update { it.copy(imageFrame = frame.copy(failure = result)) }
+                is ImageImportResult.Ready -> {
+                    val photo = DocumentElement.NativeGraphic(frame.operationId, frame.left, frame.top,
+                        frame.width, frame.height, NativeGraphicKind.STILL_IMAGE, result.asset)
+                    val command = DocumentCommand.EditElements(identityGenerator.nextIdentity(), page.id,
+                        emptyMap(), emptyMap(), mapOf(frame.layerId to listOf(photo)))
+                    if (submit(owner, command)) {
+                        mutableUiState.update { it.copy(imageFrame = null, selectedStrokeIds = setOf(photo.id)) }
+                    } else mutableUiState.update { it.copy(imageFrame = frame) }
+                }
+            }
+        }
+    }
+
     fun selectTool(requested: InkTool) {
+        if (mutableUiState.value.imageFrame != null) dismissImageFrame()
         val tool=if(requested==InkTool.TEXT)InkTool.WRITING else requested
         mutableUiState.update { it.copy(selectedTool = tool, manualToolToken=it.manualToolToken+1, buttonTool=null, penButtonLatch=null,
-                selectedStrokeIds = if(tool==InkTool.WRITING) emptySet() else it.selectedStrokeIds, eraserTool = if (tool == InkTool.STROKE_ERASER || tool == InkTool.REGULAR_ERASER) tool else it.eraserTool, message = null) }
+                selectedStrokeIds = if(tool==InkTool.WRITING || tool==InkTool.IMAGE || it.selectedTool==InkTool.IMAGE) emptySet() else it.selectedStrokeIds, eraserTool = if (tool == InkTool.STROKE_ERASER || tool == InkTool.REGULAR_ERASER) tool else it.eraserTool, message = null) }
     }
 
     fun setLassoSettings(settings: com.andyvale.notetaking.core.document.LassoSettings) {
@@ -561,6 +629,7 @@ class EditorViewModel @AssistedInject constructor(
         mutableUiState.update { if(it.currentPageId==pageId)it else it.copy(currentPageId=pageId) }
     }
     fun editingPageChanged(pageId:String) {
+        if (mutableUiState.value.imageFrame?.let { it.pageId != pageId } == true) dismissImageFrame()
         mutableUiState.update { it.copy(currentPageId=pageId,editingPageId=pageId,
             selectedStrokeIds=if((it.editingPageId ?: it.currentPageId)==pageId)it.selectedStrokeIds else emptySet()) }
     }
@@ -703,6 +772,7 @@ class EditorViewModel @AssistedInject constructor(
     }
 
     fun addPage() {
+        if (mutableUiState.value.imageFrame != null) dismissImageFrame()
         val currentSession = session ?: return rejectUnit("The note is not ready yet.")
         val page = currentPage() ?: return rejectUnit("The note has no page.")
         val paper = currentSession.state.value.document.newPagePreset ?: page.paperSettings()
@@ -838,6 +908,7 @@ class EditorViewModel @AssistedInject constructor(
             selectionColorRequest = null, pendingHistory = null, undoSequenceToken = it.undoSequenceToken + 1) }
     }
     private fun requestHistory(direction: HistoryDirection, confirmedToken: Long? = null, fromGesture: Boolean = false): Boolean {
+        if (mutableUiState.value.imageFrame != null) dismissImageFrame()
         recognition?.invalidate()
         val currentSession = session ?: return reject("The note is not ready yet.")
         val visiblePages = visiblePageIds
@@ -902,6 +973,7 @@ class EditorViewModel @AssistedInject constructor(
     }
 
     fun showPage(pageId: String) {
+        if (mutableUiState.value.imageFrame != null) dismissImageFrame()
         session?.prioritizePage(pageId)
         mutableUiState.update {
             val pages = it.document?.pages ?: return@update it

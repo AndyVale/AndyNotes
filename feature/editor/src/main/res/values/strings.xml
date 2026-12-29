@@ -170,4 +170,12 @@
     <string name="editor_page_invalid">Enter a number from 1 to %1$d.</string>
     <string name="editor_page_go">Go</string>
     <string name="editor_page_scroll">Drag to jump to a page</string>
+    <string name="editor_image_tool">Image</string>
+    <string name="editor_image_gallery">Choose from gallery</string>
+    <string name="editor_image_files">Choose from files</string>
+    <string name="editor_image_cancel">Cancel image insertion</string>
+    <string name="editor_image_invalid">Choose a readable JPEG, PNG, WebP, HEIC, HEIF, AVIF, BMP or GIF.</string>
+    <string name="editor_image_unavailable">Cannot read this image. Try a local file.</string>
+    <string name="editor_image_large">Choose an image up to 12 MiB and 64 megapixels, with sides up to 32,768 pixels.</string>
+    <string name="editor_image_export">Export is unavailable for notes with device images until private image data can be removed safely.</string>
 </resources>

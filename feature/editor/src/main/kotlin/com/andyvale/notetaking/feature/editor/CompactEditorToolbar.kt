@@ -235,6 +235,10 @@ internal fun CompactEditorToolbar(
                 selected=effectiveTool==InkTool.WRITING || effectiveTool==InkTool.TEXT,expanded=false,
                 onClick={onSelectTool(InkTool.WRITING);onOpenTool(null)},
                 onLongClick={onSelectTool(InkTool.WRITING);onOpenTool("writing")},onAnchorPlaced=onWritingAnchorPlaced) {}
+            ToolMenuButton("image_tool", stringResource(R.string.editor_image_tool), R.drawable.ic_image,
+                selected = effectiveTool == InkTool.IMAGE, expanded = false,
+                onClick = { onSelectTool(InkTool.IMAGE); onOpenTool(null) },
+                onLongClick = null) {}
             Row {
                 ToolbarIcon(R.drawable.ic_undo, R.string.editor_undo_action, "undo", state.canUndo && state.textDraft==null, onUndo)
                 ToolbarIcon(R.drawable.ic_redo, R.string.editor_redo_action, "redo", state.canRedo && state.textDraft==null, onRedo)
@@ -307,14 +311,14 @@ private fun ToolbarIcon(icon: Int, label: Int, tag: String, enabled: Boolean, on
 
 @Composable
 internal fun ToolMenuButton(tag: String, name: String, icon: Int, selected: Boolean, expanded: Boolean,
-    onClick: () -> Unit, onLongClick: () -> Unit, onAnchorPlaced:(LayoutCoordinates)->Unit = {},content: @Composable () -> Unit) {
+    onClick: () -> Unit, onLongClick: (() -> Unit)?, onAnchorPlaced:(LayoutCoordinates)->Unit = {},content: @Composable () -> Unit) {
     Box {
         Surface(shape=CircleShape,
             color=if(selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
             contentColor=if(selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier=Modifier.size(48.dp).testTag(tag).onPlaced(onAnchorPlaced)
                 .combinedClickable(role=Role.Button,onClick=onClick,onLongClick=onLongClick,
-                    onLongClickLabel=stringResource(R.string.editor_open_tool_settings))
+                    onLongClickLabel=if (onLongClick == null) null else stringResource(R.string.editor_open_tool_settings))
                 .semantics { this.selected=selected; contentDescription=name }) {
             Box(contentAlignment=Alignment.Center) {
                 Icon(painterResource(icon),contentDescription=null,modifier=Modifier.size(24.dp))

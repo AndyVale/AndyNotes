@@ -458,6 +458,68 @@ class LassoDeviceTest {
         scenario.onActivity { assertTrue(it.inkView.selectedStrokeIdsForTesting.isEmpty()) }
     }
 
+    @Test fun imageToolSelectsPaddingAndSharesTheLassoDragResizeAndDuplicatePath() = fixture { scenario ->
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bitmap = android.graphics.Bitmap.createBitmap(60, 120, android.graphics.Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(android.graphics.Color.RED)
+        val buffer = java.io.ByteArrayOutputStream()
+        check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, buffer))
+        val image = DocumentElement.NativeGraphic("photo", 155f, 340f, 280f, 160f,
+            NativeGraphicKind.STILL_IMAGE, GraphicAsset.fromBytes(buffer.toByteArray()))
+        var page = blank().copy(layers = listOf(NoteLayer("layer", listOf(image))))
+        val ready = kotlinx.coroutines.runBlocking { prepareInkPage(page, nativeGraphics = NativeGraphicRenderer(context)) }
+        val display = android.graphics.Bitmap.createBitmap(600, 800, android.graphics.Bitmap.Config.ARGB_8888)
+        ready.graphics.getValue("photo").draw(android.graphics.Canvas(display))
+        assertEquals(android.graphics.Color.TRANSPARENT, display.getPixel(180, 400))
+        assertEquals(android.graphics.Color.RED, display.getPixel(295, 400))
+        var changes = 0
+        scenario.onActivity {
+            val v = it.inkView
+            v.publishPreparedPage(page, ready, emptySet())
+            v.tool = InkTool.IMAGE
+            v.onElementSelectionEdit = { _, _, replacements, insertions ->
+                val elements = page.layers.single().elements.map { replacements[it.id] ?: it }
+                page = page.copy(layers = listOf(NoteLayer("layer", elements + insertions.values.flatten())))
+                v.setPage(page)
+                changes++
+                true
+            }
+            val scale = 100f / (v.documentPointForTesting(100f, 0f).first - v.documentPointForTesting(0f, 0f).first)
+            val center = v.documentPointForTesting(v.width / 2f, v.height / 2f)
+            tap(v, v.width / 2f + (180f - center.first) * scale, v.height / 2f + (400f - center.second) * scale)
+            assertEquals(setOf("photo"), v.selectedStrokeIdsForTesting)
+            val frame = RectF(v.selectionBoundsForTesting)
+            val t = SystemClock.uptimeMillis()
+            fun finger(action: Int, dx: Float) = send(v, action, t, listOf(Contact(2, frame.centerX() + dx,
+                frame.centerY(), MotionEvent.TOOL_TYPE_FINGER)))
+            finger(MotionEvent.ACTION_DOWN, 0f)
+            finger(MotionEvent.ACTION_MOVE, 80f)
+            finger(MotionEvent.ACTION_UP, 80f)
+        }
+        await(scenario) { changes == 1 }
+        scenario.onActivity {
+            val moved = page.layers.single().elements.single() as DocumentElement.NativeGraphic
+            assertTrue(moved.xPoints > image.xPoints)
+            val v = it.inkView
+            val h = v.actionBoundsForTesting(SelectionAction.SCALE_BR)
+            drag(v, h.centerX(), h.centerY(), h.centerX() + 70f, h.centerY() + 40f)
+        }
+        await(scenario) { changes == 2 }
+        scenario.onActivity {
+            assertTrue((page.layers.single().elements.single() as DocumentElement.NativeGraphic).widthPoints > image.widthPoints)
+            val v = it.inkView
+            val button = v.actionBoundsForTesting(SelectionAction.DUPLICATE)
+            tap(v, button.centerX(), button.centerY())
+        }
+        await(scenario) { changes == 3 }
+        scenario.onActivity {
+            val copy = page.layers.single().elements.last() as DocumentElement.NativeGraphic
+            assertSame(image.asset, copy.asset)
+            assertNotEquals(image.id, copy.id)
+            assertEquals(setOf(copy.id), it.inkView.selectedStrokeIdsForTesting)
+        }
+    }
+
     private fun fixture(test:(ActivityScenario<InkTestActivity>)->Unit) {
         ActivityScenario.launch(InkTestActivity::class.java).use { scenario ->
             await(scenario) { it.width>0 && it.height>0 }

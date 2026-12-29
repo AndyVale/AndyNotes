@@ -1,5 +1,8 @@
 package com.andyvale.notetaking.feature.editor
 
+import com.andyvale.notetaking.core.contracts.ImageImport
+import com.andyvale.notetaking.core.contracts.ImageImportResult
+import com.andyvale.notetaking.core.document.GraphicAsset
 import com.andyvale.notetaking.core.contracts.DrawingColorTarget
 import com.andyvale.notetaking.core.contracts.WritingOptions
 import com.andyvale.notetaking.core.document.DocumentHistory
@@ -769,6 +772,80 @@ class EditorViewModelTest {
         vm.redo();runCurrent()
         assertTrue(session.state.value.document.pages[0].layers.single().elements.isEmpty())
         assertEquals(stroke().id,session.state.value.document.pages[1].layers.single().elements.single().id)
+    }
+
+    @Test fun staleFailedAndCanceledImageChoicesLeaveNoHistoryOrBlankFrames() = runTest(dispatcher.scheduler) {
+        val session = FakeDocumentSession(blankDocument())
+        val vm = EditorViewModel("document", FakeRepository(session), SequenceIds(), FakeColorPreferences(),
+            imageImport = ImageImport { token ->
+                if (token == "bad") ImageImportResult.Failure.INVALID
+                else {
+                    kotlinx.coroutines.delay(100)
+                    ImageImportResult.Ready(GraphicAsset.fromBytes(byteArrayOf(1)))
+                }
+            })
+        runCurrent()
+        vm.selectTool(InkTool.IMAGE)
+        fun begin(): String {
+            vm.beginImageFrame("page", 10f, 20f, 100f, 80f)
+            return checkNotNull(vm.uiState.value.imageFrame).operationId
+        }
+        val canceled = begin()
+        vm.imagePicked(canceled, null)
+        assertNull(vm.uiState.value.imageFrame)
+        val active = begin()
+        vm.imagePicked(canceled, "old")
+        assertFalse(checkNotNull(vm.uiState.value.imageFrame).loading)
+        vm.imagePicked(active, "bad")
+        runCurrent()
+        assertEquals(ImageImportResult.Failure.INVALID, vm.uiState.value.imageFrame?.failure)
+        vm.imagePicked(active, "late")
+        runCurrent()
+        assertTrue(checkNotNull(vm.uiState.value.imageFrame).loading)
+        vm.selectTool(InkTool.PEN)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertNull(vm.uiState.value.imageFrame)
+        assertFalse(session.state.value.canUndo)
+        assertEquals(blankDocument(), session.state.value.document)
+    }
+
+    @Test fun mixedImageAndHandwritingMoveAcrossPagesAsOneEdit() = runTest(dispatcher.scheduler) {
+        val blank = blankDocument()
+        val first = blank.pages.single().copy(layers = listOf(com.andyvale.notetaking.core.document.NoteLayer("layer", listOf(stroke()))))
+        val second = blank.pages.single().copy(id = "next", layers = listOf(com.andyvale.notetaking.core.document.NoteLayer("top", emptyList())))
+        val session = FakeDocumentSession(blank.copy(pages = listOf(first, second)))
+        val asset = GraphicAsset.fromBytes(byteArrayOf(1))
+        val vm = EditorViewModel("document", FakeRepository(session), SequenceIds(), FakeColorPreferences(),
+            imageImport = ImageImport { ImageImportResult.Ready(asset) })
+        runCurrent()
+        vm.setVisiblePages(setOf(first.id, second.id))
+        vm.selectTool(InkTool.IMAGE)
+        vm.beginImageFrame("page", 10f, 20f, 100f, 80f)
+        val operation = checkNotNull(vm.uiState.value.imageFrame).operationId
+        vm.imagePicked(operation, "valid")
+        runCurrent()
+        vm.imagePicked(operation, "duplicate result")
+        runCurrent()
+        val source = session.state.value.document.pages.first()
+        val elements = source.layers.single().elements.associateBy { it.id }
+        assertEquals(2, elements.size)
+        assertEquals(setOf(operation), vm.uiState.value.selectedStrokeIds)
+        assertEquals(1L, session.state.value.document.revision)
+        val move = com.andyvale.notetaking.core.document.PreparedElementTranslation.prepare(elements, 5f, 10f)
+        assertTrue(vm.transferSelection(source, second, move))
+        runCurrent()
+        val moved = session.state.value.document.pages
+        assertTrue(moved.first().layers.single().elements.isEmpty())
+        val photo = moved.last().layers.single().elements.filterIsInstance<DocumentElement.NativeGraphic>().single()
+        assertEquals(15f, photo.xPoints)
+        assertEquals(30f, photo.yPoints)
+        assertTrue(photo.asset === asset)
+        vm.undo()
+        runCurrent()
+        assertEquals(listOf(source, second), session.state.value.document.pages)
+        vm.redo()
+        runCurrent()
+        assertEquals(moved, session.state.value.document.pages)
     }
 
     private fun blankDocument() = DocumentFactory.blankA4(

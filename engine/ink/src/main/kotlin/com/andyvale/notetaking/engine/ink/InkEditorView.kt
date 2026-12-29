@@ -267,6 +267,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             val next=if(value==InkTool.TEXT)InkTool.WRITING else value
             if (field == next) return
             textToolGesture.cancel()
+            frameGesture.cancel()
             field = next
             pdfText.enabled=next==InkTool.WRITING
             pasteHold.cancel()
@@ -373,7 +374,10 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         isInBounds = { x, y -> x >= 0f && y >= 0f && x < width && y < height },
         onTap = { x, y ->
             selection.dismissSelection()
-            if (textDraft != null || effectiveTool == InkTool.WRITING) requestWriting(x,y)
+            if (effectiveTool == InkTool.IMAGE) {
+                if (imageFrame != null) onDismissImageFrame()
+                imageAt(x, y)?.let { selection.restoreSelection(setOf(it.id)) }
+            } else if (textDraft != null || effectiveTool == InkTool.WRITING) requestWriting(x,y)
             else onMenuDismissRequested()
         })
     /** True only when Undo applied; blocked/no-op requests must break rolling taps. */
@@ -440,10 +444,51 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     /** Freeze the accepted draft while its immutable layout is being prepared. */
     var textCommitting: Boolean = false
         set(value) { if(field!=value) { field=value;writingOverlay.setCommitting(value) } }
-    private val writingPenTap=TextRectangleGesture(context,{x,y -> mapToDocument(x,y) && (textAt(x,y)?.id?.let { it!=textDraft?.elementId }!=true) },{onMenuDismissRequested()}, { box ->
-        val corners=floatArrayOf(box.left,box.top,box.right,box.bottom);viewToDocument.mapPoints(corners)
-        writingOverlay.afterLayout { onTextRectangleRequested(corners[0],corners[1],(corners[2]-corners[0]).coerceAtLeast(1f),(corners[3]-corners[1]).coerceAtLeast(1f)) }
-    },::requestWriting)
+    var onImageRectangleRequested: (String, Float, Float, Float, Float) -> Unit = { _, _, _, _, _ -> }
+    var onDismissImageFrame: () -> Unit = {}
+    var onImageBounds: (RectF?) -> Unit = {}
+    private var framePage: String? = null
+    private var imageFrame: RectF? = null
+
+    /** Project only the temporary chooser. Committed frames use the ordinary page renderer. */
+    fun setImageFrame(pageId: String?, bounds: RectF?) {
+        if (framePage == null && pageId == null) return
+        framePage = pageId
+        imageFrame = bounds
+        projectFrame()
+    }
+
+    private fun projectFrame() {
+        val frame = imageFrame?.takeIf { framePage == page?.id }
+        onImageBounds(frame?.let { RectF(it).apply { documentToView.mapRect(this) } })
+    }
+
+    private fun imageAt(x: Float, y: Float): DocumentElement.NativeGraphic? {
+        if (!mapToDocument(x, y)) return null
+        val current = page ?: return null
+        for (layer in current.layers.asReversed()) for (element in layer.elements.asReversed()) {
+            if (element is DocumentElement.NativeGraphic && element.kind.isImage &&
+                mappedPoint[0] in element.xPoints..element.xPoints + element.widthPoints &&
+                mappedPoint[1] in element.yPoints..element.yPoints + element.heightPoints) return element
+        }
+        return null
+    }
+
+    private val frameGesture = FrameGesture(context, { x, y ->
+        mapToDocument(x, y) && (effectiveTool == InkTool.IMAGE || textAt(x,y)?.id?.let { it != textDraft?.elementId } != true)
+    }, { onMenuDismissRequested() }, { box ->
+        val rect = RectF(box)
+        viewToDocument.mapRect(rect)
+        if (effectiveTool == InkTool.IMAGE) {
+            page?.let { owner ->
+                if (rect.intersect(0f, 0f, owner.widthPoints, owner.heightPoints) && rect.width() >= 1 && rect.height() >= 1)
+                    onImageRectangleRequested(owner.id, rect.left, rect.top, rect.width(), rect.height())
+            }
+        } else writingOverlay.afterLayout {
+            onTextRectangleRequested(rect.left, rect.top, rect.width().coerceAtLeast(1f), rect.height().coerceAtLeast(1f))
+        }
+    }, { x, y -> if (effectiveTool != InkTool.IMAGE) requestWriting(x, y) })
+
     private fun textAt(x:Float,y:Float):DocumentElement.TextElement? {
         if(!mapToDocument(x,y))return null
         val px=mappedPoint[0];val py=mappedPoint[1]
@@ -463,7 +508,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     }
     private val textToolGesture=TextToolGesture(this,pdfText,pdfText::beginWord,pdfText::handle,
         { action -> if(textDraft!=null)writingOverlay.afterLayout { onSelectPageTextRequested(action) } else action() },
-        { writingPenTap.cancel();outsideFingerTap.reset();onMenuDismissRequested() },
+        { frameGesture.cancel();outsideFingerTap.reset();onMenuDismissRequested() },
         { x,y -> if(mapToDocument(x,y))onPdfFeedback(context.getString(R.string.ink_pdf_tap_text)) })
 
     var penMode=com.andyvale.notetaking.core.document.PenMode.REGULAR
@@ -758,8 +803,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         addView(selection.overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(pdfText.overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(writingOverlay, LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
-        addView(writingPenTap, LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
-        writingOverlay.onOutside={ event -> writingPenTap.handle(event) }
+        addView(frameGesture, LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
+        writingOverlay.onOutside={ event -> frameGesture.handle(event) }
         writingOverlay.onBackground={onTextBackgroundRequested()}
         writingOverlay.onReveal={x,y ->
             val margin=48*resources.displayMetrics.density
@@ -817,7 +862,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             // navigating. Keep an eligible two-finger tap across that boundary.
             if(!pagePublicationPending)undoDetector.reset()
             outsideFingerTap.reset()
-            textToolGesture.cancel();writingPenTap.cancel()
+            textToolGesture.cancel();frameGesture.cancel()
             if(!preserveFilteredContact) {
                 if(!pagePublicationPending)fingerFilter.reset()
                 cancelFingerNavigation()
@@ -876,7 +921,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
         cancelPageEditHandoff()
         stopEdgeScroll()
         cancelTextLassoHandoff()
-        textToolGesture.cancel();writingPenTap.cancel()
+        textToolGesture.cancel();frameGesture.cancel()
         writingOverlay.cancelContact();writingOverlay.viewportGestureActive=false;writingFingerRoute=null
         penContacts.reset();pendingPenCompletion.clear();pendingPenPublication.clear();shortcutRouter.releaseHolds();penButtons.reset();publishShortcut()
         if (!preserveUndoSequence) undoDetector.reset()
@@ -897,7 +942,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
     var onRenderMemoryChanged:(Long)->Unit = {}
     private var inputReportedActive=false
     private fun reportInputActivity() {
-        val active=activeMode!=null || selection.penActive || pdfText.penActive || pasteHold.isActive ||
+        val active=activeMode!=null || frameGesture.active || selection.penActive || pdfText.penActive || pasteHold.isActive ||
             fingerFilter.hasEligibleContacts || deferredInput.isNotEmpty() || selection.isCommitting ||
             eraserGesture?.finished==true || awaitingEraserPage!=null || textDraft!=null
         if(active!=inputReportedActive) { inputReportedActive=active;onInputActivityChanged(active) }
@@ -935,7 +980,8 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             val pen = event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS ||
                 event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER
             if (pen) selectionBeforePageSwitch = false
-            val hasSelection = textDraft != null || selection.ids.isNotEmpty()
+            val hasSelection = textDraft != null || selection.ids.isNotEmpty() || imageFrame != null
+            if (pen && imageFrame != null) onDismissImageFrame()
             if (pen && (continuous != null || hasSelection) && !selection.owns(event.x,event.y) &&
                 !(textDraft != null && writingOverlay.owns(event))) {
                 val target = continuous?.hit(event.x,event.y)
@@ -1097,20 +1143,37 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             parent?.requestDisallowInterceptTouchEvent(false)
         }
         val actionToolType = event.getToolType(event.actionIndex)
-        fingerFilter.onTouchEvent(event, penActive = activeMode != null || selection.penActive || pasteHold.isActive || pdfText.penActive || writingPenTap.isActive || writingOverlay.penActive || textToolGesture.penActive || textLassoHandoff?.released==false)
+        fingerFilter.onTouchEvent(event, penActive = activeMode != null || selection.penActive || pasteHold.isActive || pdfText.penActive || frameGesture.isActive || writingOverlay.penActive || textToolGesture.penActive || textLassoHandoff?.released==false)
         val containsPen=(0 until event.pointerCount).any { event.getToolType(it)==MotionEvent.TOOL_TYPE_STYLUS || event.getToolType(it)==MotionEvent.TOOL_TYPE_ERASER }
+        if (effectiveTool == InkTool.IMAGE && containsPen && textDraft == null &&
+            !(actionToolType == MotionEvent.TOOL_TYPE_ERASER && processingInput?.nativeEraser == true)) {
+            if (selection.penActive || (event.actionMasked == MotionEvent.ACTION_DOWN && selection.owns(event.x, event.y))) {
+                selection.handlePen(event, false)
+            } else {
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    selection.dismissSelection()
+                    onMenuDismissRequested()
+                    imageAt(event.x, event.y)?.let {
+                        selection.beginBody(event, true, it.id, editOnTap = false)
+                        return true
+                    }
+                }
+                frameGesture.handle(event)
+            }
+            return true
+        }
         if(effectiveTool==InkTool.WRITING && containsPen) {
             if(textDraft==null) {
                 if(selection.penActive || selection.owns(event.getX(event.actionIndex),event.getY(event.actionIndex))) {
                     selection.handlePen(event,false,editOnTap=true);return true
                 }
                 if(event.actionMasked==MotionEvent.ACTION_DOWN)textAt(event.x,event.y)?.let {
-                    selection.beginTextBody(event,true,it.id);return true
+                    selection.beginBody(event,true,it.id);return true
                 }
             }
             if(textDraft!=null && writingOverlay.owns(event))writingOverlay.handle(event)
             else if(!textToolGesture.handle(event,true,textDraft!=null || textAt(event.x,event.y)==null)) {
-                if(textDraft!=null)writingOverlay.handle(event) else writingPenTap.handle(event)
+                if(textDraft!=null)writingOverlay.handle(event) else frameGesture.handle(event)
             }
             return true
         }
@@ -1488,6 +1551,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             val currentPage = page ?: return
             stackMatrix(currentPage.id)?.let(documentToView::set)
             documentToView.invert(viewToDocument)
+            if (imageFrame != null) projectFrame()
             inProgressView.motionEventToViewTransform=Matrix()
             committedView.extendSelectionPreview=true
             committedView.setTransform(currentPage,documentToView)
@@ -1525,6 +1589,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
                 1f,
             ),
         )
+        if (imageFrame != null) projectFrame()
         check(documentToView.invert(viewToDocument)) { "Page transform must be invertible." }
         inProgressView.motionEventToViewTransform = Matrix()
         committedView.setTransform(currentPage, documentToView)
@@ -1571,7 +1636,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             }
             if(writingFingerRoute==WritingFingerRoute.FIELD || writingFingerRoute==WritingFingerRoute.SELECTION)textToolGesture.cancel()
             if(writingFingerRoute==WritingFingerRoute.SELECTION && !selection.owns(event.x,event.y)) {
-                textAt(event.x,event.y)?.let { selection.beginTextBody(event,false,it.id) }
+                textAt(event.x,event.y)?.let { selection.beginBody(event,false,it.id) }
             }
             writingOverlay.viewportGestureActive=writingFingerRoute==WritingFingerRoute.VIEWPORT
             // The detectors need DOWN even if the first finger belongs to the field.
@@ -1612,7 +1677,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             return
         }
         if(!appendOnlyPreview && continuous!=null && textDraft==null && event.actionMasked==MotionEvent.ACTION_DOWN &&
-            effectiveTool==InkTool.WRITING && !selection.owns(event.x,event.y)) {
+            (effectiveTool==InkTool.WRITING || effectiveTool==InkTool.IMAGE) && !selection.owns(event.x,event.y)) {
             val target=continuous?.hit(event.x,event.y)
             if(target!=null && target!=page?.id) {
                 preserveFilteredContact=true
@@ -1688,7 +1753,7 @@ class InkEditorView(context: Context) : FrameLayout(context), InProgressStrokesF
             return
         }
         val documentScale = continuous?.scale?.toFloat() ?: (baseScale * viewportScale)
-        if(effectiveTool==InkTool.WRITING) { hoverPreviewView.showCross(hoverX,hoverY);return }
+        if(effectiveTool==InkTool.WRITING || effectiveTool==InkTool.IMAGE) { hoverPreviewView.showCross(hoverX,hoverY);return }
         if ((hoverToolType == MotionEvent.TOOL_TYPE_ERASER && inputConfiguration().nativeEraser) || effectiveTool == InkTool.STROKE_ERASER || effectiveTool == InkTool.REGULAR_ERASER) {
             hoverPreviewView.showEraser(
                 x = hoverX,

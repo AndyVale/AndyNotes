@@ -167,9 +167,9 @@ internal class LassoController(
 
     fun owns(x:Float,y:Float)=hit(x,y)!=null
     /** Direct field contact uses the same local transform/atomic command path as lasso. */
-    fun beginTextBody(event:MotionEvent,pen:Boolean,id:String) {
+    fun beginBody(event:MotionEvent,pen:Boolean,id:String,editOnTap:Boolean=true) {
         if(isCommitting)return
-        select(setOf(id));begin(event,pen,Action.DRAG,editOnTap=true)
+        select(setOf(id));begin(event,pen,Action.DRAG,editOnTap=editOnTap)
     }
     private fun hit(x: Float,y: Float): Action? {
         if(isCommitting) return null
@@ -466,7 +466,9 @@ internal class LassoController(
         overlay.compatibleOnly=selected.any { !it.source.supportsInkTransforms }
         overlay.canEditText=selected.singleOrNull()?.source is DocumentElement.TextElement
         overlay.canConvertFormula=(selected.singleOrNull()?.source as? DocumentElement.NativeGraphic)?.kind==NativeGraphicKind.PDF_FORMULA
-        overlay.update(if(initialized) box else null,transform,frame)
+        val image = selected.singleOrNull()?.source as? DocumentElement.NativeGraphic
+        val imageFrame = if (initialized && image?.kind?.isImage == true) box else null
+        overlay.update(if(initialized) box else null, transform, imageFrame ?: frame)
     }
     fun detach() { cancel(); generation++; isCommitting=false; worker.close() }
     fun attach() { worker=LassoWorker(context); worker.prepare(strokes()); refresh() }
