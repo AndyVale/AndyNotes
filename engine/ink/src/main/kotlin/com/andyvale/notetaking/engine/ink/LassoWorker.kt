@@ -274,15 +274,14 @@ internal class LassoWorker(context: Context,
             source.id to if(old!=null)old.withColorSource(source) else prepareNative(source)
         }
     }
-    private fun graphics(elements:Collection<DocumentElement>,previous:List<SelectionStroke> = emptyList()):Map<String,PreparedNativeGraphic> {
-        val available=previous.associateBy { it.source.id }
-        return elements.filterIsInstance<DocumentElement.NativeGraphic>().associate { source ->
-            checkActive()
-            val old=available[source.id]?.graphic
-            // A move changes placement only; keep the already validated pixels/cache handle.
-            val prepared=if(old!=null && old.source.asset==source.asset && old.source.kind==source.kind && old.source.widthPoints==source.widthPoints && old.source.heightPoints==source.heightPoints)
-                old.withSource(source) else kotlinx.coroutines.runBlocking { graphicRenderer.prepare(source,old) }
-            checkActive();source.id to prepared
+    private fun graphics(
+        elements: Collection<DocumentElement>,
+        previous: List<SelectionStroke> = snapshot.orEmpty(),
+    ): Map<String, PreparedNativeGraphic> {
+        val graphics = elements.filterIsInstance<DocumentElement.NativeGraphic>()
+        if (graphics.isEmpty()) return emptyMap()
+        return runBlocking {
+            graphicRenderer.preparePlacements(graphics, previous.mapNotNull { it.graphic }, checkActive = ::checkActive)
         }
     }
     private fun texts(elements: Collection<DocumentElement>) = elements.filterIsInstance<DocumentElement.TextElement>().associate {

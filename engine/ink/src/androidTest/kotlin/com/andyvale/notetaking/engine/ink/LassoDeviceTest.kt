@@ -468,6 +468,9 @@ class LassoDeviceTest {
             NativeGraphicKind.STILL_IMAGE, GraphicAsset.fromBytes(buffer.toByteArray()))
         var page = blank().copy(layers = listOf(NoteLayer("layer", listOf(image))))
         val ready = kotlinx.coroutines.runBlocking { prepareInkPage(page, nativeGraphics = NativeGraphicRenderer(context)) }
+        val copies = page.copy(layers = listOf(NoteLayer("layer", List(10) { image.copy(id = "copy-$it") })))
+        val repeated = kotlinx.coroutines.runBlocking { prepareInkPage(copies, nativeGraphics = NativeGraphicRenderer(context)) }
+        assertEquals(ready.estimatedBytes + 9 * 256, repeated.estimatedBytes)
         val display = android.graphics.Bitmap.createBitmap(600, 800, android.graphics.Bitmap.Config.ARGB_8888)
         ready.graphics.getValue("photo").draw(android.graphics.Canvas(display))
         assertEquals(android.graphics.Color.TRANSPARENT, display.getPixel(180, 400))

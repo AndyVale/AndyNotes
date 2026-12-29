@@ -11,20 +11,29 @@ object StillImage {
     private val types = setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif",
         "image/avif", "image/bmp", "image/x-ms-bmp", "image/gif")
 
-    class Unsupported : Exception()
-    class TooLarge : Exception()
+    class Unsupported : IllegalArgumentException()
+    class TooLarge : IllegalArgumentException()
 
-    fun decode(bytes: ByteArray, maxEdge: Int): Bitmap {
+    /** Retain the oriented dimensions so preview rounding cannot change the placement. */
+    data class Preview(val bitmap: Bitmap, val originalWidth: Int, val originalHeight: Int)
+
+    fun decode(bytes: ByteArray, maxEdge: Int): Bitmap = preview(bytes, maxEdge).bitmap
+
+    fun preview(bytes: ByteArray, maxEdge: Int): Preview {
         require(maxEdge in 1..2048)
-        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+        lateinit var size: android.util.Size
+        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
             if (info.mimeType !in types) throw Unsupported()
-            val (w, h) = info.size.let { it.width to it.height }
+            size = info.size
+            val w = size.width
+            val h = size.height
             if (w !in 1..32768 || h !in 1..32768 || w.toLong() * h > 64_000_000L) throw TooLarge()
             val factor = minOf(1f, maxEdge.toFloat() / maxOf(w, h))
             decoder.setTargetSize((w * factor).roundToInt().coerceAtLeast(1),
                 (h * factor).roundToInt().coerceAtLeast(1))
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
+        return Preview(bitmap, size.width, size.height)
     }
 
     /** The entire frame stays selectable. Only the centered picture paints pixels. */

@@ -30,7 +30,7 @@ class PreparedInkPage internal constructor(
     internal val offsets:Map<String, MeshOffset> = emptyMap(),
 ) {
     /** Conservative public-geometry estimate including native/path/display-list overhead; not a heap measurement. */
-    val estimatedBytes:Long = 4096 + (nativePaper?.estimatedBytes ?: 0) + graphics.values.sumOf { it.estimatedBytes } + nativeStrokes.values.sumOf { it.estimatedBytes } + texts.values.sumOf { it.second.estimatedBytes } + strokes.entries.sumOf { (id,value) ->
+    val estimatedBytes:Long = 4096 + (nativePaper?.estimatedBytes ?: 0) + PreparedNativeGraphic.pageBytes(graphics.values) + nativeStrokes.values.sumOf { it.estimatedBytes } + texts.values.sumOf { it.second.estimatedBytes } + strokes.entries.sumOf { (id,value) ->
         strokeBytes[id] ?: (2048L + value.first.samples.size * 256L)
     }
     companion object { fun empty():PreparedInkPage = PreparedInkPage(emptyMap()) }
@@ -48,10 +48,10 @@ suspend fun prepareInkPage(page:NotePage,reuse:PreparedInkPage?=null,speculative
         }
     }
     val graphicsJob=async(pagePreparationDispatcher) {
-        page.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.NativeGraphic>().associate { source ->
-            currentCoroutineContext().ensureActive()
-            source.id to requireNotNull(nativeGraphics) { "Imported graphics require their bounded adapter." }.prepare(source,reuse?.graphics?.get(source.id),maxOf(page.widthPoints,page.heightPoints))
-        }
+        val graphics = page.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.NativeGraphic>()
+        if (graphics.isEmpty()) emptyMap()
+        else requireNotNull(nativeGraphics) { "Graphics require their bounded adapter." }
+            .preparePlacements(graphics, reuse?.graphics?.values.orEmpty(), maxOf(page.widthPoints, page.heightPoints))
     }
     val nativeJob=async(pagePreparationDispatcher) {
         page.layers.flatMap { it.elements }.filterIsInstance<DocumentElement.NativeStroke>().associate { source ->
